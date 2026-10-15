@@ -1,0 +1,58 @@
+package com.fairyland.common.events;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public final class DomainEvents {
+  private DomainEvents() {}
+
+  public static final String PAYMENT_CAPTURED = "payment.captured";
+  public static final String ANNOUNCEMENT_PUBLISHED = "announcement.published";
+  public static final String CLASS_SCHEDULED = "class.scheduled";
+  public static final String CLASS_REMINDER = "class.reminder";
+  public static final String QUIZ_PUBLISHED = "quiz.published";
+  public static final String USER_CREATED = "user.created";
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record PaymentCapturedEvent(
+      UUID paymentId,
+      UUID courseId,
+      UUID studentId,
+      String studentEmail,
+      String studentName,
+      String courseTitle,
+      BigDecimal amountInr) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record AnnouncementPublishedEvent(
+      UUID announcementId,
+      String title,
+      String body,
+      List<UUID> recipientIds) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record ClassNoticeEvent(
+      UUID classId,
+      UUID courseId,
+      String courseTitle,
+      String title,
+      Instant startAt,
+      List<UUID> recipientIds) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record QuizPublishedEvent(
+      UUID quizId,
+      String title,
+      UUID courseId,
+      List<UUID> recipientIds) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record UserCreatedEvent(
+      UUID userId,
+      String email,
+      String fullName,
+      String role) {}
+}

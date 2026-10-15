@@ -1,0 +1,167 @@
+package com.fairyland.academic.dto;
+
+import com.fairyland.academic.domain.Audience;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public final class AcademicDtos {
+  private AcademicDtos() {}
+
+  public record UpsertCourseRequest(
+      @NotBlank String title,
+      String description,
+      @NotNull BigDecimal priceInr,
+      @NotNull Instant startAt,
+      @NotNull Instant endAt,
+      boolean published) {}
+
+  public record UpsertSubjectRequest(@NotBlank String title, String description) {}
+
+  public record AssignTeacherRequest(@NotNull UUID teacherId, UUID subjectId) {}
+
+  public record CreateFolderRequest(@NotBlank String name, UUID parentId) {}
+
+  public record FolderResponse(UUID id, UUID parentId, String name, String bucket, String s3Location, Instant createdAt) {}
+
+  public record LibraryResponse(
+      UUID subjectId,
+      UUID folderId,
+      String name,
+      String s3Location,
+      boolean locked,
+      List<FolderResponse> breadcrumbs,
+      List<FolderResponse> folders,
+      List<MaterialResponse> files) {}
+
+  public record CreateAnnouncementRequest(
+      @NotBlank String title,
+      @NotBlank String body,
+      @NotNull Audience audience,
+      UUID courseId,
+      UUID subjectId) {}
+
+  public record TeacherAssignmentResponse(UUID id, UUID teacherId, UUID subjectId) {}
+
+  public record MaterialResponse(
+      UUID id,
+      UUID subjectId,
+      String title,
+      String fileName,
+      String contentType,
+      long sizeBytes,
+      String bucket,
+      String s3Location,
+      UUID folderId,
+      String description,
+      String coverS3Location,
+      boolean hasCover,
+      Instant createdAt) {}
+
+  public record VideoLinkResponse(
+      UUID id,
+      String name,
+      String description,
+      String s3Location,
+      boolean hasCover) {}
+
+  public record VideoGroupResponse(
+      String courseTitle,
+      String subjectTitle,
+      String folderName,
+      List<VideoLinkResponse> videos) {}
+
+  public record SubjectResponse(
+      UUID id,
+      UUID courseId,
+      String title,
+      String description,
+      int sortOrder,
+      boolean locked,
+      List<MaterialResponse> materials) {}
+
+  public record CourseSummary(
+      UUID id,
+      String title,
+      String description,
+      BigDecimal priceInr,
+      Instant startAt,
+      Instant endAt,
+      boolean published,
+      String access,
+      boolean enrolled,
+      String relation) {}
+
+  public record CourseDetail(
+      UUID id,
+      String title,
+      String description,
+      BigDecimal priceInr,
+      Instant startAt,
+      Instant endAt,
+      boolean published,
+      String access,
+      boolean enrolled,
+      String relation,
+      List<SubjectResponse> subjects,
+      List<TeacherAssignmentResponse> teachers) {}
+
+  public record MenuResponse(
+      UUID id,
+      UUID parentId,
+      String name,
+      String description,
+      boolean showDescription,
+      String className,
+      String pathLabel,
+      int depth,
+      String s3Location,
+      boolean hasImage,
+      int childCount,
+      int fileCount,
+      Instant createdAt) {}
+
+  public record MenuFileResponse(
+      UUID id,
+      UUID menuId,
+      String menuPath,
+      String title,
+      String description,
+      String fileName,
+      String contentType,
+      String kind,
+      long sizeBytes,
+      String s3Location,
+      boolean hasImage,
+      Instant createdAt) {}
+
+  public record SyllabusClassResponse(String className, List<MenuResponse> menus) {}
+
+  public record MenuDetailResponse(
+      MenuResponse menu,
+      List<MenuResponse> breadcrumbs,
+      List<MenuResponse> children,
+      List<MenuFileResponse> files) {}
+
+  public record MenuActivityResponse(
+      UUID id,
+      String menuPath,
+      String fileTitle,
+      String userName,
+      String action,
+      Instant createdAt) {}
+
+  public record AnnouncementResponse(
+      UUID id,
+      String title,
+      String body,
+      Audience audience,
+      UUID courseId,
+      UUID subjectId,
+      UUID createdBy,
+      String createdByName,
+      Instant createdAt) {}
+}

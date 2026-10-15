@@ -1,0 +1,98 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
+
+import '../downloads.dart';
+import '../format.dart';
+import '../widgets.dart';
+
+class DownloadsPage extends StatefulWidget {
+  const DownloadsPage({super.key});
+
+  @override
+  State<DownloadsPage> createState() => _DownloadsPageState();
+}
+
+class _DownloadsPageState extends State<DownloadsPage> {
+  late Future<List<SavedClass>> future = DownloadLibrary.all();
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () async => setState(() => future = DownloadLibrary.all()),
+      child: FutureBuilder(
+        future: future,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final items = snapshot.data!;
+          if (items.isEmpty) {
+            return const EmptyView(title: 'No downloaded classes', detail: 'Open a subject folder and download a recording. It stays on this device.');
+          }
+          return ListView.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return ListTile(
+                title: Text(item.title),
+                subtitle: Text(formatWhen(item.savedAt)),
+                leading: const Icon(Icons.play_circle_outline),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    await DownloadLibrary.forget(item.recordingId);
+                    setState(() => future = DownloadLibrary.all());
+                  },
+                ),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LocalPlayerPage(filePath: item.filePath, title: item.title))),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class LocalPlayerPage extends StatefulWidget {
+  const LocalPlayerPage({super.key, required this.filePath, required this.title});
+  final String filePath;
+  final String title;
+
+  @override
+  State<LocalPlayerPage> createState() => _LocalPlayerPageState();
+}
+
+class _LocalPlayerPageState extends State<LocalPlayerPage> {
+  late final VideoPlayerController controller = VideoPlayerController.file(File(widget.filePath));
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.initialize().then((_) {
+      controller.play();
+      if (mounted) setState(() {});
+    }).catchError((Object err) {
+      if (mounted) setState(() => error = 'This file cannot be played here');
+    });
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: error != null
+          ? EmptyView(title: error!)
+          : controller.value.isInitialized
+              ? Center(child: AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)))
+              : const Center(child: CircularProgressIndicator()),
+    );
+  }
+}

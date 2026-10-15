@@ -1,0 +1,251 @@
+name: fairyland
+
+x-java-env: &java-env
+  JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-key-must-be-32-bytes-min!!}
+  INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+  RABBIT_HOST: rabbitmq
+  RABBIT_USER: fairyland
+  RABBIT_PASSWORD: fairyland
+  DB_USER: fairyland
+  DB_PASSWORD: fairyland
+  SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@fairyland.local}
+  SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-Admin@12345}
+  SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Fairyland Super Admin}
+  ACADEMIC_URL: http://academic-service:8082
+  IDENTITY_URL: http://identity-service:8081
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-devsecret-devsecret-devsecret-devsecret}
+  LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://10.0.2.2:7880}
+  MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-fairyland}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-fairyland-secret}
+  MINIO_BUCKET: ${MINIO_BUCKET:-fairyland}
+  MINIO_LABEL: ${MINIO_LABEL:-}
+  MINIO_REGION: ${MINIO_REGION:-us-east-1}
+  MINIO_PATH_STYLE: ${MINIO_PATH_STYLE:-true}
+  MINIO_PREFIX: ${MINIO_PREFIX:-}
+  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+  RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+  RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-Fairyland Coaching <noreply@fairyland.local>}
+  SMS_FROM: ${SMS_FROM:-FAIRYLAND}
+  SMS_URL: ${SMS_URL:-}
+  SMS_TOKEN: ${SMS_TOKEN:-}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fairyland
+      POSTGRES_PASSWORD: fairyland
+      POSTGRES_DB: postgres
+    ports:
+      - "15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./postgres/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairyland -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: fairyland
+      RABBITMQ_DEFAULT_PASS: fairyland
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  minio:
+    image: pgsty/silo:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: fairyland
+      MINIO_ROOT_PASSWORD: fairyland-secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio-init:
+    image: pgsty/silo:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 fairyland fairyland-secret &&
+      mc mb -p local/fairyland || true
+      "
+
+  livekit:
+    image: livekit/livekit-server:v1.8.3
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50020:50000-50020/udp"
+
+  identity-service:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: identity-service
+    environment:
+      <<: *java-env
+      PORT: "8081"
+      DB_URL: jdbc:postgresql://postgres:5432/fairylandb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+
+  academic-service:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: academic-service
+    environment:
+      <<: *java-env
+      PORT: "8082"
+      DB_URL: jdbc:postgresql://postgres:5432/fairylandb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+
+  billing-service:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: billing-service
+    environment:
+      <<: *java-env
+      PORT: "8083"
+      DB_URL: jdbc:postgresql://postgres:5432/fairylandb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+
+  classroom-service:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: classroom-service
+    environment:
+      <<: *java-env
+      PORT: "8084"
+      DB_URL: jdbc:postgresql://postgres:5432/fairylandb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    ports:
+      - "8084:8084"
+
+  assessment-service:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: assessment-service
+    environment:
+      <<: *java-env
+      PORT: "8085"
+      DB_URL: jdbc:postgresql://postgres:5432/fairylandb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8085:8085"
+
+  communication-service:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: communication-service
+    environment:
+      <<: *java-env
+      PORT: "8086"
+      DB_URL: jdbc:postgresql://postgres:5432/fairylandb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8086:8086"
+
+  api-gateway:
+    build:
+      context: ../services
+      dockerfile: Dockerfile
+      args:
+        MODULE: api-gateway
+    environment:
+      <<: *java-env
+      PORT: "8080"
+      IDENTITY_URL: http://identity-service:8081
+      ACADEMIC_URL: http://academic-service:8082
+      BILLING_URL: http://billing-service:8083
+      CLASSROOM_URL: http://classroom-service:8084
+      ASSESSMENT_URL: http://assessment-service:8085
+      COMMUNICATION_URL: http://communication-service:8086
+    depends_on:
+      - identity-service
+      - academic-service
+      - billing-service
+      - classroom-service
+      - assessment-service
+      - communication-service
+    ports:
+      - "9080:8080"
+
+volumes:
+  postgres-data:
+  minio-data:

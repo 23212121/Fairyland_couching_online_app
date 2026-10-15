@@ -1,0 +1,779 @@
+-- Full fairylandb schema, from an empty database through the column catalog.
+-- Fresh Docker volumes run this after init.sql. On an existing database, run:
+--   psql -U fairyland -d fairylandb -f schema.sql
+-- Create-table statements are skipped when the table already exists.
+-- schema_columns holds one row per column. Adding or dropping a column
+-- updates that table through the event trigger at the bottom of this file.
+
+\connect fairylandb
+
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY,
+  email varchar(255) NOT NULL UNIQUE,
+  password_hash varchar(255) NOT NULL,
+  full_name varchar(255) NOT NULL,
+  phone varchar(255),
+  role varchar(255) NOT NULL,
+  active boolean NOT NULL,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT users_role_check CHECK (role IN ('SUPER_ADMIN', 'ADMIN', 'TEACHER', 'STUDENT'))
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  token_hash varchar(64) NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS courses (
+  id uuid PRIMARY KEY,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  price_inr numeric(12, 2) NOT NULL,
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  published boolean NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS subjects (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  description varchar(2000),
+  sort_order integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS course_teachers (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  subject_id uuid
+);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  payment_id uuid NOT NULL UNIQUE,
+  enrolled_at timestamptz NOT NULL,
+  CONSTRAINT enrollments_course_student_uk UNIQUE (course_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS announcements (
+  id uuid PRIMARY KEY,
+  title varchar(255) NOT NULL,
+  body varchar(4000) NOT NULL,
+  audience varchar(255) NOT NULL,
+  course_id uuid,
+  subject_id uuid,
+  created_by uuid NOT NULL,
+  created_by_name varchar(255) NOT NULL,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT announcements_audience_check CHECK (audience IN ('ALL', 'COURSE', 'SUBJECT'))
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  file_name varchar(255) NOT NULL,
+  object_key varchar(700) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  stored_file_id uuid NOT NULL,
+  folder_id uuid,
+  description varchar(1000),
+  cover_bucket varchar(120),
+  cover_object_key varchar(700),
+  cover_s3_location varchar(1000),
+  cover_content_type varchar(255),
+  cover_stored_file_id uuid,
+  content_type varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  uploaded_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL,
+  student_name varchar(255) NOT NULL,
+  student_email varchar(255) NOT NULL,
+  course_id uuid NOT NULL,
+  course_title varchar(255) NOT NULL,
+  amount_inr numeric(12, 2) NOT NULL,
+  amount_paise bigint NOT NULL,
+  status varchar(255) NOT NULL,
+  razorpay_order_id varchar(255) UNIQUE,
+  razorpay_payment_id varchar(255),
+  created_at timestamptz NOT NULL,
+  captured_at timestamptz,
+  CONSTRAINT payments_status_check CHECK (status IN ('PENDING', 'CAPTURED', 'FAILED'))
+);
+
+CREATE TABLE IF NOT EXISTS live_classes (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  teacher_id uuid NOT NULL,
+  reminder_sent boolean NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recordings (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  class_id uuid,
+  title varchar(255) NOT NULL,
+  file_name varchar(255) NOT NULL,
+  object_key varchar(700) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  stored_file_id uuid NOT NULL,
+  content_type varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  uploaded_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS download_logs (
+  id uuid PRIMARY KEY,
+  recording_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  downloaded_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stored_files (
+  id uuid PRIMARY KEY,
+  bucket varchar(120) NOT NULL,
+  object_key varchar(700) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  file_name varchar(255) NOT NULL,
+  content_type varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  uploaded_by uuid NOT NULL,
+  kind varchar(40) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quizzes (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  open_at timestamptz NOT NULL,
+  close_at timestamptz NOT NULL,
+  time_limit_minutes integer NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS questions (
+  id uuid PRIMARY KEY,
+  quiz_id uuid NOT NULL REFERENCES quizzes (id),
+  prompt varchar(2000) NOT NULL,
+  sort_order integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS answer_options (
+  id uuid PRIMARY KEY,
+  question_id uuid NOT NULL REFERENCES questions (id),
+  text varchar(1000) NOT NULL,
+  correct boolean NOT NULL,
+  sort_order integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+  id uuid PRIMARY KEY,
+  quiz_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  student_name varchar(255) NOT NULL,
+  score integer NOT NULL,
+  total integer NOT NULL,
+  started_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  submitted_at timestamptz,
+  CONSTRAINT attempts_quiz_student_uk UNIQUE (quiz_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS tests (
+  id uuid PRIMARY KEY,
+  name varchar(255) NOT NULL,
+  description varchar(4000),
+  course_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  menu_id uuid,
+  class_name varchar(1000),
+  teacher_id uuid NOT NULL,
+  total_questions integer NOT NULL,
+  total_marks numeric(8, 2) NOT NULL,
+  passing_marks numeric(8, 2),
+  passing_percent numeric(5, 2),
+  duration_minutes integer NOT NULL,
+  negative_marking boolean NOT NULL,
+  negative_marks numeric(8, 2) NOT NULL,
+  max_attempts integer NOT NULL,
+  shuffle_questions boolean NOT NULL,
+  shuffle_answers boolean NOT NULL,
+  show_correct_answers boolean NOT NULL,
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  status varchar(40) NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT tests_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'CLOSED'))
+);
+
+CREATE INDEX IF NOT EXISTS tests_course_idx ON tests (course_id, status);
+CREATE INDEX IF NOT EXISTS tests_teacher_idx ON tests (teacher_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS test_questions (
+  id uuid PRIMARY KEY,
+  test_id uuid NOT NULL REFERENCES tests (id),
+  question_text varchar(4000) NOT NULL,
+  answer_type varchar(40) NOT NULL,
+  marks numeric(8, 2) NOT NULL,
+  question_order integer NOT NULL,
+  evaluation_mode varchar(40) NOT NULL,
+  model_answer varchar(4000),
+  CONSTRAINT test_questions_type_check CHECK (answer_type IN ('RADIO', 'CHECKBOX', 'TEXTAREA', 'DROPDOWN')),
+  CONSTRAINT test_questions_eval_check CHECK (evaluation_mode IN ('MANUAL', 'AUTO'))
+);
+
+CREATE INDEX IF NOT EXISTS test_questions_test_idx ON test_questions (test_id, question_order);
+
+CREATE TABLE IF NOT EXISTS question_options (
+  id uuid PRIMARY KEY,
+  question_id uuid NOT NULL REFERENCES test_questions (id),
+  option_value varchar(1000) NOT NULL,
+  is_correct boolean NOT NULL,
+  option_order integer NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS question_options_question_idx ON question_options (question_id, option_order);
+
+CREATE TABLE IF NOT EXISTS student_tests (
+  id uuid PRIMARY KEY,
+  test_id uuid NOT NULL REFERENCES tests (id),
+  student_id uuid NOT NULL,
+  student_name varchar(255) NOT NULL,
+  attempt_number integer NOT NULL,
+  started_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  submitted_at timestamptz,
+  total_marks numeric(8, 2) NOT NULL,
+  obtained_marks numeric(8, 2),
+  status varchar(40) NOT NULL,
+  CONSTRAINT student_tests_status_check CHECK (status IN ('IN_PROGRESS', 'SUBMITTED', 'EVALUATED')),
+  CONSTRAINT student_tests_attempt_uk UNIQUE (test_id, student_id, attempt_number)
+);
+
+CREATE INDEX IF NOT EXISTS student_tests_test_idx ON student_tests (test_id, submitted_at DESC);
+
+CREATE TABLE IF NOT EXISTS student_answers (
+  id uuid PRIMARY KEY,
+  student_test_id uuid NOT NULL REFERENCES student_tests (id),
+  question_id uuid NOT NULL REFERENCES test_questions (id),
+  selected_answer varchar(4000),
+  obtained_marks numeric(8, 2),
+  evaluation_status varchar(40) NOT NULL,
+  teacher_comment varchar(2000),
+  CONSTRAINT student_answers_question_uk UNIQUE (student_test_id, question_id),
+  CONSTRAINT student_answers_eval_check CHECK (evaluation_status IN ('PENDING', 'SCORED'))
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  sender_id uuid NOT NULL,
+  sender_name varchar(255) NOT NULL,
+  body varchar(2000) NOT NULL,
+  sent_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id uuid PRIMARY KEY,
+  owner_id uuid NOT NULL,
+  owner_name varchar(255) NOT NULL,
+  sender_id uuid NOT NULL,
+  sender_name varchar(255) NOT NULL,
+  from_support boolean NOT NULL,
+  peer_id uuid,
+  peer_name varchar(255),
+  body varchar(2000) NOT NULL,
+  sent_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS support_messages_owner_idx ON support_messages (owner_id, sent_at);
+CREATE INDEX IF NOT EXISTS support_messages_pair_idx ON support_messages (owner_id, peer_id, sent_at);
+
+CREATE TABLE IF NOT EXISTS content_folders (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  parent_id uuid,
+  name varchar(80) NOT NULL,
+  s3prefix varchar(1000) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_menus (
+  id uuid PRIMARY KEY,
+  parent_id uuid,
+  name varchar(80) NOT NULL,
+  description varchar(1000),
+  class_name varchar(40),
+  show_description boolean NOT NULL,
+  image_bucket varchar(120),
+  image_object_key varchar(700),
+  image_s3_location varchar(1000),
+  image_content_type varchar(255),
+  image_stored_file_id uuid,
+  sort_order integer NOT NULL,
+  depth integer NOT NULL,
+  path_label varchar(1000) NOT NULL,
+  s3_prefix varchar(1000) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT app_menus_parent_fk FOREIGN KEY (parent_id) REFERENCES app_menus (id),
+  CONSTRAINT app_menus_depth_check CHECK (depth >= 0 AND depth < 8)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS app_menus_root_name_uk ON app_menus (lower(name)) WHERE parent_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS app_menus_child_name_uk ON app_menus (parent_id, lower(name)) WHERE parent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS app_menus_parent_idx ON app_menus (parent_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS menu_files (
+  id uuid PRIMARY KEY,
+  menu_id uuid NOT NULL REFERENCES app_menus (id),
+  menu_path varchar(1000) NOT NULL,
+  title varchar(255) NOT NULL,
+  description varchar(1000),
+  image_bucket varchar(120),
+  image_object_key varchar(700),
+  image_s3_location varchar(1000),
+  image_content_type varchar(255),
+  file_name varchar(255) NOT NULL,
+  object_key varchar(700) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  stored_file_id uuid NOT NULL,
+  content_type varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  kind varchar(40) NOT NULL,
+  uploaded_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT menu_files_kind_check CHECK (kind IN ('VIDEO', 'PDF', 'FILE'))
+);
+
+CREATE INDEX IF NOT EXISTS menu_files_menu_idx ON menu_files (menu_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS menu_file_logs (
+  id uuid PRIMARY KEY,
+  menu_file_id uuid NOT NULL REFERENCES menu_files (id),
+  menu_id uuid NOT NULL REFERENCES app_menus (id),
+  menu_path varchar(1000) NOT NULL,
+  file_title varchar(255) NOT NULL,
+  user_id uuid NOT NULL,
+  user_name varchar(255) NOT NULL,
+  action varchar(40) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS menu_file_logs_menu_idx ON menu_file_logs (menu_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  type varchar(255) NOT NULL,
+  reference_id varchar(255) NOT NULL,
+  title varchar(255) NOT NULL,
+  body varchar(4000) NOT NULL,
+  "read" boolean NOT NULL,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT notifications_user_type_ref_uk UNIQUE (user_id, type, reference_id)
+);
+
+-- One row for every column in public. This table is included in its own catalog.
+CREATE TABLE IF NOT EXISTS schema_columns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  table_name varchar(63) NOT NULL,
+  column_name varchar(63) NOT NULL,
+  data_type varchar(120) NOT NULL,
+  character_maximum_length integer,
+  numeric_precision integer,
+  numeric_scale integer,
+  is_nullable boolean NOT NULL,
+  column_default text,
+  ordinal_position integer NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT schema_columns_table_column_uk UNIQUE (table_name, column_name)
+);
+
+CREATE OR REPLACE FUNCTION refresh_schema_columns()
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  INSERT INTO schema_columns (
+    table_name,
+    column_name,
+    data_type,
+    character_maximum_length,
+    numeric_precision,
+    numeric_scale,
+    is_nullable,
+    column_default,
+    ordinal_position
+  )
+  SELECT
+    c.table_name,
+    c.column_name,
+    c.data_type,
+    c.character_maximum_length,
+    c.numeric_precision,
+    c.numeric_scale,
+    c.is_nullable = 'YES',
+    c.column_default,
+    c.ordinal_position
+  FROM information_schema.columns c
+  WHERE c.table_schema = 'public'
+  ON CONFLICT (table_name, column_name) DO UPDATE SET
+    data_type = EXCLUDED.data_type,
+    character_maximum_length = EXCLUDED.character_maximum_length,
+    numeric_precision = EXCLUDED.numeric_precision,
+    numeric_scale = EXCLUDED.numeric_scale,
+    is_nullable = EXCLUDED.is_nullable,
+    column_default = EXCLUDED.column_default,
+    ordinal_position = EXCLUDED.ordinal_position,
+    recorded_at = now();
+
+  DELETE FROM schema_columns existing
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns c
+    WHERE c.table_schema = 'public'
+      AND c.table_name = existing.table_name
+      AND c.column_name = existing.column_name
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION schema_columns_on_ddl()
+RETURNS event_trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM refresh_schema_columns();
+END;
+$$;
+
+DROP EVENT TRIGGER IF EXISTS schema_columns_ddl;
+CREATE EVENT TRIGGER schema_columns_ddl
+ON ddl_command_end
+WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE', 'DROP TABLE')
+EXECUTE FUNCTION schema_columns_on_ddl();
+
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS folder_id uuid;
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS description varchar(1000);
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS cover_bucket varchar(120);
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS cover_object_key varchar(700);
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS cover_s3_location varchar(1000);
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS cover_content_type varchar(255);
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS cover_stored_file_id uuid;
+ALTER TABLE tests ADD COLUMN IF NOT EXISTS menu_id uuid;
+ALTER TABLE tests ADD COLUMN IF NOT EXISTS class_name varchar(1000);
+ALTER TABLE app_menus ADD COLUMN IF NOT EXISTS class_name varchar(40);
+ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS description varchar(1000);
+ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_bucket varchar(120);
+ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_object_key varchar(700);
+ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_s3_location varchar(1000);
+ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_content_type varchar(255);
+ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_id uuid;
+ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_name varchar(255);
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'content_folders' AND column_name = 's3_prefix'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'content_folders' AND column_name = 's3prefix'
+  ) THEN
+    ALTER TABLE content_folders RENAME COLUMN s3_prefix TO s3prefix;
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS teacher_subjects (
+  id uuid PRIMARY KEY,
+  teacher_id uuid NOT NULL,
+  subject_name varchar(120) NOT NULL,
+  class_name varchar(120) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS teacher_subjects_teacher_idx ON teacher_subjects (teacher_id);
+
+CREATE TABLE IF NOT EXISTS class_periods (
+  id uuid PRIMARY KEY,
+  teacher_id uuid NOT NULL,
+  subject_name varchar(120) NOT NULL,
+  class_name varchar(120) NOT NULL,
+  start_time varchar(5) NOT NULL,
+  end_time varchar(5) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS class_periods_teacher_idx ON class_periods (teacher_id, start_time);
+
+CREATE TABLE IF NOT EXISTS staff_attendance (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  day date NOT NULL,
+  present boolean NOT NULL,
+  CONSTRAINT staff_attendance_person_day_uk UNIQUE (person_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS staff_performance (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  note varchar(2000) NOT NULL,
+  rating integer NOT NULL,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT staff_performance_rating_check CHECK (rating >= 1 AND rating <= 5)
+);
+
+CREATE INDEX IF NOT EXISTS staff_performance_person_idx ON staff_performance (person_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS staff_salary (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  month varchar(7) NOT NULL,
+  amount numeric(12, 2) NOT NULL,
+  paid boolean NOT NULL,
+  CONSTRAINT staff_salary_person_month_uk UNIQUE (person_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS student_classes (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL UNIQUE,
+  class_name varchar(120) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS student_fees (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL,
+  month varchar(7) NOT NULL,
+  amount numeric(12, 2) NOT NULL,
+  paid boolean NOT NULL,
+  CONSTRAINT student_fees_student_month_uk UNIQUE (student_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS teacher_onboarding (
+  id uuid PRIMARY KEY,
+  full_name varchar(160) NOT NULL,
+  phone varchar(30) NOT NULL,
+  qualification varchar(160) NOT NULL,
+  highest_qualification varchar(160) NOT NULL,
+  joining_date date NOT NULL,
+  end_date date,
+  contract_type varchar(20) NOT NULL,
+  CONSTRAINT teacher_onboarding_contract_check CHECK (contract_type IN ('CONTRACT', 'PERMANENT'))
+);
+
+CREATE TABLE IF NOT EXISTS student_admissions (
+  id uuid PRIMARY KEY,
+  full_name varchar(160) NOT NULL,
+  phone varchar(30) NOT NULL,
+  class_name varchar(120) NOT NULL,
+  admission_date date NOT NULL,
+  parent_name varchar(160) NOT NULL,
+  parent_phone varchar(30) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS menu_rights (
+  id uuid PRIMARY KEY,
+  menu_key varchar(80) NOT NULL UNIQUE,
+  menu_name varchar(120) NOT NULL,
+  assigned integer NOT NULL DEFAULT 1,
+  sort_order integer NOT NULL DEFAULT 0,
+  CONSTRAINT menu_rights_assigned_check CHECK (assigned IN (0, 1))
+);
+
+CREATE SEQUENCE IF NOT EXISTS student_code_seq START 1;
+
+CREATE TABLE IF NOT EXISTS students (
+  id uuid PRIMARY KEY,
+  student_code varchar(20) NOT NULL UNIQUE,
+  user_id uuid NOT NULL UNIQUE,
+  username varchar(40) NOT NULL UNIQUE,
+  full_name varchar(160) NOT NULL,
+  date_of_birth date NOT NULL,
+  gender varchar(20),
+  email varchar(160),
+  phone varchar(30) NOT NULL,
+  alternate_phone varchar(30),
+  address varchar(1000),
+  state_name varchar(80),
+  city varchar(80),
+  pin_code varchar(10),
+  photo_key varchar(300),
+  photo_content_type varchar(80),
+  account_status varchar(20) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS student_guardians (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL UNIQUE,
+  full_name varchar(160) NOT NULL,
+  phone varchar(30) NOT NULL,
+  email varchar(160)
+);
+
+CREATE TABLE IF NOT EXISTS student_enrollments (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL UNIQUE,
+  institute varchar(160) NOT NULL,
+  class_name varchar(40) NOT NULL,
+  board varchar(40),
+  school_name varchar(160),
+  academic_session varchar(20) NOT NULL,
+  subjects varchar(500),
+  previous_qualification varchar(160),
+  course_name varchar(160) NOT NULL,
+  batch_name varchar(80),
+  teacher_id uuid,
+  admission_date date NOT NULL,
+  course_start date,
+  course_end date,
+  enrollment_status varchar(20) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS student_fee_accounts (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL UNIQUE,
+  total_fee numeric(12, 2) NOT NULL,
+  discount_type varchar(20) NOT NULL,
+  discount_value numeric(12, 2) NOT NULL,
+  net_fee numeric(12, 2) NOT NULL,
+  amount_received numeric(12, 2) NOT NULL,
+  outstanding numeric(12, 2) NOT NULL,
+  payment_status varchar(20) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admission_sms (
+  id uuid PRIMARY KEY,
+  student_id uuid NOT NULL,
+  from_number varchar(20) NOT NULL,
+  to_number varchar(20) NOT NULL,
+  body varchar(500) NOT NULL,
+  status varchar(20) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS admission_sms_student_idx ON admission_sms (student_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS hrm_attendance (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  day date NOT NULL,
+  in_time time,
+  out_time time,
+  status varchar(20) NOT NULL,
+  CONSTRAINT hrm_attendance_person_day_uk UNIQUE (person_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS hrm_leave_requests (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  person_name varchar(160) NOT NULL,
+  leave_type varchar(40) NOT NULL,
+  from_date date NOT NULL,
+  to_date date NOT NULL,
+  reason varchar(500),
+  status varchar(20) NOT NULL,
+  approver_remarks varchar(500),
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS hrm_leave_person_idx ON hrm_leave_requests (person_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS hrm_wfh_requests (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  person_name varchar(160) NOT NULL,
+  from_date date NOT NULL,
+  to_date date NOT NULL,
+  note varchar(500),
+  notify_to varchar(160),
+  status varchar(20) NOT NULL,
+  approver_remarks varchar(500),
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS hrm_wfh_person_idx ON hrm_wfh_requests (person_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS hrm_holidays (
+  id uuid PRIMARY KEY,
+  holiday_date date NOT NULL,
+  reason varchar(200) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_posts (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  author_name varchar(160) NOT NULL,
+  body varchar(1000) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_reviews (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  review_date date NOT NULL,
+  rating integer NOT NULL,
+  strengths varchar(500),
+  improvements varchar(500),
+  manager_remarks varchar(500),
+  created_at timestamptz NOT NULL,
+  CONSTRAINT hrm_reviews_rating_check CHECK (rating >= 1 AND rating <= 5)
+);
+
+CREATE INDEX IF NOT EXISTS hrm_reviews_person_idx ON hrm_reviews (person_id, review_date DESC);
+
+CREATE TABLE IF NOT EXISTS hrm_leave_policies (
+  id uuid PRIMARY KEY,
+  name varchar(40) NOT NULL UNIQUE,
+  days integer NOT NULL,
+  sort_order integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_announcements (
+  id uuid PRIMARY KEY,
+  title varchar(160) NOT NULL,
+  body varchar(1000) NOT NULL,
+  author_name varchar(160) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS hrm_announcements_created_idx ON hrm_announcements (created_at DESC);
+
+SELECT refresh_schema_columns();

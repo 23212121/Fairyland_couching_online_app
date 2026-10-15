@@ -1,0 +1,43 @@
+package com.fairyland.identity.dto;
+
+import com.fairyland.common.Role;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.UUID;
+
+public final class IdentityDtos {
+  private IdentityDtos() {}
+
+  public record LoginRequest(@Email @NotBlank String email, @NotBlank String password) {}
+
+  public record RefreshRequest(@NotBlank String refreshToken) {}
+
+  public record AuthResponse(
+      String accessToken,
+      String refreshToken,
+      UUID userId,
+      String fullName,
+      String email,
+      Role role) {}
+
+  public record CreateUserRequest(
+      @NotBlank String fullName,
+      @Email @NotBlank String email,
+      @NotBlank @Size(min = 8, max = 80) String password,
+      @NotNull Role role,
+      String phone) {}
+
+  public record UpdateUserRequest(Boolean active) {}
+
+  public record UserResponse(
+      UUID id,
+      String fullName,
+      String email,
+      String phone,
+      Role role,
+      boolean active,
+      Instant createdAt) {}
+}

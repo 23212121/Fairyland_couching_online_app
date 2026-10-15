@@ -1,0 +1,63 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  codec:
+    max-in-memory-size: 512MB
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 5000
+        response-timeout: 300s
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+      routes:
+        - id: identity
+          uri: ${IDENTITY_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/auth/**,/api/users/**
+        - id: me-courses
+          uri: ${ACADEMIC_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/me/courses
+        - id: academic
+          uri: ${ACADEMIC_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/school/**
+        - id: billing
+          uri: ${BILLING_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/payments/**
+        - id: me-downloads
+          uri: ${CLASSROOM_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/me/downloads
+        - id: classroom
+          uri: ${CLASSROOM_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/classes/**,/api/recordings/**
+        - id: assessment
+          uri: ${ASSESSMENT_URL:http://localhost:8085}
+          predicates:
+            - Path=/api/quizzes/**,/api/tests/**
+        - id: communication
+          uri: ${COMMUNICATION_URL:http://localhost:8086}
+          predicates:
+            - Path=/api/chat/**,/api/notifications/**,/api/support/**,/ws/**
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+
+fairyland:
+  jwt:
+    secret: ${JWT_SECRET:dev-jwt-secret-key-must-be-32-bytes-min!!}
+  internal-token: ${INTERNAL_TOKEN:dev-internal-token}
+
+management:
+  endpoints:
+    enabled-by-default: false

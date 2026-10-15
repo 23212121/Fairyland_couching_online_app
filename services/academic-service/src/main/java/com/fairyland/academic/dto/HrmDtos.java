@@ -1,0 +1,94 @@
+package com.fairyland.academic.dto;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.UUID;
+
+public final class HrmDtos {
+  private HrmDtos() {}
+
+  public record LeaveRequest(String leaveType, LocalDate fromDate, LocalDate toDate, String reason) {}
+
+  public record PolicyRequest(String name, Integer days) {}
+
+  public record AnnouncementRequest(String title, String body) {}
+
+  public record WfhRequest(LocalDate fromDate, LocalDate toDate, String note, String notifyTo) {}
+
+  public record HolidayRequest(LocalDate holidayDate, String reason) {}
+
+  public record PostRequest(String body) {}
+
+  public record ReviewRequest(LocalDate reviewDate, Integer rating, String strengths, String improvements, String managerRemarks) {}
+
+  public record DecisionRequest(String status, String remarks) {}
+
+  public record BalanceView(String leaveType, int quota, int used, int available) {}
+
+  public record AttendanceView(UUID id, LocalDate day, LocalTime inTime, LocalTime outTime, String status) {}
+
+  public record LeaveView(
+      UUID id,
+      UUID personId,
+      String personName,
+      String leaveType,
+      LocalDate fromDate,
+      LocalDate toDate,
+      String reason,
+      String status,
+      String approverRemarks,
+      Instant createdAt) {}
+
+  public record WfhView(
+      UUID id,
+      UUID personId,
+      String personName,
+      LocalDate fromDate,
+      LocalDate toDate,
+      String note,
+      String notifyTo,
+      String status,
+      String approverRemarks,
+      Instant createdAt) {}
+
+  public record HolidayView(UUID id, LocalDate holidayDate, String reason) {}
+
+  public record PostView(UUID id, String authorName, String body, Instant createdAt) {}
+
+  public record ReviewView(
+      UUID id,
+      LocalDate reviewDate,
+      int rating,
+      String strengths,
+      String improvements,
+      String managerRemarks,
+      Instant createdAt) {}
+
+  public record HomeView(
+      String employeeName,
+      boolean approver,
+      LocalDate day,
+      LocalTime inTime,
+      LocalTime outTime,
+      int inboxPending,
+      List<BalanceView> balances,
+      List<HolidayView> holidays,
+      List<PostView> posts,
+      List<AnnouncementView> announcements) {}
+
+  public record PolicyView(UUID id, String name, int days) {}
+
+  public record AnnouncementView(UUID id, String title, String body, String authorName, Instant createdAt) {}
+
+  public record ManageView(List<PolicyView> policies, List<AnnouncementView> announcements, List<LeaveView> leave) {}
+
+  public record BoardView(String employeeName, LocalTime inTime, LocalTime outTime, List<AttendanceView> logs, List<WfhView> requests) {}
+
+  public record LeaveBoard(List<BalanceView> balances, List<LeaveView> pending, List<LeaveView> history) {}
+
+  public record InboxView(int pendingCount, List<LeaveView> documents, List<ReviewView> performance, List<WfhView> letters, List<LeaveView> salary) {}
+
+  public record ApproverView(List<LeaveView> leave, List<WfhView> workFromHome) {}
+}

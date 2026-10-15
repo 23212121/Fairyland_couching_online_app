@@ -1,0 +1,89 @@
+package com.fairyland.gateway;
+
+import org.springframework.beans.factory.annotation.Autowired;
+
+import com.fairyland.common.security.AuthHeaders;
+import com.fairyland.common.security.AuthenticatedUser;
+import com.fairyland.common.security.JwtService;
+import java.nio.charset.StandardCharsets;
+import org.springframework.core.Ordered;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import reactor.core.publisher.Mono;
+
+@Component
+public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.filter.GlobalFilter, Ordered {
+  private final JwtService jwtService;
+
+  @Autowired
+  public JwtAuthGatewayFilter(JwtService jwtService) {
+    this.jwtService = jwtService;
+  }
+
+  @Override
+  public int getOrder() {
+    return -100;
+  }
+
+  @Override
+  public Mono<Void> filter(ServerWebExchange exchange, org.springframework.cloud.gateway.filter.GatewayFilterChain chain) {
+    ServerHttpRequest request = exchange.getRequest();
+    if (request.getMethod() == HttpMethod.OPTIONS || isPublic(request.getURI().getPath())) {
+      return chain.filter(stripIdentityHeaders(exchange));
+    }
+    String header = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+    if (header == null || !header.startsWith("Bearer ")) {
+      return unauthorized(exchange, "Sign in required");
+    }
+    try {
+      AuthenticatedUser user = jwtService.parse(header.substring(7));
+      ServerHttpRequest mutated = request.mutate().headers(headers -> {
+        headers.remove(AuthHeaders.USER_ID);
+        headers.remove(AuthHeaders.USER_ROLE);
+        headers.remove(AuthHeaders.USER_EMAIL);
+        headers.remove(AuthHeaders.USER_NAME);
+        headers.remove(AuthHeaders.INTERNAL);
+        headers.set(AuthHeaders.USER_ID, user.id().toString());
+        headers.set(AuthHeaders.USER_ROLE, user.role().name());
+        headers.set(AuthHeaders.USER_EMAIL, user.email() == null ? "" : user.email());
+        headers.set(AuthHeaders.USER_NAME, user.fullName() == null ? "" : user.fullName());
+      }).build();
+      return chain.filter(exchange.mutate().request(mutated).build());
+    } catch (RuntimeException ex) {
+      return unauthorized(exchange, "Session expired");
+    }
+  }
+
+  private ServerWebExchange stripIdentityHeaders(ServerWebExchange exchange) {
+    ServerHttpRequest mutated = exchange.getRequest().mutate().headers(headers -> {
+      headers.remove(AuthHeaders.USER_ID);
+      headers.remove(AuthHeaders.USER_ROLE);
+      headers.remove(AuthHeaders.USER_EMAIL);
+      headers.remove(AuthHeaders.USER_NAME);
+      headers.remove(AuthHeaders.INTERNAL);
+    }).build();
+    return exchange.mutate().request(mutated).build();
+  }
+
+  private boolean isPublic(String path) {
+    return "/".equals(path)
+        || "/health".equals(path)
+        || "/api/auth/login".equals(path)
+        || "/api/auth/refresh".equals(path)
+        || "/api/auth/logout".equals(path)
+        || "/api/payments/webhook/razorpay".equals(path);
+  }
+
+  private Mono<Void> unauthorized(ServerWebExchange exchange, String message) {
+    byte[] body = ("{\"message\":\"" + message + "\"}").getBytes(StandardCharsets.UTF_8);
+    exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+    exchange.getResponse().getHeaders().add(HttpHeaders.CONTENT_TYPE, "application/json");
+    DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(body);
+    return exchange.getResponse().writeWith(Mono.just(buffer));
+  }
+}

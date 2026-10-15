@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.4.5</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.fairyland</groupId>
+  <artifactId>fairyland-parent</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <name>Fairyland Online Coaching</name>
+
+  <modules>
+    <module>common</module>
+    <module>web-support</module>
+    <module>api-gateway</module>
+    <module>identity-service</module>
+    <module>academic-service</module>
+    <module>billing-service</module>
+    <module>classroom-service</module>
+    <module>assessment-service</module>
+    <module>communication-service</module>
+  </modules>
+
+  <properties>
+    <java.version>17</java.version>
+    <spring-cloud.version>2024.0.1</spring-cloud.version>
+    <jjwt.version>0.12.6</jjwt.version>
+    <awssdk.version>2.29.45</awssdk.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.cloud</groupId>
+        <artifactId>spring-cloud-dependencies</artifactId>
+        <version>${spring-cloud.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.fairyland</groupId>
+        <artifactId>common</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.fairyland</groupId>
+        <artifactId>web-support</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>s3</artifactId>
+        <version>${awssdk.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>
