@@ -111,6 +111,19 @@ public final class ServiceClients {
       }
     }
 
+    public void assignPublicId(UUID userId, String publicId) {
+      try {
+        rest.put()
+            .uri("/internal/users/{id}/public-id", userId)
+            .header(AuthHeaders.INTERNAL, token)
+            .body(new com.fairyland.common.dto.InternalDtos.AssignPublicIdRequest(publicId))
+            .retrieve()
+            .toBodilessEntity();
+      } catch (RestClientResponseException ex) {
+        throw map(ex);
+      }
+    }
+
     public List<UserInfo> lookup(List<UUID> ids) {
       try {
         return rest.post()

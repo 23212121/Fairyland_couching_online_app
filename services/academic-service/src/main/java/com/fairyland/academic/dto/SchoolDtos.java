@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 public final class SchoolDtos {
@@ -23,7 +24,14 @@ public final class SchoolDtos {
       @NotBlank String startTime,
       @NotBlank String endTime) {}
 
-  public record PeriodView(UUID id, UUID teacherId, String subjectName, String className, String startTime, String endTime) {}
+  public record PeriodView(
+      UUID id,
+      UUID teacherId,
+      String teacherName,
+      String subjectName,
+      String className,
+      String startTime,
+      String endTime) {}
 
   public record AttendanceRequest(@NotNull LocalDate day, boolean present) {}
 
@@ -41,6 +49,8 @@ public final class SchoolDtos {
 
   public record ClassView(UUID id, UUID studentId, String className) {}
 
+  public record StudentClassAssignmentView(UUID id, UUID studentId, String studentName, String className) {}
+
   public record FeeView(UUID id, UUID studentId, String month, BigDecimal amount, boolean paid) {}
 
   public record OnboardRequest(
@@ -54,13 +64,18 @@ public final class SchoolDtos {
 
   public record OnboardView(
       UUID id,
+      String teacherCode,
       String fullName,
       String phone,
       String qualification,
       String highestQualification,
       LocalDate joiningDate,
       LocalDate endDate,
-      String contractType) {}
+      String contractType,
+      UUID userId,
+      String loginEmail) {}
+
+  public record LinkTeacherUserRequest(@NotNull UUID userId) {}
 
   public record AdmissionRequest(
       @NotBlank String fullName,
@@ -72,6 +87,7 @@ public final class SchoolDtos {
 
   public record AdmissionView(
       UUID id,
+      String admissionCode,
       String fullName,
       String phone,
       String className,
@@ -82,4 +98,66 @@ public final class SchoolDtos {
   public record RightView(UUID id, String menuKey, String menuName, int assigned) {}
 
   public record RightRequest(@NotNull @Min(0) @Max(1) Integer assigned) {}
+
+  public record DashboardView(
+      DashboardCounts counts,
+      DashboardSummary summary,
+      String schoolName,
+      String academicYear,
+      LocalDate dashboardDate,
+      DashboardAttendance studentAttendance,
+      DashboardAttendance teacherAttendance,
+      DashboardFees fees,
+      DashboardExams exams,
+      List<DashboardTimetableRow> timetable) {}
+
+  public record DashboardCounts(int students, int teachers, int admissions, int classes) {}
+
+  public record DashboardSummary(
+      int totalStudents,
+      int totalTeachers,
+      int todayStudentAttendancePercent,
+      int todayTeacherAttendancePercent,
+      BigDecimal totalFeesCollected,
+      BigDecimal pendingFeesAmount) {}
+
+  public record DashboardAttendance(
+      int presentPercent,
+      int absentPercent,
+      int leavePercent,
+      int pendingPercent,
+      int enrolledStudents,
+      int presentCount,
+      int absentCount,
+      int leaveCount,
+      int pendingCount,
+      int markedToday) {}
+
+  public record DashboardFees(
+      BigDecimal totalFees,
+      BigDecimal paid,
+      BigDecimal overdue,
+      BigDecimal pending,
+      int paidPercent,
+      int pendingPercent,
+      BigDecimal fullPaidAmount,
+      BigDecimal partialPaidAmount,
+      BigDecimal pendingFeesAmount,
+      int fullPaidPercent,
+      int partialPaidPercent,
+      int pendingFeesPercent,
+      int fullPaidStudents,
+      int partialPaidStudents,
+      int pendingStudents,
+      BigDecimal overdueFeesAmount,
+      int overdueFeesPercent,
+      int overdueStudents,
+      int totalFeeAccounts) {}
+
+  public record DashboardExams(int averageScorePercent, int passRatePercent, int failedPercent, List<DashboardSubjectBar> recentExams) {}
+
+  public record DashboardSubjectBar(String subject, int barOne, int barTwo, int barThree) {}
+
+  public record DashboardTimetableRow(
+      String timeLabel, String monday, String tuesday, String wednesday, String thursday, String friday, boolean lunchBreak) {}
 }

@@ -11,4 +11,6 @@ public interface MenuFileRepository extends JpaRepository<MenuFile, UUID> {
   long countByMenuId(UUID menuId);
 
   boolean existsByMenuId(UUID menuId);
+
+  List<MenuFile> findByKindOrderByCreatedAtDesc(String kind);
 }

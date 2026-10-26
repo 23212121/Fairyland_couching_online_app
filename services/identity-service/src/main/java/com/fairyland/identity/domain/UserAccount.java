@@ -21,6 +21,9 @@ public class UserAccount {
   @Id
   private UUID id;
 
+  @Column(unique = true, length = 24)
+  private String publicId;
+
   @Column(nullable = false, unique = true)
   private String email;
 

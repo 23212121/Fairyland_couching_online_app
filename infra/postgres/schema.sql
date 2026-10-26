@@ -501,6 +501,7 @@ ALTER TABLE materials ADD COLUMN IF NOT EXISTS cover_stored_file_id uuid;
 ALTER TABLE tests ADD COLUMN IF NOT EXISTS menu_id uuid;
 ALTER TABLE tests ADD COLUMN IF NOT EXISTS class_name varchar(1000);
 ALTER TABLE app_menus ADD COLUMN IF NOT EXISTS class_name varchar(40);
+ALTER TABLE app_menus ADD COLUMN IF NOT EXISTS route_path varchar(500);
 ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS description varchar(1000);
 ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_bucket varchar(120);
 ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_object_key varchar(700);
@@ -508,6 +509,9 @@ ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_s3_location varchar(1000);
 ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_content_type varchar(255);
 ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_id uuid;
 ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_name varchar(255);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS map_location_link varchar(1000);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS latitude double precision;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS longitude double precision;
 
 DO $$
 BEGIN
@@ -587,6 +591,7 @@ CREATE TABLE IF NOT EXISTS student_fees (
 
 CREATE TABLE IF NOT EXISTS teacher_onboarding (
   id uuid PRIMARY KEY,
+  teacher_code varchar(24) UNIQUE,
   full_name varchar(160) NOT NULL,
   phone varchar(30) NOT NULL,
   qualification varchar(160) NOT NULL,
@@ -599,6 +604,7 @@ CREATE TABLE IF NOT EXISTS teacher_onboarding (
 
 CREATE TABLE IF NOT EXISTS student_admissions (
   id uuid PRIMARY KEY,
+  admission_code varchar(24) UNIQUE,
   full_name varchar(160) NOT NULL,
   phone varchar(30) NOT NULL,
   class_name varchar(120) NOT NULL,
@@ -617,6 +623,9 @@ CREATE TABLE IF NOT EXISTS menu_rights (
 );
 
 CREATE SEQUENCE IF NOT EXISTS student_code_seq START 1;
+CREATE SEQUENCE IF NOT EXISTS teacher_code_seq START 1;
+CREATE SEQUENCE IF NOT EXISTS admission_code_seq START 1;
+CREATE SEQUENCE IF NOT EXISTS user_public_id_seq START 1;
 
 CREATE TABLE IF NOT EXISTS students (
   id uuid PRIMARY KEY,
@@ -633,6 +642,9 @@ CREATE TABLE IF NOT EXISTS students (
   state_name varchar(80),
   city varchar(80),
   pin_code varchar(10),
+  map_location_link varchar(1000),
+  latitude double precision,
+  longitude double precision,
   photo_key varchar(300),
   photo_content_type varchar(80),
   account_status varchar(20) NOT NULL,
@@ -775,5 +787,66 @@ CREATE TABLE IF NOT EXISTS hrm_announcements (
 );
 
 CREATE INDEX IF NOT EXISTS hrm_announcements_created_idx ON hrm_announcements (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS school_grade_classes (
+  id uuid PRIMARY KEY,
+  academic_year varchar(16) NOT NULL,
+  name varchar(120) NOT NULL,
+  code varchar(32) NOT NULL,
+  description varchar(500),
+  max_students int NOT NULL DEFAULT 150,
+  status varchar(16) NOT NULL DEFAULT 'ACTIVE',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT school_grade_classes_status_check CHECK (status IN ('ACTIVE', 'INACTIVE', 'ARCHIVED')),
+  CONSTRAINT school_grade_classes_year_code_uk UNIQUE (academic_year, code)
+);
+
+CREATE TABLE IF NOT EXISTS school_grade_sections (
+  id uuid PRIMARY KEY,
+  class_id uuid NOT NULL,
+  name varchar(16) NOT NULL,
+  room varchar(64),
+  max_capacity int NOT NULL DEFAULT 50,
+  class_teacher_id uuid,
+  status varchar(16) NOT NULL DEFAULT 'ACTIVE',
+  CONSTRAINT school_grade_sections_status_check CHECK (status IN ('ACTIVE', 'INACTIVE')),
+  CONSTRAINT school_grade_sections_class_name_uk UNIQUE (class_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS school_grade_sections_class_idx ON school_grade_sections (class_id);
+
+CREATE TABLE IF NOT EXISTS school_grade_subjects (
+  id uuid PRIMARY KEY,
+  class_id uuid NOT NULL,
+  subject_name varchar(120) NOT NULL,
+  weekly_periods int NOT NULL DEFAULT 5,
+  max_marks int NOT NULL DEFAULT 100,
+  pass_marks int NOT NULL DEFAULT 33,
+  compulsory boolean NOT NULL DEFAULT true,
+  CONSTRAINT school_grade_subjects_class_name_uk UNIQUE (class_id, subject_name)
+);
+
+CREATE INDEX IF NOT EXISTS school_grade_subjects_class_idx ON school_grade_subjects (class_id);
+
+CREATE TABLE IF NOT EXISTS school_section_subject_teachers (
+  id uuid PRIMARY KEY,
+  section_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  CONSTRAINT school_section_subject_teacher_uk UNIQUE (section_id, subject_id)
+);
+
+CREATE TABLE IF NOT EXISTS school_section_enrollments (
+  id uuid PRIMARY KEY,
+  section_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  status varchar(16) NOT NULL DEFAULT 'ACTIVE',
+  enrolled_at date NOT NULL DEFAULT CURRENT_DATE,
+  CONSTRAINT school_section_enrollments_status_check CHECK (status IN ('ACTIVE', 'TRANSFERRED', 'GRADUATED', 'INACTIVE')),
+  CONSTRAINT school_section_enrollments_section_student_uk UNIQUE (section_id, student_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS school_section_enrollments_student_idx ON school_section_enrollments (student_user_id);
 
 SELECT refresh_schema_columns();

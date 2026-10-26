@@ -1,5 +1,44 @@
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+String formatClockTime(dynamic value) {
+  if (value == null || value.toString().isEmpty) return '—';
+  final raw = value.toString();
+  final parts = raw.split(':');
+  if (parts.length < 2) return raw;
+  final hour = int.tryParse(parts[0]) ?? 0;
+  final minute = int.tryParse(parts[1]) ?? 0;
+  final suffix = hour >= 12 ? 'PM' : 'AM';
+  final h = hour % 12 == 0 ? 12 : hour % 12;
+  return '$h:${minute.toString().padLeft(2, '0')} $suffix';
+}
+
+String formatDayLabel(dynamic value) {
+  if (value == null) return '';
+  final parsed = DateTime.tryParse(value.toString());
+  if (parsed == null) return value.toString();
+  final local = parsed.toLocal();
+  return '${local.day} ${_months[local.month - 1]} ${local.year}';
+}
+
+String formatKekaDate(dynamic value) {
+  if (value == null) return '';
+  final parsed = DateTime.tryParse(value.toString());
+  if (parsed == null) return value.toString();
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  final local = parsed.toLocal();
+  return '${weekdays[local.weekday - 1]}, ${local.day} ${_months[local.month - 1]}';
+}
+
+String formatMonthChip(DateTime day) => _months[day.month - 1].toUpperCase();
+
+String formatDurationMinutes(int minutes) {
+  if (minutes <= 0) return '0h';
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
+  if (m == 0) return '${h}h';
+  return '${h}h ${m}m';
+}
+
 String formatWhen(dynamic value) {
   if (value == null) return '';
   final parsed = DateTime.tryParse(value.toString());
@@ -32,6 +71,41 @@ String roleLabel(String? role) {
 }
 
 bool isAdmin(String? role) => role == 'SUPER_ADMIN' || role == 'ADMIN';
+
+bool isTeacher(String? role) => role == 'TEACHER';
+
+bool canSchoolDashboard(String? role) => isAdmin(role) || isTeacher(role);
+
+/// [progress] is 0.0–1.0 from Dio [onSendProgress].
+String uploadProgressLabel(double progress, {String whenEmpty = 'Uploading…'}) {
+  if (progress <= 0) return whenEmpty;
+  if (progress >= 1) return '100%';
+  return '${(progress * 100).round()}%';
+}
+
+String formatBytes(num? value) {
+  if (value == null || value <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  var size = value.toDouble();
+  var unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  final digits = unit == 0 ? 0 : (size >= 100 ? 0 : 1);
+  return '${size.toStringAsFixed(digits)} ${units[unit]}';
+}
+
+String videoQualityLabel({String? fileName, String? contentType, num? sizeBytes}) {
+  final parts = <String>[];
+  if (contentType != null && contentType.isNotEmpty) parts.add(contentType);
+  if (fileName != null && fileName.isNotEmpty) {
+    final dot = fileName.lastIndexOf('.');
+    if (dot >= 0) parts.add(fileName.substring(dot + 1).toUpperCase());
+  }
+  if (sizeBytes != null) parts.add(formatBytes(sizeBytes));
+  return parts.isEmpty ? 'Video' : parts.join(' · ');
+}
 
 List<Map<String, dynamic>> menuTree(List<Map<String, dynamic>> menus) {
   final byParent = <String, List<Map<String, dynamic>>>{};

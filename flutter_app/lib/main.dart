@@ -14,20 +14,41 @@ import 'pages/study_menus_page.dart';
 import 'pages/syllabus_page.dart';
 import 'pages/quiz_page.dart';
 import 'pages/menu_rights_page.dart';
+import 'pages/admin/admin_broadcast_page.dart';
+import 'pages/admin/admin_schedule_class_page.dart';
+import 'pages/school_admin_dashboard_page.dart';
+import 'pages/school/school_management_shell.dart';
+import 'pages/school/class_timetable_page.dart';
+import 'pages/school/classes/classes_pages.dart';
+import 'pages/school/classes/classes_sections_page.dart';
+import 'pages/school/school_navigation_menus_page.dart';
+import 'pages/school/school_module_pages.dart';
+import 'pages/school/teacher_attendance_clock_page.dart';
 import 'pages/school_manage_page.dart';
 import 'pages/hrm_page.dart';
 import 'pages/hrm_manage_page.dart';
 import 'pages/student_admission_page.dart';
+import 'pages/school/student_management_page.dart';
 import 'pages/student_board_page.dart';
 import 'pages/teacher_onboard_page.dart';
 import 'pages/support_chat_page.dart';
 import 'pages/subject_page.dart';
 import 'pages/take_test_page.dart';
 import 'pages/test_form_page.dart';
+import 'pages/assessment/create_question_answer_page.dart';
+import 'pages/assessment/question_draft.dart';
 import 'pages/test_results_page.dart';
 import 'pages/tests_page.dart';
+import 'pages/portal_videos_page.dart';
 import 'pages/upload_page.dart';
+import 'pages/upload_video_page.dart';
+import 'pages/video_library/video_library_menus_page.dart';
+import 'pages/usage_history_page.dart';
+import 'pages/user_profile_page.dart';
+import 'format.dart';
 import 'session.dart';
+import 'widgets.dart';
+import 'widgets/coaching_menu_shell.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,14 +64,51 @@ final routerProvider = Provider<GoRouter>((ref) {
       final location = state.matchedLocation;
       if (!session.ready) return location == '/splash' ? null : '/splash';
       if (!session.signedIn) return location == '/login' ? null : '/login';
-      if (location == '/login' || location == '/splash') return '/home';
+      if (location == '/login' || location == '/splash') {
+        return '/home';
+      }
+      if (location == '/school/admin' || location == '/school/admin/') {
+        return '/school/manage/dashboard';
+      }
+      if (location.startsWith('/school/admin/')) {
+        return location.replaceFirst('/school/admin', '/school/manage');
+      }
+      if (location == '/school/students') return '/school/manage/students';
+      if (location.startsWith('/school/manage/records/student') && state.uri.queryParameters['section'] == 'class') {
+        return '/school/manage/classes/dashboard';
+      }
+      if (location == '/school' && (state.uri.queryParameters['section'] == 'class')) {
+        return '/school/manage/classes/dashboard';
+      }
+      if (location == '/school/manage/classes' || location == '/school/manage/classes/') {
+        return '/school/manage/classes/dashboard';
+      }
+      if (location == '/school/teachers') return '/school/manage/teachers';
+      if (location == '/school/rights') return '/school/manage/rights';
+      if (location == '/school/onboard') return '/school/manage/onboard';
+      if (location == '/school/admission') return '/school/manage/admission';
+      if (location == '/school' && canSchoolDashboard(session.role)) {
+        final kind = state.uri.queryParameters['kind'] ?? 'student';
+        final section = state.uri.queryParameters['section'] ?? '';
+        var target = '/school/manage/records/$kind';
+        if (section.isNotEmpty) target = '$target?section=$section';
+        return target;
+      }
       return null;
     },
     routes: [
       GoRoute(path: '/splash', builder: (_, __) => const SplashPage()),
       GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
       GoRoute(path: '/home', builder: (_, __) => const HomeShell()),
-      GoRoute(path: '/menu/upload', builder: (_, __) => const UploadVideosPage()),
+      ShellRoute(
+        builder: (_, __, child) => CoachingMenuShell(child: child),
+        routes: [
+      GoRoute(path: '/profile', builder: (_, __) => const UserProfilePage()),
+      GoRoute(path: '/menu/videos', builder: (_, __) => const PortalVideosPage()),
+      GoRoute(path: '/menu/upload-video', builder: (_, __) => const UploadVideoPage()),
+      GoRoute(path: '/menu/video-library-setup', builder: (_, __) => const VideoLibraryMenusPage()),
+      GoRoute(path: '/menu/upload', builder: (_, __) => const PortalVideosPage()),
+      GoRoute(path: '/menu/upload-advanced', builder: (_, __) => const UploadVideosPage()),
       GoRoute(path: '/menus', builder: (_, state) => StudyMenusPage(key: ValueKey(state.uri.queryParameters['menuId']), menuId: state.uri.queryParameters['menuId'])),
       GoRoute(path: '/menu/syllabus', builder: (_, __) => const SyllabusPage()),
       GoRoute(
@@ -58,6 +116,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => MenuFormPage(parentId: state.uri.queryParameters['parentId']),
       ),
       GoRoute(path: '/menu/downloads', builder: (_, __) => const DownloadsMenuPage()),
+      GoRoute(path: '/menu/usage-history', builder: (_, __) => const UsageHistoryPage()),
+      GoRoute(
+        path: '/menu/current-affairs',
+        builder: (_, __) => const CourseMenuPage(
+          title: 'Current affairs',
+          detail: 'Open a course to read daily current affairs and updates.',
+        ),
+      ),
+      GoRoute(
+        path: '/menu/quiz-feed',
+        builder: (_, __) => const CourseMenuPage(
+          title: 'Khelo quiz feed',
+          detail: 'Open your course and subject to play quizzes from the feed.',
+          enrolledOnly: true,
+        ),
+      ),
       GoRoute(path: '/menu/saved', builder: (_, __) => const SavedItemsPage()),
       GoRoute(path: '/menu/plus', builder: (_, __) => const CourseMenuPage(title: 'Plus', detail: 'Open a Plus course to study.')),
       GoRoute(path: '/menu/bookshala', builder: (_, __) => const CourseMenuPage(title: 'Pass Bookshala', detail: 'Open a course, then a subject folder, for books and files.')),
@@ -66,6 +140,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/tests/give', builder: (_, __) => const GiveTestPage()),
       GoRoute(path: '/tests/new', builder: (_, __) => const TestFormPage()),
       GoRoute(path: '/tests/:id/edit', builder: (_, state) => TestFormPage(testId: state.pathParameters['id'])),
+      GoRoute(
+        path: '/tests/questions/create',
+        builder: (_, state) => CreateQuestionAnswerPage(initial: state.extra is QuestionDraft ? state.extra as QuestionDraft : null),
+      ),
       GoRoute(
         path: '/tests/:id/results',
         builder: (_, state) => TestResultsPage(
@@ -91,13 +169,90 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/menu/scan', builder: (_, __) => const ScanQrPage()),
       GoRoute(path: '/menu/settings', builder: (_, __) => const SettingsPage()),
-      GoRoute(path: '/school', builder: (_, state) => SchoolManagePage(key: ValueKey(state.uri.queryParameters['kind'] ?? 'teacher'), kind: state.uri.queryParameters['kind'] ?? 'teacher')),
+      GoRoute(path: '/admin/schedule-class', builder: (_, __) => const AdminScheduleClassPage()),
+      GoRoute(path: '/admin/broadcast', builder: (_, __) => const AdminBroadcastPage()),
+        ],
+      ),
+      GoRoute(path: '/school/manage', redirect: (_, __) => '/school/manage/dashboard'),
+      ShellRoute(
+        builder: (_, __, child) => SchoolManagementShell(child: child),
+        routes: [
+          GoRoute(path: '/school/manage/dashboard', builder: (_, __) => const SchoolAdminDashboardPage()),
+          GoRoute(path: '/school/manage/admissions', builder: (_, __) => const SchoolAdmissionsModulePage()),
+          GoRoute(path: '/school/manage/attendance', builder: (_, __) => const SchoolAttendanceModulePage()),
+          GoRoute(path: '/school/manage/clock-in', builder: (_, __) => const TeacherAttendanceClockPage()),
+          GoRoute(path: '/school/manage/class-time', builder: (_, __) => const ClassTimetablePage()),
+          GoRoute(path: '/school/manage/classes/dashboard', builder: (_, __) => const ClassesDashboardPage()),
+          GoRoute(path: '/school/manage/classes/manage', builder: (_, __) => const ManageClassesPage()),
+          GoRoute(path: '/school/manage/classes/sections', builder: (_, __) => const ClassesSectionsPage()),
+          GoRoute(path: '/school/manage/navigation-menus', builder: (_, __) => const SchoolNavigationMenusPage()),
+          GoRoute(path: '/school/manage/classes/subjects', builder: (_, __) => const ClassesSubjectsPage()),
+          GoRoute(path: '/school/manage/classes/students', builder: (_, __) => const ClassesStudentsPage()),
+          GoRoute(path: '/school/manage/classes/teachers', builder: (_, __) => const ClassesTeachersPage()),
+          GoRoute(path: '/school/manage/classes/timetable', builder: (_, __) => const ClassesTimetablePage()),
+          GoRoute(path: '/school/manage/classes/reports', builder: (_, __) => const ClassesReportsPage()),
+          GoRoute(path: '/school/manage/exams', builder: (_, __) => const SchoolExamsModulePage()),
+          GoRoute(path: '/school/manage/finance', builder: (_, __) => const SchoolFinanceModulePage()),
+          GoRoute(path: '/school/manage/settings', builder: (_, __) => const SchoolSettingsModulePage()),
+          GoRoute(path: '/school/manage/modules', builder: (_, __) => const SchoolModulesCatalogPage()),
+          GoRoute(path: '/school/manage/students', builder: (_, __) => const StudentManagementPage(embeddedInSchoolManage: true)),
+          GoRoute(path: '/school/manage/teachers', builder: (_, __) => const TeacherOnboardPage(embeddedInSchoolManage: true)),
+          GoRoute(
+            path: '/school/manage/records/:kind',
+            builder: (_, state) {
+              final kind = state.pathParameters['kind'] ?? 'student';
+              final section = state.uri.queryParameters['section'] ?? '';
+              return SchoolManagePage(
+                key: ValueKey('$kind|$section'),
+                kind: kind,
+                initialSection: section.isEmpty ? null : section,
+                embeddedInSchoolManage: true,
+              );
+            },
+          ),
+          GoRoute(path: '/school/manage/notifications', builder: (_, __) => const HelpdeskPage()),
+          GoRoute(path: '/school/manage/rights', builder: (_, __) => const MenuRightsPage()),
+          GoRoute(path: '/school/manage/admission', builder: (_, __) => const StudentAdmissionPage()),
+          GoRoute(path: '/school/manage/onboard', builder: (_, __) => const TeacherOnboardPage(embeddedInSchoolManage: true)),
+        ],
+      ),
+      ShellRoute(
+        builder: (_, __, child) => CoachingMenuShell(child: child),
+        routes: [
+      GoRoute(
+        path: '/school',
+        builder: (_, state) {
+          final qp = state.uri.queryParameters;
+          final kind = qp['kind'] ?? 'student';
+          final section = qp['section'] ?? '';
+          return SchoolManagePage(
+            key: ValueKey('$kind|$section'),
+            kind: kind,
+            initialSection: section.isEmpty ? null : section,
+          );
+        },
+      ),
       GoRoute(path: '/school/onboard', builder: (_, __) => const TeacherOnboardPage()),
-      GoRoute(path: '/school/admission', builder: (_, __) => const StudentAdmissionPage()),
+      GoRoute(path: '/school/teachers', builder: (_, __) => const TeacherOnboardPage()),
+      GoRoute(
+        path: '/school/admission',
+        builder: (_, state) => StudentAdmissionPage(fromBoard: state.uri.queryParameters['from'] == 'board'),
+      ),
       GoRoute(path: '/school/students', builder: (_, __) => const StudentBoardPage()),
       GoRoute(path: '/school/rights', builder: (_, __) => const MenuRightsPage()),
-      GoRoute(path: '/hrm', builder: (_, __) => const HrmPage()),
+      GoRoute(
+        path: '/hrm/clock-in',
+        builder: (_, __) => const FairylandPageScaffold(
+          title: 'Clock in',
+          body: TeacherAttendanceClockPage(),
+        ),
+      ),
       GoRoute(path: '/hrm/manage', builder: (_, __) => const HrmManagePage()),
+      GoRoute(
+        path: '/hrm/:section',
+        builder: (_, state) => HrmPage(section: state.pathParameters['section'] ?? 'home'),
+      ),
+      GoRoute(path: '/hrm', redirect: (_, __) => '/hrm/home'),
       GoRoute(path: '/course/:id', builder: (_, state) => CourseDetailPage(id: state.pathParameters['id']!)),
       GoRoute(
         path: '/course-form',
@@ -128,6 +283,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           title: state.extra as String? ?? 'Course chat',
         ),
       ),
+        ],
+      ),
     ],
   );
 });
@@ -138,32 +295,10 @@ class FairylandApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
-    final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF0E6B56), brightness: Brightness.light);
     return MaterialApp.router(
-      title: 'Fairyland',
+      title: 'FAIRYLAND',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: scheme.copyWith(secondary: const Color(0xFFB8893A)),
-        scaffoldBackgroundColor: const Color(0xFFF6F3EC),
-        appBarTheme: const AppBarTheme(centerTitle: false, backgroundColor: Color(0xFFF6F3EC), foregroundColor: Color(0xFF1B2430)),
-        cardTheme: CardThemeData(
-          color: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFFE4DDD0))),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE4DDD0))),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-        ),
-        useMaterial3: true,
-      ),
+      theme: buildAppTheme(),
       routerConfig: router,
     );
   }

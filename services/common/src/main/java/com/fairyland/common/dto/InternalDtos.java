@@ -22,13 +22,15 @@ public final class InternalDtos {
 
   public record AccessInfo(AccessState state, String courseTitle, Instant startAt, Instant endAt) {}
 
-  public record UserInfo(UUID id, String email, String fullName, Role role) {}
+  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId) {}
 
   public record UserLookupRequest(List<UUID> ids) {}
 
   public record ProvisionUserRequest(String fullName, String email, String phone, String password, boolean active) {}
 
   public record AccountUpdate(String fullName, String phone, Boolean active) {}
+
+  public record AssignPublicIdRequest(String publicId) {}
 
   public record RecipientList(List<UUID> userIds) {}
 }

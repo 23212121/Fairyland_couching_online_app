@@ -46,7 +46,7 @@ class _SyllabusPageState extends ConsumerState<SyllabusPage> {
     final session = ref.watch(sessionProvider);
     final headers = {if (session.accessToken != null) 'Authorization': 'Bearer ${session.accessToken}'};
     return Scaffold(
-      appBar: AppBar(title: const Text('Syllabus')),
+      appBar: fairylandAppBar(context, title: 'Syllabus'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : error != null

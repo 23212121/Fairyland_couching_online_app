@@ -6,9 +6,12 @@ import 'package:video_player/video_player.dart';
 import '../downloads.dart';
 import '../format.dart';
 import '../widgets.dart';
+import 'student_home_dashboard.dart';
 
 class DownloadsPage extends StatefulWidget {
-  const DownloadsPage({super.key});
+  const DownloadsPage({super.key, this.embeddedInStudentShell = false});
+
+  final bool embeddedInStudentShell;
 
   @override
   State<DownloadsPage> createState() => _DownloadsPageState();
@@ -19,7 +22,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
+    final embedded = widget.embeddedInStudentShell;
+    final content = RefreshIndicator(
+      color: embedded ? StudentCoachColors.header : null,
       onRefresh: () async => setState(() => future = DownloadLibrary.all()),
       child: FutureBuilder(
         future: future,
@@ -51,6 +56,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
         },
       ),
     );
+    if (!embedded) return content;
+    return ColoredBox(color: StudentCoachColors.pageBg, child: content);
   }
 }
 
@@ -87,7 +94,7 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: fairylandAppBar(context, title: widget.title),
       body: error != null
           ? EmptyView(title: error!)
           : controller.value.isInitialized

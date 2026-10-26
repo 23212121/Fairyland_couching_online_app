@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets.dart';
+
 class QuestionPaper extends StatelessWidget {
   const QuestionPaper({super.key, required this.questions, this.showCorrect = false});
 
@@ -17,7 +19,7 @@ class QuestionPaper extends StatelessWidget {
           Text('${index + 1}. ${ordered[index]['text'] ?? ''}', style: Theme.of(context).textTheme.titleMedium),
           Text(_typeLabel(ordered[index]['answerType']?.toString()), style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 4),
-          _options(ordered[index]),
+          _options(context, ordered[index]),
           const SizedBox(height: 16),
         ],
       ],
@@ -37,13 +39,14 @@ class QuestionPaper extends StatelessWidget {
     }
   }
 
-  Widget _options(Map<String, dynamic> question) {
+  Widget _options(BuildContext context, Map<String, dynamic> question) {
     final options = (question['options'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final type = question['answerType']?.toString();
+    final theme = Theme.of(context).inputDecorationTheme;
     if (type == 'TEXTAREA') {
       final model = question['modelAnswer']?.toString() ?? '';
       return InputDecorator(
-        decoration: const InputDecoration(labelText: 'Answer'),
+        decoration: appInputDecoration(label: 'Answer').applyDefaults(theme),
         child: Text(showCorrect && model.isNotEmpty ? model : 'Written answer'),
       );
     }
@@ -51,11 +54,10 @@ class QuestionPaper extends StatelessWidget {
       final correct = options.where((option) => option['correct'] == true);
       final selected = showCorrect && correct.isNotEmpty ? correct.first['id'].toString() : null;
       return IgnorePointer(
-        child: DropdownButtonFormField<String>(
-          key: ValueKey('${question['id']}-$selected'),
-          isExpanded: true,
-          initialValue: options.any((option) => option['id'].toString() == selected) ? selected : null,
-          decoration: const InputDecoration(labelText: 'Options'),
+        child: AppDropdownField<String>(
+          label: 'Options',
+          value: options.any((option) => option['id'].toString() == selected) ? selected : null,
+          prefixIconData: Icons.arrow_drop_down_circle_outlined,
           items: [
             for (final option in options) DropdownMenuItem(value: option['id'].toString(), child: Text(option['value']?.toString() ?? '')),
           ],
@@ -69,7 +71,6 @@ class QuestionPaper extends StatelessWidget {
           children: [
             for (final option in options)
               CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
                 value: showCorrect && option['correct'] == true,
                 title: Text(option['value']?.toString() ?? ''),
                 onChanged: (_) {},
@@ -78,22 +79,17 @@ class QuestionPaper extends StatelessWidget {
         ),
       );
     }
-    final correct = options.where((option) => option['correct'] == true);
-    final selected = showCorrect && correct.isNotEmpty ? correct.first['id'].toString() : '';
     return IgnorePointer(
-      child: RadioGroup<String>(
-        groupValue: selected,
-        onChanged: (_) {},
-        child: Column(
-          children: [
-            for (final option in options)
-              RadioListTile<String>(
-                contentPadding: EdgeInsets.zero,
-                value: option['id'].toString(),
-                title: Text(option['value']?.toString() ?? ''),
-              ),
-          ],
-        ),
+      child: Column(
+        children: [
+          for (final option in options)
+            RadioListTile<String>(
+              value: option['id'].toString(),
+              groupValue: showCorrect && option['correct'] == true ? option['id'].toString() : null,
+              title: Text(option['value']?.toString() ?? ''),
+              onChanged: (_) {},
+            ),
+        ],
       ),
     );
   }

@@ -210,19 +210,13 @@ class _SupportChatPageState extends ConsumerState<SupportChatPage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: AppTextField(
                         controller: text,
-                        minLines: 1,
+                        hintText: 'Message',
+                        chatStyle: true,
                         maxLines: 4,
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => send(),
-                        decoration: InputDecoration(
-                          hintText: 'Message',
-                          filled: true,
-                          fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                        ),
                       ),
                     ),
                     const SizedBox(width: 8),

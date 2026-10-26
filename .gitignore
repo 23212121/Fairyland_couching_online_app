@@ -31,3 +31,9 @@ flutter_app/**/flutter_export_environment.sh
 *.aab
 .DS_Store
 Thumbs.db
+
+tmp_*
+tmp-*
+BOOT-INF/
+*.jar
+!services/**/gradle-wrapper.jar

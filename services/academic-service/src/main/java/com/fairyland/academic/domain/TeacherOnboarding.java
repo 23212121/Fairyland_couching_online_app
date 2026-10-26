@@ -18,6 +18,9 @@ public class TeacherOnboarding {
   @Id
   private UUID id;
 
+  @Column(unique = true, length = 24)
+  private String teacherCode;
+
   @Column(nullable = false, length = 160)
   private String fullName;
 
@@ -37,6 +40,9 @@ public class TeacherOnboarding {
 
   @Column(nullable = false, length = 20)
   private String contractType;
+
+  /** Linked FAIRYLAND login (TEACHER role) for chat and portal access. */
+  private UUID userId;
 
   @PrePersist
   void prePersist() {

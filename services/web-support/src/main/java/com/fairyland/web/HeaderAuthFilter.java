@@ -31,6 +31,7 @@ public class HeaderAuthFilter extends OncePerRequestFilter {
         || "/api/auth/login".equals(path)
         || "/api/auth/refresh".equals(path)
         || "/api/auth/logout".equals(path)
+        || "/api/auth/reset-password".equals(path)
         || "/api/payments/webhook/razorpay".equals(path);
   }
 

@@ -3,7 +3,11 @@ package com.fairyland.academic.web;
 import com.fairyland.academic.dto.HrmDtos.AnnouncementRequest;
 import com.fairyland.academic.dto.HrmDtos.AnnouncementView;
 import com.fairyland.academic.dto.HrmDtos.ApproverView;
+import com.fairyland.academic.dto.HrmDtos.AttendanceSiteView;
 import com.fairyland.academic.dto.HrmDtos.AttendanceView;
+import com.fairyland.academic.dto.HrmDtos.ClockInRequest;
+import com.fairyland.academic.dto.HrmDtos.WifiHandshakeRequest;
+import com.fairyland.academic.dto.HrmDtos.WifiHandshakeResponse;
 import com.fairyland.academic.dto.HrmDtos.BoardView;
 import com.fairyland.academic.dto.HrmDtos.DecisionRequest;
 import com.fairyland.academic.dto.HrmDtos.HolidayRequest;
@@ -14,6 +18,10 @@ import com.fairyland.academic.dto.HrmDtos.LeaveBoard;
 import com.fairyland.academic.dto.HrmDtos.LeaveRequest;
 import com.fairyland.academic.dto.HrmDtos.LeaveView;
 import com.fairyland.academic.dto.HrmDtos.ManageView;
+import com.fairyland.academic.dto.HrmDtos.ObjectiveProgressRequest;
+import com.fairyland.academic.dto.HrmDtos.ObjectiveRequest;
+import com.fairyland.academic.dto.HrmDtos.ObjectiveView;
+import com.fairyland.academic.dto.HrmDtos.ObjectivesBoardView;
 import com.fairyland.academic.dto.HrmDtos.PolicyRequest;
 import com.fairyland.academic.dto.HrmDtos.PolicyView;
 import com.fairyland.academic.dto.HrmDtos.PostRequest;
@@ -55,9 +63,19 @@ public class HrmController {
     return hrm.board(CurrentUsers.require(request));
   }
 
+  @GetMapping("/attendance/site")
+  public AttendanceSiteView attendanceSite(HttpServletRequest request) {
+    return hrm.attendanceSite(CurrentUsers.require(request));
+  }
+
+  @PostMapping("/attendance/wifi-handshake")
+  public WifiHandshakeResponse wifiHandshake(@RequestBody WifiHandshakeRequest body, HttpServletRequest request) {
+    return hrm.wifiHandshake(CurrentUsers.require(request), body, request);
+  }
+
   @PostMapping("/attendance/in")
-  public AttendanceView clockIn(HttpServletRequest request) {
-    return hrm.clockIn(CurrentUsers.require(request));
+  public AttendanceView clockIn(@RequestBody(required = false) ClockInRequest body, HttpServletRequest request) {
+    return hrm.clockIn(CurrentUsers.require(request), body);
   }
 
   @PostMapping("/attendance/out")
@@ -103,6 +121,25 @@ public class HrmController {
   @PostMapping("/reviews")
   public ReviewView review(@RequestBody ReviewRequest body, HttpServletRequest request) {
     return hrm.addReview(CurrentUsers.require(request), body);
+  }
+
+  @GetMapping("/objectives")
+  public ObjectivesBoardView objectives(HttpServletRequest request) {
+    return hrm.objectivesBoard(CurrentUsers.require(request));
+  }
+
+  @PostMapping("/objectives")
+  public ObjectiveView objective(@RequestBody ObjectiveRequest body, HttpServletRequest request) {
+    return hrm.addObjective(CurrentUsers.require(request), body);
+  }
+
+  @PostMapping("/objectives/{id}/progress")
+  public ObjectiveView objectiveProgress(
+      @PathVariable UUID id,
+      @RequestBody ObjectiveProgressRequest body,
+      HttpServletRequest request) {
+    int progress = body.progressPercent() == null ? 0 : body.progressPercent();
+    return hrm.updateObjectiveProgress(CurrentUsers.require(request), id, progress);
   }
 
   @GetMapping("/inbox")

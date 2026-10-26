@@ -10,7 +10,18 @@ class MenuRightState extends ChangeNotifier {
   bool on(String key) {
     if (key == 'menu_rights') return true;
     if (!loaded) return true;
-    return (values[key] ?? 1) == 1;
+    final assigned = values[key];
+    if (assigned != null) return assigned == 1;
+    // Legacy rights: old "upload" flag also gates watch/upload video menus.
+    if (key == 'watch_videos' || key == 'upload_video') {
+      final legacy = values['upload'];
+      if (legacy != null) return legacy == 1;
+    }
+    // New school sub-menus may not be seeded yet; follow School manage.
+    if (key.startsWith('school_') && key != 'school_manage') {
+      return (values['school_manage'] ?? 1) == 1;
+    }
+    return true;
   }
 
   Future<void> refresh(Api api) async {

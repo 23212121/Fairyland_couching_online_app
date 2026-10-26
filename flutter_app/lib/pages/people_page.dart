@@ -37,11 +37,16 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name')),
-              TextField(controller: email, decoration: const InputDecoration(labelText: 'Email')),
-              TextField(controller: password, decoration: const InputDecoration(labelText: 'Password')),
-              DropdownButtonFormField<String>(
+              AppTextField(label: 'Full name', controller: name, prefixIconData: Icons.person_outline),
+              const AppFormFieldGap(height: 12),
+              AppTextField(label: 'Email', controller: email, keyboardType: TextInputType.emailAddress, prefixIconData: Icons.mail_outline),
+              const AppFormFieldGap(height: 12),
+              AppTextField(label: 'Password', controller: password, obscureText: true, prefixIconData: Icons.lock_outline),
+              const AppFormFieldGap(height: 12),
+              AppDropdownField<String>(
+                label: 'Role',
                 value: selected,
+                prefixIconData: Icons.badge_outlined,
                 items: [for (final item in roles) DropdownMenuItem(value: item, child: Text(roleLabel(item)))],
                 onChanged: (value) => setLocal(() => selected = value ?? selected),
               ),
@@ -86,7 +91,13 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
               final active = person['active'] == true;
               return ListTile(
                 title: Text(person['fullName']?.toString() ?? ''),
-                subtitle: Text('${person['email']} · ${roleLabel(person['role']?.toString())}'),
+                subtitle: Text(
+                  [
+                    if (person['publicId'] != null && person['publicId'].toString().isNotEmpty) person['publicId'].toString(),
+                    person['email'],
+                    roleLabel(person['role']?.toString()),
+                  ].join(' · '),
+                ),
                 trailing: Switch(
                   value: active,
                   onChanged: (value) async {

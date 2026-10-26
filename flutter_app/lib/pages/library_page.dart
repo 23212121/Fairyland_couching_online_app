@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api.dart';
+import '../platform_file.dart';
 import '../downloads.dart';
+import '../video_play.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
@@ -27,6 +29,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   String? error;
   bool loading = true;
   bool busy = false;
+  double uploadProgress = 0;
 
   @override
   void initState() {
@@ -66,7 +69,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('New folder'),
-        content: TextField(controller: name, decoration: const InputDecoration(labelText: 'Folder name'), autofocus: true),
+        content: AppTextField(label: 'Folder name', controller: name, prefixIconData: Icons.folder_outlined),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create')),
@@ -93,15 +96,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     );
     final file = picked?.files.single;
     if (file == null) return;
-    if (!kIsWeb && file.path == null) return;
     if (kIsWeb && file.bytes == null) return;
+    if (!kIsWeb && localFilePath(file).isEmpty) return;
     final title = TextEditingController(text: file.name);
     if (!mounted) return;
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Upload file'),
-        content: TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
+        content: AppTextField(label: 'Title', controller: title, prefixIconData: Icons.insert_drive_file_outlined),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Upload')),
@@ -109,21 +112,33 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       ),
     );
     if (saved != true) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      uploadProgress = 0;
+    });
     try {
       await ref.read(apiProvider).uploadMaterial(
             widget.subjectId,
             title.text.trim().isEmpty ? file.name : title.text.trim(),
-            file.path ?? '',
+            localFilePath(file),
             folderId: widget.folderId,
             bytes: kIsWeb ? file.bytes : null,
             filename: file.name,
+            onProgress: (sent, total) {
+              if (!mounted || total <= 0) return;
+              setState(() => uploadProgress = sent / total);
+            },
           );
       await load();
     } catch (err) {
       if (mounted) showMessage(context, errorText(err));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          uploadProgress = 0;
+        });
+      }
     }
   }
 
@@ -149,6 +164,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 
   Future<void> saveFile(Map<String, dynamic> file) async {
+    if (_isVideo(file)) {
+      await openMaterialVideo(context, ref, file);
+      return;
+    }
     try {
       final target = await DownloadLibrary.targetFile(file['fileName']?.toString() ?? 'file');
       await ref.read(apiProvider).download('/api/materials/${file['id']}/file', target.path);
@@ -163,14 +182,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final role = ref.watch(sessionProvider).role;
     final canManage = isAdmin(role) || role == 'TEACHER';
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (error != null) return Scaffold(appBar: AppBar(title: const Text('Files and videos')), body: EmptyView(title: error!));
+    if (error != null) return Scaffold(appBar: fairylandAppBar(context, title: 'Files and videos'), body: EmptyView(title: error!));
     final folders = (library?['folders'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final files = (library?['files'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final crumbs = (library?['breadcrumbs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final locked = library?['locked'] == true;
-    final location = library?['s3Location']?.toString() ?? '';
     return Scaffold(
-      appBar: AppBar(title: Text(library?['name']?.toString() ?? 'Files and videos')),
+      appBar: fairylandAppBar(context, title: library?['name']?.toString() ?? 'Files and videos'),
       body: RefreshIndicator(
         onRefresh: load,
         child: ListView(
@@ -186,11 +204,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 ],
               ],
             ),
-            if (location.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(location, style: Theme.of(context).textTheme.bodySmall),
-              ),
             if (locked)
               const Padding(
                 padding: EdgeInsets.only(bottom: 12),
@@ -203,7 +216,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   TextButton.icon(onPressed: busy ? null : upload, icon: const Icon(Icons.upload_file), label: const Text('Upload')),
                 ],
               ),
-              const Text('Videos, PDF, JPEG, and other course files. A new folder is created at the same path in the S3 bucket.'),
+              const Text('Videos, PDF, JPEG, and other course files.'),
+              if (busy && uploadProgress >= 0) ...[
+                const SizedBox(height: 8),
+                LinearProgressIndicator(value: uploadProgress == 0 ? null : uploadProgress),
+                const SizedBox(height: 4),
+                Text(uploadProgressLabel(uploadProgress), style: Theme.of(context).textTheme.bodySmall),
+              ],
             ],
             if (folders.isEmpty && files.isEmpty)
               const Padding(padding: EdgeInsets.only(top: 24), child: EmptyView(title: 'This folder is empty', detail: 'Create a folder or upload a video, PDF, or image.')),
@@ -211,7 +230,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               ListTile(
                 leading: const Icon(Icons.folder_outlined),
                 title: Text(folder['name']?.toString() ?? 'Folder'),
-                subtitle: Text(folder['s3Location']?.toString() ?? ''),
                 trailing: canManage
                     ? IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => removeFolder(folder))
                     : const Icon(Icons.chevron_right),
@@ -228,8 +246,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   : ListTile(
                       leading: Icon(_icon(file)),
                       title: Text(file['title']?.toString() ?? 'File'),
-                      subtitle: Text('${file['fileName'] ?? ''}\n${file['s3Location'] ?? ''}'),
-                      isThreeLine: true,
+                      subtitle: Text(file['fileName']?.toString() ?? ''),
                       trailing: IconButton(icon: const Icon(Icons.download_outlined), onPressed: locked ? null : () => saveFile(file)),
                     ),
           ],

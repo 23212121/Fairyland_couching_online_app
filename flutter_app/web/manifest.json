@@ -1,6 +1,6 @@
 {
-    "name": "fairyland_app",
-    "short_name": "fairyland_app",
+    "name": "FAIRYLAND",
+    "short_name": "FAIRYLAND",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

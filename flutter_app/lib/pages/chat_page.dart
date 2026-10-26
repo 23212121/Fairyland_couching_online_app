@@ -75,7 +75,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: fairylandAppBar(context, title: widget.title),
       body: Column(
         children: [
           Expanded(
@@ -99,7 +99,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
-                  Expanded(child: TextField(controller: text, decoration: const InputDecoration(hintText: 'Message the course'))),
+                  Expanded(
+                    child: AppTextField(
+                      controller: text,
+                      hintText: 'Message the course',
+                      chatStyle: true,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => send(),
+                      fillColor: AppColors.fieldFill,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   IconButton.filled(onPressed: send, icon: const Icon(Icons.send)),
                 ],

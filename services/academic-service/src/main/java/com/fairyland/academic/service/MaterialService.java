@@ -7,8 +7,11 @@ import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.storage.ObjectStorage;
+import com.fairyland.common.storage.StorageStatus;
 import com.fairyland.common.storage.StoredFile;
 import com.fairyland.common.storage.StoredObject;
+import com.fairyland.academic.dto.AcademicDtos.PlayUrlResponse;
+import com.fairyland.academic.dto.AcademicDtos.StorageStatusResponse;
 import com.fairyland.academic.domain.ContentFolder;
 import com.fairyland.academic.domain.Course;
 import com.fairyland.academic.domain.Material;
@@ -23,6 +26,7 @@ import com.fairyland.academic.repo.StoredFileRepository;
 import com.fairyland.academic.repo.SubjectRepository;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,6 +81,16 @@ public class MaterialService {
       return List.of();
     }
     return materials.findBySubjectIdOrderByCreatedAtDesc(subjectId).stream().map(MaterialService::toResponse).toList();
+  }
+
+  public StorageStatusResponse storageStatus() {
+    StorageStatus status = storage.status();
+    return new StorageStatusResponse(
+        status.connected(),
+        status.bucket(),
+        status.prefix(),
+        status.backend(),
+        status.message());
   }
 
   public List<VideoGroupResponse> links(AuthenticatedUser user) {
@@ -206,6 +220,20 @@ public class MaterialService {
     return storage.get(material.getObjectKey());
   }
 
+  public InputStream streamRange(Material material, long start, long endInclusive) {
+    return storage.getRange(material.getObjectKey(), start, endInclusive);
+  }
+
+  public PlayUrlResponse playUrl(AuthenticatedUser user, UUID id) {
+    Material material = open(user, id);
+    if (!isVideo(material)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This file is not a video");
+    }
+    String url = storage.presignedGetUrl(material.getObjectKey(), Duration.ofHours(6))
+        .orElseThrow(() -> new ApiException(HttpStatus.BAD_GATEWAY, "Could not open this video from S3"));
+    return new PlayUrlResponse(url, material.getS3Location(), material.getContentType(), material.getTitle());
+  }
+
   public InputStream cover(Material material) {
     if (material.getCoverObjectKey() == null || material.getCoverObjectKey().isBlank()) {
       throw new ApiException(HttpStatus.NOT_FOUND, "This video has no image");
@@ -253,11 +281,22 @@ public class MaterialService {
 
   private static VideoLinkResponse toLink(Material material) {
     String name = material.getDescription() == null || material.getDescription().isBlank() ? material.getTitle() : material.getDescription();
-    return new VideoLinkResponse(material.getId(), name, name, material.getS3Location(), material.getCoverObjectKey() != null);
+    return new VideoLinkResponse(
+        material.getId(),
+        name,
+        name,
+        material.getS3Location(),
+        material.getCoverObjectKey() != null,
+        material.getSizeBytes(),
+        material.getContentType() == null ? "" : material.getContentType());
+  }
+
+  public static boolean isVideoMaterial(Material material) {
+    return videoFile(material.getFileName(), material.getContentType() == null ? "" : material.getContentType());
   }
 
   private static boolean isVideo(Material material) {
-    return videoFile(material.getFileName(), material.getContentType() == null ? "" : material.getContentType());
+    return isVideoMaterial(material);
   }
 
   private static void requireImage(String filename) {

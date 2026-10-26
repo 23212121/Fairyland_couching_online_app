@@ -1,0 +1,214 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../api.dart';
+import '../../format.dart';
+import '../../session.dart';
+import '../../widgets.dart';
+
+/// Admin / teacher: schedule a live class (coaching dashboard quick action).
+class AdminScheduleClassPage extends ConsumerStatefulWidget {
+  const AdminScheduleClassPage({super.key});
+
+  @override
+  ConsumerState<AdminScheduleClassPage> createState() => _AdminScheduleClassPageState();
+}
+
+class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage> {
+  final title = TextEditingController();
+  List<Map<String, dynamic>> courses = [];
+  String? courseId;
+  String? subjectId;
+  List<Map<String, dynamic>> subjects = [];
+  DateTime start = DateTime.now().add(const Duration(hours: 1));
+  DateTime end = DateTime.now().add(const Duration(hours: 2));
+  String? teacherId;
+  bool loading = true;
+  bool saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCourses();
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCourses() async {
+    try {
+      final api = ref.read(apiProvider);
+      final list = await api.myCourses();
+      if (!mounted) return;
+      setState(() {
+        courses = list;
+        loading = false;
+        if (list.isNotEmpty) {
+          courseId = list.first['id']?.toString();
+        }
+      });
+      await _loadSubjects();
+    } catch (err) {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _loadSubjects() async {
+    if (courseId == null) return;
+    try {
+      final course = await ref.read(apiProvider).course(courseId!);
+      final subs = (course['subjects'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      setState(() {
+        subjects = subs;
+        subjectId = subs.isEmpty ? null : subs.first['id']?.toString();
+      });
+    } catch (_) {}
+  }
+
+  Future<DateTime?> _pick(DateTime initial) async {
+    final date = await showDatePicker(context: context, initialDate: initial, firstDate: DateTime.now(), lastDate: DateTime(2030));
+    if (date == null || !mounted) return null;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
+    if (time == null) return null;
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
+  Future<void> _save() async {
+    if (subjectId == null || title.text.trim().isEmpty) {
+      showMessage(context, 'Choose a subject and enter a class title');
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      if (isAdmin(ref.read(sessionProvider).role) && teacherId == null) {
+        final teachers = await ref.read(apiProvider).users(role: 'TEACHER');
+        if (teachers.isEmpty) {
+          showMessage(context, 'Create a teacher account first');
+          return;
+        }
+        teacherId ??= teachers.first['id']?.toString();
+      }
+      await ref.read(apiProvider).scheduleClass({
+        'subjectId': subjectId,
+        'title': title.text.trim(),
+        'startAt': start.toUtc().toIso8601String(),
+        'endAt': end.toUtc().toIso8601String(),
+        if (teacherId != null) 'teacherId': teacherId,
+      });
+      if (!mounted) return;
+      showMessage(context, 'Live class scheduled');
+      context.pop();
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FB),
+      appBar: fairylandAppBar(context, title: 'Schedule class'),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                _formCard(
+                  context,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Schedule live class', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 4),
+                      const Text('Pick course, subject, time, and host teacher.'),
+                      const AppFormFieldGap(),
+                      AppDropdownField<String>(
+                        label: 'Course',
+                        value: courseId,
+                        prefixIconData: Icons.menu_book_outlined,
+                        items: [
+                          for (final c in courses)
+                            DropdownMenuItem(value: c['id']?.toString(), child: Text(c['title']?.toString() ?? 'Course')),
+                        ],
+                        onChanged: (v) async {
+                          setState(() => courseId = v);
+                          await _loadSubjects();
+                        },
+                      ),
+                      const AppFormFieldGap(),
+                      AppDropdownField<String>(
+                        label: 'Subject',
+                        value: subjectId,
+                        prefixIconData: Icons.folder_outlined,
+                        items: [
+                          for (final s in subjects)
+                            DropdownMenuItem(value: s['id']?.toString(), child: Text(s['title']?.toString() ?? 'Subject')),
+                        ],
+                        onChanged: (v) => setState(() => subjectId = v),
+                      ),
+                      const AppFormFieldGap(),
+                      AppTextField(label: 'Class title', controller: title, isRequired: true, prefixIconData: Icons.video_camera_front_outlined),
+                      const AppFormFieldGap(),
+                      _dateTile('Starts', start, () async {
+                        final p = await _pick(start);
+                        if (p != null) setState(() {
+                          start = p;
+                          if (!end.isAfter(start)) end = start.add(const Duration(hours: 1));
+                        });
+                      }),
+                      _dateTile('Ends', end, () async {
+                        final p = await _pick(end);
+                        if (p != null) setState(() => end = p);
+                      }),
+                      const AppFormFieldGap(height: 24),
+                      FilledButton(
+                        onPressed: saving ? null : _save,
+                        child: saving ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Schedule class'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _dateTile(String label, DateTime when, VoidCallback onTap) {
+    return Material(
+      color: AppColors.fieldFill,
+      borderRadius: BorderRadius.circular(13),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: const BorderSide(color: AppColors.border)),
+        leading: const Icon(Icons.schedule_outlined, color: AppColors.primary),
+        title: Text(label),
+        subtitle: Text(formatWhen(when.toUtc().toIso8601String())),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+Widget _formCard(BuildContext context, {required Widget child}) {
+  return Material(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(16),
+    elevation: 0,
+    shadowColor: const Color(0x1A14213D),
+    child: Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+        boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4))],
+      ),
+      padding: const EdgeInsets.all(20),
+      child: child,
+    ),
+  );
+}

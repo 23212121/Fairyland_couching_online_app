@@ -51,3 +51,12 @@ fairyland:
     from: ${SMS_FROM:FAIRYLAND}
     url: ${SMS_URL:}
     token: ${SMS_TOKEN:}
+  school:
+    name: ${SCHOOL_NAME:ABC Coaching Institute}
+    latitude: ${SCHOOL_LAT:28.5355}
+    longitude: ${SCHOOL_LNG:77.3910}
+    radius-meters: ${SCHOOL_RADIUS_M:100}
+    wifi-verification-required: ${SCHOOL_WIFI_REQUIRED:true}
+    allowed-wifi-ssids: ${SCHOOL_WIFI_SSIDS:Fairyland-School,FairylandStaff}
+    strict-geofence: ${SCHOOL_STRICT_GEOFENCE:true}
+    allowed-public-ips: ${SCHOOL_ALLOWED_PUBLIC_IPS:127.0.0.1,::1,0:0:0:0:0:0:0:1}

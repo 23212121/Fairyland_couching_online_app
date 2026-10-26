@@ -5,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api.dart';
+import '../picked_video_file.dart';
+import '../platform_file.dart';
 import '../downloads.dart';
+import '../video_play.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
@@ -23,10 +26,10 @@ class StudyMenusPage extends ConsumerStatefulWidget {
 }
 
 class _PendingFile {
-  _PendingFile(this.file)
-      : title = TextEditingController(text: file.name.replaceAll(RegExp(r'\.[^.]+$'), '')),
+  _PendingFile(this.picked)
+      : title = TextEditingController(text: picked.name.replaceAll(RegExp(r'\.[^.]+$'), '')),
         description = TextEditingController();
-  final PlatformFile file;
+  final PickedVideoFile picked;
   final TextEditingController title;
   final TextEditingController description;
   PlatformFile? image;
@@ -47,12 +50,22 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
   List<Map<String, dynamic>> activity = [];
   bool loading = true;
   bool sending = false;
+  String? sendingFileName;
+  double sendingProgress = 0;
   String? error;
 
   @override
   void initState() {
     super.initState();
     loadLevel(selectId: widget.menuId);
+  }
+
+  @override
+  void didUpdateWidget(covariant StudyMenusPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.menuId != widget.menuId) {
+      loadLevel(selectId: widget.menuId);
+    }
   }
 
   @override
@@ -72,7 +85,7 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
 
   Future<void> loadLevel({String? selectId}) async {
     setState(() {
-      loading = detail == null;
+      if (detail == null) loading = true;
       error = null;
     });
     try {
@@ -100,8 +113,9 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
       if (!mounted) return;
       setState(() {
         error = errorText(err);
-        loading = false;
       });
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -166,18 +180,20 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
     }
   }
 
-  void toggleMenu(Map<String, dynamic> item) {
+  Future<void> toggleMenu(Map<String, dynamic> item) async {
     final id = item['id'].toString();
-    if (seeAll && _hasChild(id)) {
-      setState(() {
-        if (expanded.contains(id)) {
-          _collapse(id);
-        } else {
-          expanded.add(id);
-        }
-      });
-    }
-    loadDetail(id);
+    setState(() => selectedId = id);
+    await loadDetail(id);
+  }
+
+  void toggleExpand(String id) {
+    setState(() {
+      if (expanded.contains(id)) {
+        _collapse(id);
+      } else {
+        expanded.add(id);
+      }
+    });
   }
 
   Future<void> openChild(Map<String, dynamic> child) async {
@@ -198,9 +214,15 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
   }
 
   Future<void> addVideos() async {
-    final picked = await FilePicker.platform.pickFiles(allowMultiple: true, type: FileType.custom, allowedExtensions: _fileTypes, withData: kIsWeb);
+    final picked = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      type: FileType.custom,
+      allowedExtensions: _fileTypes,
+      withData: !kIsWeb,
+      withReadStream: kIsWeb,
+    );
     if (picked == null || !mounted) return;
-    setState(() => pending.addAll(picked.files.map(_PendingFile.new)));
+    setState(() => pending.addAll(picked.files.map((f) => _PendingFile(PickedVideoFile.fromPlatform(f)))));
   }
 
   Future<void> pickCover(_PendingFile item) async {
@@ -213,21 +235,37 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
   Future<void> uploadPending() async {
     final menu = detail?['menu'];
     if (menu is! Map || pending.isEmpty) return;
-    setState(() => sending = true);
+    setState(() {
+      sending = true;
+      sendingFileName = null;
+      sendingProgress = 0;
+    });
     var stored = 0;
     for (final item in List<_PendingFile>.from(pending)) {
       try {
         final image = item.image;
+        if (!item.picked.hasUploadSource) {
+          if (mounted) showMessage(context, '${item.picked.name}: could not read file in browser. Try a smaller file.');
+          break;
+        }
+        setState(() {
+          sendingFileName = item.picked.name;
+          sendingProgress = 0;
+        });
         await ref.read(apiProvider).uploadMenuFile(
               menu['id'].toString(),
-              item.title.text.trim().isEmpty ? item.file.name : item.title.text.trim(),
-              item.file.path ?? '',
-              bytes: kIsWeb ? item.file.bytes : null,
-              filename: item.file.name,
+              item.title.text.trim().isEmpty ? item.picked.name : item.title.text.trim(),
+              item.picked.diskPath ?? '',
+              picked: item.picked,
+              filename: item.picked.name,
               description: item.description.text.trim(),
-              imagePath: image == null || kIsWeb ? null : image.path,
+              imagePath: image == null || kIsWeb ? null : localFilePathOrNull(image),
               imageBytes: image != null && kIsWeb ? image.bytes : null,
               imageName: image?.name,
+              onProgress: (sent, total) {
+                if (!mounted || total <= 0) return;
+                setState(() => sendingProgress = sent / total);
+              },
             );
         item.dispose();
         pending.remove(item);
@@ -238,7 +276,11 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
       }
     }
     if (!mounted) return;
-    setState(() => sending = false);
+    setState(() {
+      sending = false;
+      sendingFileName = null;
+      sendingProgress = 0;
+    });
     if (stored > 0) {
       showMessage(context, 'Stored $stored video${stored == 1 ? '' : 's'} on S3');
       await loadDetail(menu['id'].toString());
@@ -247,6 +289,10 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
   }
 
   Future<void> saveFile(Map<String, dynamic> file) async {
+    if (isVideoEntry(file)) {
+      await openMenuVideo(context, ref, file);
+      return;
+    }
     try {
       final target = await DownloadLibrary.targetFile(file['fileName']?.toString() ?? 'file');
       await ref.read(apiProvider).download('/api/menu-files/${file['id']}/file', target.path);
@@ -291,7 +337,7 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
       return item['hasImage'] == true ? '$apiBase/api/menus/${item['id']}/image' : '';
     }
     return Scaffold(
-      appBar: AppBar(title: Text(menu?['name']?.toString() ?? 'Study menus')),
+      appBar: fairylandAppBar(context, title: menu?['name']?.toString() ?? 'Study menus'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : error != null
@@ -366,8 +412,9 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
     final files = (detail?['files'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final crumbs = (detail?['breadcrumbs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Study menus'),
+      appBar: fairylandAppBar(
+        context,
+        title: 'Study menus',
         actions: [
           if (canManage)
             IconButton(
@@ -428,7 +475,10 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
                                             imageUrl: item['hasImage'] == true ? '${session.apiBase}/api/menus/${item['id']}/image' : null,
                                             headers: headers,
                                             trailing: seeAll && _hasChild(item['id'].toString())
-                                                ? Icon(expanded.contains(item['id'].toString()) ? Icons.expand_more : Icons.chevron_right)
+                                                ? IconButton(
+                                                    icon: Icon(expanded.contains(item['id'].toString()) ? Icons.expand_more : Icons.chevron_right),
+                                                    onPressed: () => toggleExpand(item['id'].toString()),
+                                                  )
                                                 : null,
                                             onTap: () => toggleMenu(item),
                                           ),
@@ -478,11 +528,11 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
                                               child: Column(
                                                 crossAxisAlignment: CrossAxisAlignment.start,
                                                 children: [
-                                                  Text(item.file.name),
+                                                  Text(item.picked.name),
                                                   const SizedBox(height: 8),
-                                                  TextField(controller: item.title, decoration: const InputDecoration(labelText: 'Name')),
-                                                  const SizedBox(height: 8),
-                                                  TextField(controller: item.description, maxLines: 2, decoration: const InputDecoration(labelText: 'Description')),
+                                                  AppTextField(label: 'Name', controller: item.title, prefixIconData: Icons.label_outline),
+                                                  const AppFormFieldGap(height: 12),
+                                                  AppTextField(label: 'Description', controller: item.description, maxLines: 2, prefixIconData: Icons.notes_outlined),
                                                   const SizedBox(height: 8),
                                                   Row(
                                                     children: [
@@ -495,21 +545,37 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
                                                       TextButton(onPressed: sending ? null : () => pickCover(item), child: const Text('Image')),
                                                     ],
                                                   ),
+                                                  if (sending && sendingFileName == item.picked.name) ...[
+                                                    const SizedBox(height: 8),
+                                                    LinearProgressIndicator(value: sendingProgress == 0 ? null : sendingProgress),
+                                                    const SizedBox(height: 4),
+                                                    Text(uploadProgressLabel(sendingProgress), style: Theme.of(context).textTheme.bodySmall),
+                                                  ],
                                                 ],
                                               ),
                                             ),
                                           ),
-                                        FilledButton(onPressed: sending ? null : uploadPending, child: Text(sending ? 'Storing...' : 'Store ${pending.length} on S3')),
+                                        FilledButton(
+                                          onPressed: sending ? null : uploadPending,
+                                          child: Text(
+                                            sending
+                                                ? uploadProgressLabel(sendingProgress, whenEmpty: 'Uploading…')
+                                                : 'Store ${pending.length} on S3',
+                                          ),
+                                        ),
                                       ],
                                       const SectionLabel('Videos and PDFs'),
                                       if (files.isEmpty) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Nothing stored in this menu yet.')),
                                       for (final file in files)
                                         VideoRow(
                                           name: file['title']?.toString() ?? 'File',
-                                          subtitle: [
-                                            if ((file['description']?.toString() ?? '').isNotEmpty) file['description'].toString(),
-                                            file['s3Location']?.toString() ?? '',
-                                          ].where((line) => line.isNotEmpty).join('\n'),
+                                          subtitle: (file['description']?.toString() ?? '').isNotEmpty
+                                              ? file['description'].toString()
+                                              : videoQualityLabel(
+                                                  fileName: file['fileName']?.toString(),
+                                                  contentType: file['contentType']?.toString(),
+                                                  sizeBytes: file['sizeBytes'] as num?,
+                                                ),
                                           imageUrl: file['hasImage'] == true ? '${session.apiBase}/api/menu-files/${file['id']}/image' : null,
                                           headers: headers,
                                           onTap: () => saveFile(file),
@@ -608,6 +674,7 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
   bool showDescription = true;
   PlatformFile? image;
   bool saving = false;
+  double saveProgress = 0;
   bool loading = true;
 
   @override
@@ -651,7 +718,10 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
       showMessage(context, 'Enter a menu name');
       return;
     }
-    setState(() => saving = true);
+    setState(() {
+      saving = true;
+      saveProgress = 0;
+    });
     try {
       await ref.read(apiProvider).createMenu(
             parentId: parentId,
@@ -659,9 +729,13 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
             description: description.text.trim(),
             className: className,
             showDescription: showDescription,
-            imagePath: image == null || kIsWeb ? null : image!.path,
+            imagePath: image == null || kIsWeb ? null : localFilePathOrNull(image!),
             imageBytes: image != null && kIsWeb ? image!.bytes : null,
             imageName: image?.name,
+            onProgress: (sent, total) {
+              if (!mounted || total <= 0) return;
+              setState(() => saveProgress = sent / total);
+            },
           );
       if (mounted) context.pop(true);
     } catch (err) {
@@ -676,15 +750,16 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
-      appBar: AppBar(title: const Text('New menu')),
+      appBar: fairylandAppBar(context, title: 'New menu'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           const Text('Put a subject inside a class, or a chapter inside a subject, by choosing the menu it belongs to.'),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String?>(
-            initialValue: options.any((item) => item['id'] == parentId) ? parentId : null,
-            decoration: const InputDecoration(labelText: 'Inside menu'),
+          AppDropdownField<String?>(
+            label: 'Inside menu',
+            value: options.any((item) => item['id'] == parentId) ? parentId : null,
+            prefixIconData: Icons.account_tree_outlined,
             items: [
               const DropdownMenuItem(value: null, child: Text('Top level, such as Class 12')),
               for (final option in options)
@@ -692,21 +767,21 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
             ],
             onChanged: saving ? null : (value) => setState(() => parentId = value),
           ),
-          const SizedBox(height: 12),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Name, such as 12 standard math')),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey(className),
-            initialValue: className,
-            decoration: const InputDecoration(labelText: 'Class'),
+          const AppFormFieldGap(),
+          AppTextField(label: 'Name', hintText: 'e.g. 12 standard math', controller: name, prefixIconData: Icons.drive_file_rename_outline),
+          const AppFormFieldGap(),
+          AppDropdownField<String>(
+            label: 'Class',
+            value: className,
+            prefixIconData: Icons.class_outlined,
             items: [
               for (var number = 1; number <= 12; number++)
                 DropdownMenuItem(value: 'Class $number', child: Text('Class $number')),
             ],
             onChanged: saving ? null : (value) => setState(() => className = value ?? className),
           ),
-          const SizedBox(height: 12),
-          TextField(controller: description, maxLines: 3, decoration: const InputDecoration(labelText: 'Description')),
+          const AppFormFieldGap(),
+          AppTextField(label: 'Description', controller: description, maxLines: 3, prefixIconData: Icons.description_outlined),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Show description'),
@@ -726,8 +801,17 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
           ),
           const SizedBox(height: 8),
           Text('The time is saved with the menu and shown beside the name.', style: Theme.of(context).textTheme.bodySmall),
+          if (saving) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: saveProgress == 0 ? null : saveProgress),
+            const SizedBox(height: 4),
+            Text(uploadProgressLabel(saveProgress, whenEmpty: 'Uploading…'), style: Theme.of(context).textTheme.bodySmall),
+          ],
           const SizedBox(height: 16),
-          FilledButton(onPressed: saving ? null : save, child: Text(saving ? 'Saving...' : 'Create menu')),
+          FilledButton(
+            onPressed: saving ? null : save,
+            child: Text(saving ? uploadProgressLabel(saveProgress, whenEmpty: 'Saving…') : 'Create menu'),
+          ),
         ],
       ),
     );

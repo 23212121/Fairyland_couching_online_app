@@ -62,7 +62,7 @@ class _MenuRightsPageState extends ConsumerState<MenuRightsPage> {
   Widget build(BuildContext context) {
     final admin = isAdmin(ref.watch(sessionProvider).role);
     return Scaffold(
-      appBar: AppBar(title: const Text('Rights')),
+      appBar: fairylandAppBar(context, title: 'Rights'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : rows.isEmpty

@@ -11,7 +11,10 @@ import com.fairyland.identity.domain.UserAccount;
 import com.fairyland.identity.dto.IdentityDtos.CreateUserRequest;
 import com.fairyland.identity.dto.IdentityDtos.UpdateUserRequest;
 import com.fairyland.identity.dto.IdentityDtos.UserResponse;
+import com.fairyland.common.ids.PublicIdGenerator;
 import com.fairyland.identity.repo.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +28,9 @@ public class UserService {
   private final UserRepository users;
   private final PasswordEncoder passwordEncoder;
   private final EventPublisher events;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   @Autowired
   public UserService(UserRepository users, PasswordEncoder passwordEncoder, EventPublisher events) {
@@ -53,6 +59,9 @@ public class UserService {
           : users.findByRoleOrderByCreatedAtDesc(role);
       return found.stream().map(UserService::toResponse).toList();
     }
+    if (actor.role() == Role.TEACHER && role == Role.STUDENT) {
+      return users.findByRoleOrderByCreatedAtDesc(Role.STUDENT).stream().map(UserService::toResponse).toList();
+    }
     throw new ApiException(HttpStatus.FORBIDDEN, "You cannot list accounts");
   }
 
@@ -70,6 +79,7 @@ public class UserService {
     user.setRole(request.role());
     user.setPasswordHash(passwordEncoder.encode(request.password()));
     user.setActive(true);
+    user.setPublicId(nextUserPublicId());
     users.save(user);
     events.publish("user.created", new UserCreatedEvent(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name()));
     return toResponse(user);
@@ -136,9 +146,36 @@ public class UserService {
     user.setRole(Role.STUDENT);
     user.setPasswordHash(passwordEncoder.encode(password));
     user.setActive(active);
+    user.setPublicId(nextUserPublicId());
     users.save(user);
     events.publish("user.created", new UserCreatedEvent(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name()));
     return user;
+  }
+
+  @Transactional
+  public UserAccount ensurePublicId(UserAccount user) {
+    if (user.getPublicId() != null && !user.getPublicId().isBlank()) {
+      return user;
+    }
+    user.setPublicId(nextUserPublicId());
+    return users.save(user);
+  }
+
+  @Transactional
+  public UserAccount assignPublicId(UUID id, String publicId) {
+    UserAccount user = load(id);
+    if (publicId == null || publicId.isBlank()) {
+      return user;
+    }
+    if (user.getPublicId() == null || user.getPublicId().isBlank()) {
+      user.setPublicId(publicId.trim());
+      return users.save(user);
+    }
+    return user;
+  }
+
+  private String nextUserPublicId() {
+    return PublicIdGenerator.next(entityManager, "user_public_id_seq", "USR-");
   }
 
   private void ensureCanCreate(AuthenticatedUser actor, Role role) {
@@ -157,6 +194,7 @@ public class UserService {
   public static UserResponse toResponse(UserAccount user) {
     return new UserResponse(
         user.getId(),
+        user.getPublicId(),
         user.getFullName(),
         user.getEmail(),
         user.getPhone(),

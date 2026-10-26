@@ -133,10 +133,11 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
           title: Text('Give ${row['name'] ?? 'test'}'),
-          content: DropdownButtonFormField<String>(
+          content: AppDropdownField<String>(
+            label: 'Standard that receives this test',
             isExpanded: true,
-            initialValue: classes.any((item) => item['id'].toString() == menuId) ? menuId : null,
-            decoration: const InputDecoration(labelText: 'Standard that receives this test'),
+            value: classes.any((item) => item['id'].toString() == menuId) ? menuId : null,
+            prefixIconData: Icons.school_outlined,
             items: [
               for (final item in classes)
                 DropdownMenuItem(
@@ -226,10 +227,12 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
     final options = (question['options'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final type = question['answerType']?.toString();
     if (type == 'TEXTAREA') {
-      return TextField(
+      return AppTextField(
+        label: 'Your answer',
         controller: texts[id],
         maxLines: 4,
-        decoration: const InputDecoration(labelText: 'Your answer'),
+        minLines: 2,
+        prefixIconData: Icons.edit_note_outlined,
         onChanged: (value) => answers[id] = value,
       );
     }
@@ -256,10 +259,10 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
       );
     }
     if (type == 'DROPDOWN') {
-      return DropdownButtonFormField<String>(
-        key: ValueKey('give-$id-${answers[id]}'),
-        initialValue: options.any((option) => option['id'].toString() == answers[id]) ? answers[id] : null,
-        decoration: const InputDecoration(labelText: 'Select your answer'),
+      return AppDropdownField<String>(
+        label: 'Select your answer',
+        value: options.any((option) => option['id'].toString() == answers[id]) ? answers[id] : null,
+        prefixIconData: Icons.arrow_drop_down_circle_outlined,
         items: [for (final option in options) DropdownMenuItem(value: option['id'].toString(), child: Text(option['value']?.toString() ?? ''))],
         onChanged: (value) => setState(() => answers[id] = value ?? ''),
       );
@@ -337,7 +340,7 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Give test')),
+      appBar: fairylandAppBar(context, title: 'Give test'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : error != null

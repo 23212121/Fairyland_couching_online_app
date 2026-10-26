@@ -6,6 +6,7 @@ import com.fairyland.academic.domain.AppMenu;
 import com.fairyland.academic.domain.MenuFile;
 import com.fairyland.academic.domain.MenuFileLog;
 import com.fairyland.academic.dto.AcademicDtos.MenuActivityResponse;
+import com.fairyland.academic.dto.AcademicDtos.PlayUrlResponse;
 import com.fairyland.academic.dto.AcademicDtos.MenuDetailResponse;
 import com.fairyland.academic.dto.AcademicDtos.MenuFileResponse;
 import com.fairyland.academic.dto.AcademicDtos.MenuResponse;
@@ -21,12 +22,14 @@ import com.fairyland.common.storage.ObjectStorage;
 import com.fairyland.common.storage.StoredFile;
 import com.fairyland.common.storage.StoredObject;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -36,6 +39,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class MenuService {
+  public static final String PORTAL_VIDEO_MENU_NAME = "Portal videos";
   private static final int MAX_DEPTH = 8;
   private static final Set<String> IMAGES = Set.of("jpg", "jpeg", "png", "gif", "webp");
   private static final Set<String> FILES = Set.of("pdf", "mp4", "mov", "webm", "mkv", "avi", "m4v", "doc", "docx", "ppt", "pptx", "txt");
@@ -60,11 +64,17 @@ public class MenuService {
     this.storage = storage;
   }
 
-  public List<MenuResponse> list(UUID parentId) {
+  public List<MenuResponse> list(UUID parentId, String className) {
     if (parentId != null) {
       require(parentId);
+      return children(parentId);
     }
-    return children(parentId);
+    if (className != null && !className.isBlank()) {
+      return menus.findByParentIdIsNullAndClassNameOrderBySortOrderAscNameAsc(className.trim()).stream()
+          .map(this::toResponse)
+          .toList();
+    }
+    return children(null);
   }
 
   public List<MenuResponse> options() {
@@ -72,6 +82,23 @@ public class MenuService {
         .sorted(Comparator.comparing(AppMenu::getPathLabel, String.CASE_INSENSITIVE_ORDER))
         .map(this::toResponse)
         .toList();
+  }
+
+  public List<MenuFileResponse> videoLibrary() {
+    return files.findByKindOrderByCreatedAtDesc("VIDEO").stream().map(MenuService::toFile).toList();
+  }
+
+  /** Shared folder for portal-wide video uploads (all roles can watch). */
+  @Transactional
+  public UUID ensurePortalVideoMenu(AuthenticatedUser user) {
+    requireEditor(user);
+    Optional<AppMenu> existing = menus.findByParentIdIsNullAndNameIgnoreCase(PORTAL_VIDEO_MENU_NAME);
+    if (existing.isPresent()) {
+      return existing.get().getId();
+    }
+    MenuResponse created =
+        create(user, null, PORTAL_VIDEO_MENU_NAME, "Videos uploaded for every portal", null, null, false, null);
+    return created.id();
   }
 
   public List<SyllabusClassResponse> syllabus() {
@@ -99,7 +126,15 @@ public class MenuService {
   }
 
   @Transactional
-  public MenuResponse create(AuthenticatedUser user, UUID parentId, String rawName, String rawDescription, String rawClassName, boolean showDescription, MultipartFile image) {
+  public MenuResponse create(
+      AuthenticatedUser user,
+      UUID parentId,
+      String rawName,
+      String rawDescription,
+      String rawClassName,
+      String rawRoutePath,
+      boolean showDescription,
+      MultipartFile image) {
     requireEditor(user);
     String name = cleanName(rawName);
     AppMenu parent = parentId == null ? null : require(parentId);
@@ -123,6 +158,7 @@ public class MenuService {
     menu.setName(name);
     menu.setDescription(description);
     menu.setClassName(cleanClass(rawClassName, parent));
+    menu.setRoutePath(cleanRoutePath(rawRoutePath));
     menu.setShowDescription(showDescription && description != null);
     menu.setSortOrder(nextSort(parentId));
     menu.setDepth(depth);
@@ -134,6 +170,23 @@ public class MenuService {
     if (image != null && !image.isEmpty()) {
       attachImage(menu, image, user);
     }
+    return toResponse(menus.save(menu));
+  }
+
+  @Transactional
+  public MenuResponse update(AuthenticatedUser user, UUID id, com.fairyland.academic.dto.AcademicDtos.MenuUpdateRequest body) {
+    requireEditor(user);
+    AppMenu menu = require(id);
+    if (body.name() != null && !body.name().isBlank()) {
+      menu.setName(cleanName(body.name()));
+    }
+    if (body.description() != null) {
+      menu.setDescription(cleanDescription(body.description()));
+    }
+    if (body.routePath() != null) {
+      menu.setRoutePath(cleanRoutePath(body.routePath()));
+    }
+    menu.setUpdatedAt(java.time.Instant.now());
     return toResponse(menus.save(menu));
   }
 
@@ -204,6 +257,20 @@ public class MenuService {
 
   public InputStream stream(MenuFile file) {
     return storage.get(file.getObjectKey());
+  }
+
+  public InputStream streamRange(MenuFile file, long start, long endInclusive) {
+    return storage.getRange(file.getObjectKey(), start, endInclusive);
+  }
+
+  public PlayUrlResponse playUrl(AuthenticatedUser user, UUID id) {
+    MenuFile file = openFile(user, id);
+    if (!"VIDEO".equalsIgnoreCase(file.getKind())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This file is not a video");
+    }
+    String url = storage.presignedGetUrl(file.getObjectKey(), Duration.ofHours(6))
+        .orElseThrow(() -> new ApiException(HttpStatus.BAD_GATEWAY, "Could not open this video from S3"));
+    return new PlayUrlResponse(url, file.getS3Location(), file.getContentType(), file.getTitle());
   }
 
   public MenuFile requireFile(UUID id) {
@@ -333,6 +400,7 @@ public class MenuService {
         menu.getDescription(),
         menu.isShowDescription(),
         menu.getClassName(),
+        menu.getRoutePath(),
         menu.getPathLabel(),
         menu.getDepth(),
         menu.getS3Location(),
@@ -385,8 +453,25 @@ public class MenuService {
       return parent == null ? null : parent.getClassName();
     }
     String value = raw.trim();
-    if (!value.matches("Class ([1-9]|1[0-2])")) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a class from Class 1 to Class 12");
+    if (value.matches("Class ([1-9]|1[0-2])")) {
+      return value;
+    }
+    if (value.matches("[A-Z][A-Z0-9_]{0,31}")) {
+      return value;
+    }
+    throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a class from Class 1 to Class 12, or a tag like SCHOOL_NAV");
+  }
+
+  private static String cleanRoutePath(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    String value = raw.trim();
+    if (!value.startsWith("/")) {
+      value = "/" + value;
+    }
+    if (value.length() > 500 || value.contains("..")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use an app path starting with /");
     }
     return value;
   }

@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
+import '../session.dart';
 import '../widgets.dart';
 
 class SchoolManagePage extends ConsumerStatefulWidget {
-  const SchoolManagePage({super.key, required this.kind});
+  const SchoolManagePage({super.key, required this.kind, this.initialSection, this.embeddedInSchoolManage = false});
 
   final String kind;
+  final String? initialSection;
+  final bool embeddedInSchoolManage;
 
   @override
   ConsumerState<SchoolManagePage> createState() => _SchoolManagePageState();
@@ -71,7 +75,11 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
       loadingSection = next != 'hrm';
       error = null;
     });
-    if (next == 'hrm' || person == null) return;
+    if (person == null) return;
+    if (next == 'hrm') {
+      setState(() => loadingSection = false);
+      return;
+    }
     final id = person!['id'].toString();
     final api = ref.read(apiProvider);
     try {
@@ -113,6 +121,7 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
   Future<void> add() async {
     final saved = await showDialog<Map<String, dynamic>>(
       context: context,
+      useRootNavigator: true,
       builder: (context) => _EntryDialog(section: section, className: classRow?['className']?.toString()),
     );
     if (saved == null || person == null) return;
@@ -155,24 +164,32 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
     }
   }
 
+  Future<void> registerStudent() async {
+    await context.push('/school/admission?from=board');
+    if (mounted) await loadPeople();
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = teacher ? 'Teacher' : 'Student';
+    final role = ref.watch(sessionProvider).role;
+    final canRegister = !teacher && (isAdmin(role) || role == 'TEACHER');
     final hrm = teacher && (section == 'hrm' || section == 'attendance' || section == 'performance' || section == 'inbox' || section == 'salary');
-    return Scaffold(
-      appBar: AppBar(title: Text('School manage · $title')),
-      floatingActionButton: _canAdd
-          ? FloatingActionButton.extended(onPressed: add, icon: const Icon(Icons.add), label: Text(section == 'class' ? 'Set class' : 'Add'))
-          : null,
-      body: loadingPeople
+    final content = loadingPeople
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                DropdownButtonFormField<String>(
-                  key: ValueKey(person?['id']?.toString() ?? 'none'),
-                  initialValue: person?['id']?.toString(),
-                  decoration: InputDecoration(labelText: title),
+                if (error != null && person == null) ...[
+                  EmptyView(title: error!),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: loadPeople, child: const Text('Retry')),
+                  const SizedBox(height: 12),
+                ],
+                AppDropdownField<String>(
+                  label: title,
+                  value: person?['id']?.toString(),
+                  prefixIconData: Icons.person_search_outlined,
                   items: [
                     for (final item in people)
                       DropdownMenuItem(value: item['id'].toString(), child: Text(item['fullName']?.toString() ?? 'Unnamed')),
@@ -182,6 +199,7 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
                     for (final item in people) {
                       if (item['id']?.toString() == id) chosen = item;
                     }
+                    final pending = widget.initialSection;
                     setState(() {
                       person = chosen;
                       section = '';
@@ -189,9 +207,34 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
                       classRow = null;
                       error = null;
                     });
+                    if (chosen != null && pending != null && pending.isNotEmpty) {
+                      openSection(pending);
+                    }
                   },
                 ),
-                if (people.isEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Add a $title from People, then choose them here.')),
+                if (people.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: teacher && isAdmin(role)
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text('No teacher accounts in People yet. Onboard a teacher first, then link their login here.'),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: () => context.push('/school/manage/teachers?action=add'),
+                                icon: const Icon(Icons.person_add_alt_1_outlined),
+                                label: const Text('Onboard teacher'),
+                              ),
+                            ],
+                          )
+                        : Text('Add a $title from People, then choose them here.'),
+                  ),
+                if (people.isNotEmpty && person == null && widget.initialSection != null && widget.initialSection!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text('Select a student to open ${_selectedLabel(false).isEmpty ? widget.initialSection : _selectedLabel(false)}.'),
+                  ),
                 if (person != null) ...[
                   const SizedBox(height: 16),
                   Card(
@@ -215,10 +258,49 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
                   const SizedBox(height: 16),
                   if (error != null) EmptyView(title: error!),
                   if (loadingSection) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+                  if (section == 'hrm' && person != null) ...[
+                    const SizedBox(height: 8),
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.badge_outlined),
+                        title: const Text('Open full HRM'),
+                        subtitle: const Text('Attendance, leave, performance, and inbox for this teacher account'),
+                        trailing: const Icon(Icons.open_in_new),
+                        onTap: () => context.push('/hrm/home'),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8, bottom: 4),
+                      child: Text('Or manage school records below:', style: TextStyle(color: Color(0xFF5C6670))),
+                    ),
+                  ],
                   if (!loadingSection && error == null) ..._content(),
                 ],
               ],
-            ),
+            );
+
+    if (widget.embeddedInSchoolManage) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        floatingActionButton: _canAdd
+            ? FloatingActionButton.extended(onPressed: add, icon: const Icon(Icons.add), label: Text(section == 'class' ? 'Set class' : 'Add'))
+            : null,
+        body: content,
+      );
+    }
+
+    return Scaffold(
+      appBar: fairylandAppBar(
+        context,
+        title: 'School manage · $title',
+        actions: [
+          if (canRegister) IconButton(tooltip: 'Add student', icon: const Icon(Icons.add), onPressed: registerStudent),
+        ],
+      ),
+      floatingActionButton: _canAdd
+          ? FloatingActionButton.extended(onPressed: add, icon: const Icon(Icons.add), label: Text(section == 'class' ? 'Set class' : 'Add'))
+          : null,
+      body: content,
     );
   }
 
@@ -290,7 +372,7 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
   String _title(Map<String, dynamic> row) {
     return switch (section) {
       'subject' => '${row['subjectName']} · ${row['className']}',
-      'time' => '${row['subjectName']}, ${_clock(row['startTime'])} to ${_clock(row['endTime'])}, ${row['className']}',
+      'time' => '${row['subjectName']}, ${_clock(row['startTime'])} to ${_clock(row['endTime'])}, ${row['className']}${row['teacherName'] != null ? ' · ${row['teacherName']}' : ''}',
       'attendance' => '${row['day']} · ${row['present'] == true ? 'Present' : 'Absent'}',
       'performance' => 'Rating ${row['rating']}',
       'inbox' => row['title']?.toString() ?? 'Message',
@@ -331,7 +413,8 @@ class _OptionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = (constraints.maxWidth - 16) / 3;
+        final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : MediaQuery.sizeOf(context).width - 32;
+        final width = ((maxW - 16) / 3).clamp(100.0, 220.0);
         return Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -396,15 +479,15 @@ class _EntryDialogState extends State<_EntryDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(controller: first, decoration: InputDecoration(labelText: _firstLabel())),
-          if (widget.section == 'subject' || widget.section == 'time') TextField(controller: second, decoration: const InputDecoration(labelText: 'Class')),
-          if (widget.section == 'time') TextField(controller: third, decoration: const InputDecoration(labelText: 'Start time')),
-          if (widget.section == 'time') TextField(controller: fourth, decoration: const InputDecoration(labelText: 'End time')),
+          AppTextField(label: _firstLabel(), controller: first, prefixIconData: Icons.edit_outlined),
+          if (widget.section == 'subject' || widget.section == 'time') ...[const AppFormFieldGap(height: 12), AppTextField(label: 'Class', controller: second, prefixIconData: Icons.class_outlined)],
+          if (widget.section == 'time') ...[const AppFormFieldGap(height: 12), AppTextField(label: 'Start time', controller: third, prefixIconData: Icons.schedule_outlined)],
+          if (widget.section == 'time') ...[const AppFormFieldGap(height: 12), AppTextField(label: 'End time', controller: fourth, prefixIconData: Icons.schedule_outlined)],
           if (widget.section == 'performance')
-            DropdownButtonFormField<int>(
-              key: ValueKey(rating),
-              initialValue: rating,
-              decoration: const InputDecoration(labelText: 'Rating'),
+            AppDropdownField<int>(
+              label: 'Rating',
+              value: rating,
+              prefixIconData: Icons.star_outline,
               items: [for (var value = 1; value <= 5; value++) DropdownMenuItem(value: value, child: Text('$value'))],
               onChanged: (value) => setState(() => rating = value ?? rating),
             ),
@@ -415,7 +498,7 @@ class _EntryDialogState extends State<_EntryDialog> {
               value: flag,
               onChanged: (value) => setState(() => flag = value),
             ),
-          if (widget.section == 'salary' || widget.section == 'fees') TextField(controller: second, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount')),
+          if (widget.section == 'salary' || widget.section == 'fees') ...[const AppFormFieldGap(height: 12), AppTextField(label: 'Amount', controller: second, keyboardType: TextInputType.number, prefixIconData: Icons.payments_outlined)],
         ],
       ),
       actions: [

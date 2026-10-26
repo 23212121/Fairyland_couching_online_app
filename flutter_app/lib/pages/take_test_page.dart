@@ -179,11 +179,11 @@ class _TakeTestPageState extends ConsumerState<TakeTestPage> {
   @override
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (error != null) return Scaffold(appBar: AppBar(), body: EmptyView(title: error!));
+    if (error != null) return Scaffold(appBar: fairylandAppBar(context, title: 'Test'), body: EmptyView(title: error!));
     if (session == null) {
       final test = preview ?? {};
       return Scaffold(
-        appBar: AppBar(title: Text(test['name']?.toString() ?? 'Test')),
+        appBar: fairylandAppBar(context, title: test['name']?.toString() ?? 'Test'),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -204,8 +204,9 @@ class _TakeTestPageState extends ConsumerState<TakeTestPage> {
     }
     final questions = questionsOf(session!);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(session!['test']?['name']?.toString() ?? 'Test'),
+      appBar: fairylandAppBar(
+        context,
+        title: session!['test']?['name']?.toString() ?? 'Test',
         actions: [Center(child: Padding(padding: const EdgeInsets.only(right: 16), child: Text('Time remaining $remaining()')))],
       ),
       body: ListView(
@@ -242,10 +243,12 @@ class _TakeTestPageState extends ConsumerState<TakeTestPage> {
     final options = (question['options'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final type = question['answerType']?.toString();
     if (type == 'TEXTAREA') {
-      return TextField(
+      return AppTextField(
+        label: 'Your answer',
         controller: texts[id],
         maxLines: 6,
-        decoration: const InputDecoration(labelText: 'Your answer'),
+        minLines: 2,
+        prefixIconData: Icons.edit_note_outlined,
         onChanged: (value) {
           answers[id] = value;
           scheduleSave();
@@ -275,10 +278,10 @@ class _TakeTestPageState extends ConsumerState<TakeTestPage> {
       );
     }
     if (type == 'DROPDOWN') {
-      return DropdownButtonFormField<String>(
-        key: ValueKey('answer-$id-${answers[id]}'),
-        initialValue: options.any((option) => option['id'].toString() == answers[id]) ? answers[id] : null,
-        decoration: const InputDecoration(labelText: 'Select your answer'),
+      return AppDropdownField<String>(
+        label: 'Select your answer',
+        value: options.any((option) => option['id'].toString() == answers[id]) ? answers[id] : null,
+        prefixIconData: Icons.arrow_drop_down_circle_outlined,
         items: [for (final option in options) DropdownMenuItem(value: option['id'].toString(), child: Text(option['value']?.toString() ?? ''))],
         onChanged: (value) {
           setState(() => answers[id] = value ?? '');

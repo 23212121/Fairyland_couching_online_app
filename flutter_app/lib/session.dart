@@ -16,6 +16,7 @@ class Session extends ChangeNotifier {
   String? fullName;
   String? email;
   String? role;
+  String? publicId;
   bool ready = false;
 
   bool get signedIn => accessToken != null && role != null;
@@ -29,6 +30,7 @@ class Session extends ChangeNotifier {
     fullName = await _storage.read(key: 'name');
     email = await _storage.read(key: 'email');
     role = await _storage.read(key: 'role');
+    publicId = await _storage.read(key: 'publicId');
     ready = true;
     notifyListeners();
   }
@@ -41,18 +43,30 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> applyAuth(Map<String, dynamic> data) async {
-    accessToken = data['accessToken'] as String;
-    refreshToken = data['refreshToken'] as String;
-    userId = data['userId'].toString();
-    fullName = data['fullName'] as String?;
-    email = data['email'] as String?;
-    role = data['role'] as String;
+    final access = data['accessToken']?.toString();
+    final refresh = data['refreshToken']?.toString();
+    final roleValue = data['role']?.toString();
+    if (access == null || refresh == null || roleValue == null) {
+      throw StateError('Login response missing token or role');
+    }
+    accessToken = access;
+    refreshToken = refresh;
+    userId = data['userId']?.toString();
+    fullName = data['fullName']?.toString();
+    email = data['email']?.toString();
+    role = roleValue;
+    publicId = data['publicId']?.toString();
     await _storage.write(key: 'access', value: accessToken);
     await _storage.write(key: 'refresh', value: refreshToken);
     await _storage.write(key: 'userId', value: userId);
     await _storage.write(key: 'name', value: fullName);
     await _storage.write(key: 'email', value: email);
     await _storage.write(key: 'role', value: role);
+    if (publicId != null) {
+      await _storage.write(key: 'publicId', value: publicId);
+    } else {
+      await _storage.delete(key: 'publicId');
+    }
     notifyListeners();
   }
 
@@ -63,6 +77,7 @@ class Session extends ChangeNotifier {
     fullName = null;
     email = null;
     role = null;
+    publicId = null;
     await _storage.deleteAll();
     notifyListeners();
   }

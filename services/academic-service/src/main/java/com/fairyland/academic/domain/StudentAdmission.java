@@ -18,6 +18,9 @@ public class StudentAdmission {
   @Id
   private UUID id;
 
+  @Column(unique = true, length = 24)
+  private String admissionCode;
+
   @Column(nullable = false, length = 160)
   private String fullName;
 

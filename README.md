@@ -111,6 +111,17 @@ In `android/app/build.gradle`, set `minSdk` to at least 24 for LiveKit.
 flutter run
 ```
 
+### Android emulator keyboard (laptop typing)
+
+If the **Fairyland** emulator ignores your PC keyboard, the AVD may have hardware keyboard disabled. From the repo root:
+
+```powershell
+.\scripts\enable-fairyland-emulator-keyboard.ps1
+flutter emulators --launch Fairyland
+```
+
+Then tap a text field in the app and type. Click the emulator window first so focus is not in the IDE. You can also use the on-screen keyboard: emulator **⋯ → Settings → General → Show virtual keyboard**.
+
 On the login screen, a browser uses `http://localhost:9080`. The Android emulator uses `http://10.0.2.2:9080`. A phone on the same Wi-Fi should use `http://<this-pc-lan-ip>:9080`.
 
 Sign in as the Super Admin, create an Admin or Teacher and a Student, publish a course with a start and end time, add a subject folder, assign the teacher, then buy the course from the student account.

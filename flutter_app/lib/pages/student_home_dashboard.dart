@@ -1,0 +1,640 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../api.dart';
+import '../format.dart';
+import '../session.dart';
+import '../theme/student_coach_theme.dart';
+import '../widgets.dart';
+
+export '../theme/student_coach_theme.dart';
+
+class StudentHomeDashboard extends ConsumerStatefulWidget {
+  const StudentHomeDashboard({super.key, required this.onLiveClasses});
+
+  final VoidCallback onLiveClasses;
+
+  @override
+  ConsumerState<StudentHomeDashboard> createState() => _StudentHomeDashboardState();
+}
+
+class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
+  List<Map<String, dynamic>> courses = [];
+  Map<String, dynamic>? highlightClass;
+  int liveClassesToday = 0;
+  int assignmentsPending = 0;
+  int testsUpcoming = 0;
+  bool loading = true;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = courses.isEmpty;
+      error = null;
+    });
+    try {
+      final api = ref.read(apiProvider);
+      final enrolled = await api.myCourses();
+      final classes = await _loadLiveClasses(api);
+      final tests = await api.tests();
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      var todayCount = 0;
+      final liveNow = <Map<String, dynamic>>[];
+      final upcoming = <Map<String, dynamic>>[];
+
+      for (final item in classes) {
+        final start = _parseLocal(item['startAt']);
+        final end = _parseLocal(item['endAt']);
+        if (start == null || end == null) continue;
+        final day = DateTime(start.year, start.month, start.day);
+        if (day == today && !now.isAfter(end)) todayCount++;
+        if (!now.isBefore(start) && !now.isAfter(end)) {
+          liveNow.add(item);
+        } else if (now.isBefore(start)) {
+          upcoming.add(item);
+        }
+      }
+      liveNow.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
+      upcoming.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
+
+      var pending = 0;
+      var upcomingTests = 0;
+      for (final test in tests) {
+        final status = test['status']?.toString();
+        if (status != 'PUBLISHED' && status != 'OPEN') continue;
+        final end = _parseLocal(test['endAt']);
+        final myStatus = test['myStatus']?.toString();
+        if (end != null && end.isAfter(now)) upcomingTests++;
+        if (myStatus != 'SUBMITTED' && myStatus != 'EVALUATED') pending++;
+      }
+
+      Map<String, dynamic>? featured;
+      if (liveNow.isNotEmpty) {
+        featured = liveNow.first;
+      } else if (upcoming.isNotEmpty) {
+        featured = upcoming.first;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        courses = enrolled;
+        highlightClass = featured;
+        liveClassesToday = todayCount;
+        assignmentsPending = pending;
+        testsUpcoming = upcomingTests;
+        loading = false;
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        error = errorText(err);
+        loading = false;
+      });
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> _loadLiveClasses(Api api) async {
+    final courses = await api.myCourses();
+    if (courses.isEmpty) return [];
+    final details = await Future.wait(courses.map((course) => api.course(course['id'].toString())));
+    final found = <Map<String, dynamic>>[];
+    for (final course in details) {
+      final subjects = (course['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      final lists = await Future.wait(subjects.map((subject) => api.classes(subject['id'].toString())));
+      for (var i = 0; i < subjects.length; i++) {
+        for (final item in lists[i]) {
+          found.add({
+            ...Map<String, dynamic>.from(item),
+            'courseTitle': course['title'],
+            'subjectTitle': subjects[i]['title'],
+          });
+        }
+      }
+    }
+    return found;
+  }
+
+  static DateTime? _parseLocal(dynamic value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '');
+    return parsed?.toLocal();
+  }
+
+  static String _timeRange(Map<String, dynamic> item) {
+    final start = _parseLocal(item['startAt']);
+    final end = _parseLocal(item['endAt']);
+    if (start == null || end == null) return '';
+    return '${_clock(start)} – ${_clock(end)}';
+  }
+
+  static String _clock(DateTime dt) {
+    final hour = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final suffix = dt.hour >= 12 ? 'PM' : 'AM';
+    return '$hour:$minute $suffix';
+  }
+
+  static String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good Morning';
+    if (h < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
+
+  bool _isLiveNow(Map<String, dynamic> item) {
+    final now = DateTime.now();
+    final start = _parseLocal(item['startAt']);
+    final end = _parseLocal(item['endAt']);
+    if (start == null || end == null) return false;
+    return !now.isBefore(start) && !now.isAfter(end);
+  }
+
+  void _joinClass(Map<String, dynamic> item) {
+    final title = item['title']?.toString() ?? 'Live class';
+    context.push('/live/${item['id']}', extra: title);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(sessionProvider);
+    final name = session.fullName?.trim().isNotEmpty == true ? session.fullName!.split(' ').first : 'Student';
+
+    if (loading && courses.isEmpty && highlightClass == null) {
+      return const Center(child: CircularProgressIndicator(color: StudentCoachColors.header));
+    }
+
+    return RefreshIndicator(
+      color: StudentCoachColors.header,
+      onRefresh: load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(error!, style: const TextStyle(color: AppColors.error)),
+            ),
+          _WelcomeBanner(greeting: _greeting(), name: name),
+          const SizedBox(height: 16),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _StatTile(
+                    icon: Icons.videocam_outlined,
+                    iconBg: StudentCoachColors.statLive,
+                    value: '$liveClassesToday',
+                    label: 'Live Classes Today',
+                    onTap: widget.onLiveClasses,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _StatTile(
+                    icon: Icons.assignment_outlined,
+                    iconBg: StudentCoachColors.statAssign,
+                    value: '$assignmentsPending',
+                    label: 'Assignments Pending',
+                    onTap: () => context.push('/tests/give'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _StatTile(
+                    icon: Icons.description_outlined,
+                    iconBg: StudentCoachColors.statTests,
+                    value: '$testsUpcoming',
+                    label: 'Tests Upcoming',
+                    onTap: () => context.push('/tests'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          _SectionHeader(
+            title: 'Upcoming Live Classes',
+            onViewAll: widget.onLiveClasses,
+          ),
+          const SizedBox(height: 12),
+          if (highlightClass != null)
+            _LiveClassCard(
+              item: highlightClass!,
+              isLive: _isLiveNow(highlightClass!),
+              timeLabel: _timeRange(highlightClass!),
+              onJoin: () => _joinClass(highlightClass!),
+            )
+          else
+            _EmptyPanel(
+              message: 'No live or upcoming classes',
+              action: 'Browse classes',
+              onAction: widget.onLiveClasses,
+            ),
+          const SizedBox(height: 24),
+          _SectionHeader(
+            title: 'My Courses',
+            onViewAll: courses.isEmpty
+                ? null
+                : () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _StudentCoursesListPage(courses: courses),
+                      ),
+                    );
+                  },
+          ),
+          const SizedBox(height: 12),
+          if (courses.isEmpty)
+            _EmptyPanel(
+              message: 'You are not enrolled in a course yet',
+              action: 'Browse courses',
+              onAction: () => context.push('/menus'),
+            )
+          else
+            SizedBox(
+              height: 168,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: courses.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, index) => _CourseStripCard(
+                  course: courses[index],
+                  palette: _coursePalette(index),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static _CoursePalette _coursePalette(int index) {
+    const palettes = [
+      _CoursePalette(StudentCoachColors.courseBlue, Icons.calculate_outlined),
+      _CoursePalette(StudentCoachColors.courseTeal, Icons.science_outlined),
+      _CoursePalette(StudentCoachColors.courseOrange, Icons.menu_book_outlined),
+    ];
+    return palettes[index % palettes.length];
+  }
+}
+
+class _CoursePalette {
+  const _CoursePalette(this.color, this.icon);
+  final Color color;
+  final IconData icon;
+}
+
+class _WelcomeBanner extends StatelessWidget {
+  const _WelcomeBanner({required this.greeting, required this.name});
+
+  final String greeting;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 18, 12, 18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFEEF2FF), Color(0xFFF8FAFF)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(color: const Color(0xFFE0E7FF)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$greeting, $name',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF1E1B4B),
+                      ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Keep going! Your hard work will pay off.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B), height: 1.35),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 88,
+            height: 88,
+            alignment: Alignment.center,
+            child: Icon(Icons.school_outlined, size: 72, color: StudentCoachColors.header.withValues(alpha: 0.45)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.icon,
+    required this.iconBg,
+    required this.value,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconBg;
+  final String value;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: const [StudentCoachColors.cardShadow],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.white,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+            child: Column(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: iconBg.withValues(alpha: 0.15), shape: BoxShape.circle),
+                  child: Icon(icon, color: iconBg, size: 22),
+                ),
+                const SizedBox(height: 10),
+                Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: const Color(0xFF64748B), height: 1.2),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.onViewAll});
+
+  final String title;
+  final VoidCallback? onViewAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+        ),
+        if (onViewAll != null)
+          TextButton(
+            onPressed: onViewAll,
+            style: TextButton.styleFrom(foregroundColor: StudentCoachColors.link, padding: const EdgeInsets.symmetric(horizontal: 8)),
+            child: const Text('View All'),
+          ),
+      ],
+    );
+  }
+}
+
+class _LiveClassCard extends StatelessWidget {
+  const _LiveClassCard({
+    required this.item,
+    required this.isLive,
+    required this.timeLabel,
+    required this.onJoin,
+  });
+
+  final Map<String, dynamic> item;
+  final bool isLive;
+  final String timeLabel;
+  final VoidCallback onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = item['subjectTitle']?.toString() ?? 'Subject';
+    final topic = item['title']?.toString() ?? 'Live session';
+    final hostLabel = 'Your teacher';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [StudentCoachColors.cardShadow],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.white,
+        child: InkWell(
+          onTap: isLive ? onJoin : null,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isLive)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(20)),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 8, color: Color(0xFFEF4444)),
+                    SizedBox(width: 6),
+                    Text('LIVE', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700, fontSize: 12)),
+                  ],
+                ),
+              ),
+            if (isLive) const SizedBox(height: 10),
+            Text(subject, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(topic, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B))),
+            const SizedBox(height: 6),
+            Text(timeLabel, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: const Color(0xFF94A3B8))),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: StudentCoachColors.header.withValues(alpha: 0.12),
+                  child: const Icon(Icons.person_outline, size: 20, color: StudentCoachColors.header),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    hostLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: isLive ? onJoin : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: StudentCoachColors.join,
+                    disabledBackgroundColor: const Color(0xFFE2E8F0),
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: const Color(0xFF94A3B8),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  ),
+                  child: Text(isLive ? 'Join Now' : 'Soon'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+      ),
+    );
+  }
+}
+
+class _CourseStripCard extends StatelessWidget {
+  const _CourseStripCard({required this.course, required this.palette});
+
+  final Map<String, dynamic> course;
+  final _CoursePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = course['title']?.toString() ?? 'Course';
+    final subtitle = course['gradeLabel']?.toString() ?? course['access']?.toString() ?? 'Enrolled';
+
+    return Material(
+      color: palette.color,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push('/course/${course['id']}'),
+        child: SizedBox(
+          width: 132,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(palette.icon, color: Colors.white, size: 26),
+                ),
+                const Spacer(),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15, height: 1.2),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyPanel extends StatelessWidget {
+  const _EmptyPanel({required this.message, required this.action, required this.onAction});
+
+  final String message;
+  final String action;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF64748B))),
+          const SizedBox(height: 10),
+          TextButton(onPressed: onAction, child: Text(action)),
+        ],
+      ),
+    );
+  }
+}
+
+class _StudentCoursesListPage extends StatelessWidget {
+  const _StudentCoursesListPage({required this.courses});
+
+  final List<Map<String, dynamic>> courses;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('My Courses'),
+        backgroundColor: StudentCoachColors.header,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: courses.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final course = courses[index];
+          return Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              title: Text(course['title']?.toString() ?? 'Course'),
+              subtitle: Text(accessLabel(course['access']?.toString())),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/course/${course['id']}');
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

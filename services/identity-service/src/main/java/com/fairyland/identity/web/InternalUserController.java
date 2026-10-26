@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fairyland.common.Role;
 import com.fairyland.common.dto.InternalDtos.AccountUpdate;
+import com.fairyland.common.dto.InternalDtos.AssignPublicIdRequest;
 import com.fairyland.common.dto.InternalDtos.ProvisionUserRequest;
 import com.fairyland.common.dto.InternalDtos.UserInfo;
 import com.fairyland.common.dto.InternalDtos.UserLookupRequest;
@@ -45,6 +46,11 @@ public class InternalUserController {
     return toInfo(userService.updateAccount(id, request.fullName(), request.phone(), request.active()));
   }
 
+  @PutMapping("/{id}/public-id")
+  public UserInfo assignPublicId(@PathVariable UUID id, @RequestBody AssignPublicIdRequest request) {
+    return toInfo(userService.assignPublicId(id, request.publicId()));
+  }
+
   @PostMapping
   public UserInfo provision(@RequestBody ProvisionUserRequest request) {
     return toInfo(userService.provision(request.fullName(), request.email(), request.phone(), request.password(), request.active()));
@@ -59,6 +65,6 @@ public class InternalUserController {
   }
 
   private static UserInfo toInfo(UserAccount user) {
-    return new UserInfo(user.getId(), user.getEmail(), user.getFullName(), user.getRole());
+    return new UserInfo(user.getId(), user.getEmail(), user.getFullName(), user.getRole(), user.getPublicId());
   }
 }

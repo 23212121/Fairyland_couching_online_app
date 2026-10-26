@@ -1,12 +1,36 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
 import '../widgets.dart';
+import 'hrm_performance_pane.dart';
 
 class HrmPage extends ConsumerStatefulWidget {
-  const HrmPage({super.key});
+  const HrmPage({super.key, this.section = 'home'});
+
+  final String section;
+
+  static const sectionSlugs = <String, String>{
+    'home': 'Home',
+    'attendance': 'Attendance',
+    'leave': 'Leave',
+    'inbox': 'Inbox',
+    'performance': 'Performance',
+    'apps': 'Apps',
+    'holiday': 'Holiday',
+    'approver': 'Approver',
+  };
+
+  static String slugForTab(String tab) {
+    for (final entry in sectionSlugs.entries) {
+      if (entry.value == tab) return entry.key;
+    }
+    return 'home';
+  }
 
   @override
   ConsumerState<HrmPage> createState() => _HrmPageState();
@@ -24,6 +48,7 @@ class _HrmPageState extends ConsumerState<HrmPage> {
   Map<String, dynamic> approvals = {};
   List<Map<String, dynamic>> holidays = [];
   List<Map<String, dynamic>> reviews = [];
+  Map<String, dynamic> objectivesBoard = {};
 
   List<String> get tabs => [
         'Home',
@@ -42,6 +67,22 @@ class _HrmPageState extends ConsumerState<HrmPage> {
     loadHome();
   }
 
+  @override
+  void didUpdateWidget(covariant HrmPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.section != widget.section) {
+      openSection(widget.section);
+    }
+  }
+
+  int _indexForSection(String slug) {
+    final label = HrmPage.sectionSlugs[slug.toLowerCase()] ?? 'Home';
+    final index = tabs.indexOf(label);
+    return index >= 0 ? index : 0;
+  }
+
+  Future<void> openSection(String slug) => openTab(_indexForSection(slug));
+
   Future<void> loadHome() async {
     setState(() {
       loading = true;
@@ -56,6 +97,7 @@ class _HrmPageState extends ConsumerState<HrmPage> {
         holidays = (loaded['holidays'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
         loading = false;
       });
+      await openSection(widget.section);
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -75,12 +117,14 @@ class _HrmPageState extends ConsumerState<HrmPage> {
       switch (tabs[index]) {
         case 'Attendance':
           board = await api.hrmAttendance();
+          leave = await api.hrmLeave();
         case 'Leave':
           leave = await api.hrmLeave();
         case 'Inbox':
           inbox = await api.hrmInbox();
         case 'Performance':
           reviews = await api.hrmReviews();
+          objectivesBoard = await api.hrmObjectives();
         case 'Holiday':
           holidays = await api.hrmHolidays();
         case 'Approver':
@@ -106,41 +150,13 @@ class _HrmPageState extends ConsumerState<HrmPage> {
 
   @override
   Widget build(BuildContext context) {
+    final sectionTitle = tab < tabs.length ? tabs[tab] : 'Home';
     return Scaffold(
-      appBar: AppBar(title: const Text('HRM')),
+      appBar: fairylandAppBar(context, title: 'HRM · $sectionTitle'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                Container(
-                  color: Colors.white,
-                  width: double.infinity,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < tabs.length; i++)
-                          InkWell(
-                            onTap: () => openTab(i),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                              decoration: BoxDecoration(
-                                border: Border(bottom: BorderSide(color: tab == i ? const Color(0xFF0E6B56) : Colors.transparent, width: 3)),
-                              ),
-                              child: Text(
-                                tabs[i],
-                                style: TextStyle(
-                                  fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500,
-                                  color: tab == i ? const Color(0xFF0E6B56) : const Color(0xFF5C6670),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const Divider(height: 1),
                 if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!)),
                 Expanded(child: _body()),
               ],
@@ -150,11 +166,14 @@ class _HrmPageState extends ConsumerState<HrmPage> {
 
   Widget _body() {
     return switch (tabs[tab]) {
-      'Attendance' => _AttendancePane(board: board, onRefresh: () => openTab(tab), onDate: pickDate),
+      'Attendance' => _AttendancePane(board: board, leave: leave, onRefresh: () => openTab(tab), onDate: pickDate),
       'Leave' => _LeavePane(leave: leave, onRefresh: () => openTab(tab), onDate: pickDate),
       'Inbox' => _InboxPane(inbox: inbox),
-      'Performance' => _ReviewPane(reviews: reviews, onRefresh: () => openTab(tab), onDate: pickDate),
-      'Apps' => _AppsPane(onOpen: (name) => openTab(tabs.indexOf(name))),
+      'Performance' => HrmPerformancePane(board: objectivesBoard, reviews: reviews, onRefresh: () => openTab(tab), onDate: pickDate),
+      'Apps' => _AppsPane(onOpen: (name) {
+          final slug = HrmPage.slugForTab(name);
+          context.go('/hrm/$slug');
+        }),
       'Holiday' => _HolidayPane(holidays: holidays, canAdd: approver, onRefresh: () => openTab(tab), onDate: pickDate),
       'Approver' => _ApproverPane(approvals: approvals, onRefresh: () => openTab(tab)),
       _ => _HomePane(home: home, onRefresh: () => openTab(0), onDate: pickDate),
@@ -205,7 +224,7 @@ class _HomePane extends ConsumerWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            FilledButton(onPressed: () => _clock(context, ref, true), child: const Text('Web Clock-In')),
+            FilledButton(onPressed: () => context.push('/hrm/clock-in'), child: const Text('Clock-In')),
             OutlinedButton(onPressed: () => _clock(context, ref, false), child: const Text('Web Clock-Out')),
             OutlinedButton(onPressed: () => _wfh(context, ref), child: const Text('Work From Home')),
           ],
@@ -261,10 +280,11 @@ class _HomePane extends ConsumerWidget {
   Future<void> _clock(BuildContext context, WidgetRef ref, bool clockIn) async {
     try {
       if (clockIn) {
-        await ref.read(apiProvider).hrmClockIn();
-      } else {
-        await ref.read(apiProvider).hrmClockOut();
+        await context.push('/hrm/clock-in');
+        await onRefresh();
+        return;
       }
+      await ref.read(apiProvider).hrmClockOut();
       await onRefresh();
     } catch (err) {
       if (context.mounted) showMessage(context, errorText(err));
@@ -303,7 +323,7 @@ class _PostBoxState extends ConsumerState<_PostBox> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(controller: post, maxLines: 3, decoration: const InputDecoration(labelText: 'Write your post here')),
+        AppTextField(label: 'Write your post here', controller: post, maxLines: 3, prefixIconData: Icons.edit_outlined),
         const SizedBox(height: 8),
         FilledButton(
           onPressed: () async {
@@ -326,97 +346,752 @@ class _PostBoxState extends ConsumerState<_PostBox> {
   }
 }
 
-class _AttendancePane extends ConsumerWidget {
-  const _AttendancePane({required this.board, required this.onRefresh, required this.onDate});
+class _AttendancePane extends ConsumerStatefulWidget {
+  const _AttendancePane({required this.board, required this.leave, required this.onRefresh, required this.onDate});
 
   final Map<String, dynamic> board;
+  final Map<String, dynamic> leave;
   final Future<void> Function() onRefresh;
   final Future<String?> Function(String current) onDate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final logs = (board['logs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    final requests = (board['requests'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+  ConsumerState<_AttendancePane> createState() => _AttendancePaneState();
+}
+
+class _AttendancePaneState extends ConsumerState<_AttendancePane> {
+  int logSectionTab = 0;
+  String statsRange = 'Last Week';
+  String? monthFilter;
+  bool use24Hour = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final logs = (widget.board['logs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final requests = (widget.board['requests'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final logByDay = {for (final row in logs) _dayKeyFromRow(row): row};
+    final leaveDays = _leaveDaysByDate(widget.leave);
+    final days = _buildDayList(logByDay, leaveDays, monthFilter);
+
     return _Frame(
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _StatCard(title: 'Today in', value: board['inTime']?.toString() ?? '—'),
-            _StatCard(title: 'Today out', value: board['outTime']?.toString() ?? '—'),
-            _StatCard(title: 'Shift', value: '10:00 AM – 7:00 PM'),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await ref.read(apiProvider).hrmClockIn();
-                  await onRefresh();
-                } catch (err) {
-                  if (context.mounted) showMessage(context, errorText(err));
-                }
-              },
-              child: const Text('Web Clock-In'),
-            ),
-            OutlinedButton(
-              onPressed: () async {
-                try {
-                  await ref.read(apiProvider).hrmClockOut();
-                  await onRefresh();
-                } catch (err) {
-                  if (context.mounted) showMessage(context, errorText(err));
-                }
-              },
-              child: const Text('Web Clock-Out'),
-            ),
-            OutlinedButton(
-              onPressed: () async {
-                final saved = await showDialog<bool>(context: context, builder: (context) => _WfhDialog(onDate: onDate));
-                if (saved == true) await onRefresh();
-              },
-              child: const Text('Work From Home'),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 900;
+            final cards = [
+              _KekaStatsCard(range: statsRange, onRange: (v) => setState(() => statsRange = v), logs: logs),
+              _KekaTimingsCard(todayRow: _todayAttendance(logs)),
+              _KekaActionsCard(
+                onClockIn: () => context.push('/hrm/clock-in'),
+                onClockOut: () => _clock(ref, clockIn: false),
+                onWfh: () async {
+                  final saved = await showDialog<bool>(context: context, builder: (context) => _WfhDialog(onDate: widget.onDate));
+                  if (saved == true) await widget.onRefresh();
+                },
+              ),
+            ];
+            if (wide) {
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [for (final card in cards) Expanded(child: Padding(padding: const EdgeInsets.only(right: 12), child: card))],
+                ),
+              );
+            }
+            return Column(
+              children: [for (final card in cards) Padding(padding: const EdgeInsets.only(bottom: 12), child: card)],
+            );
+          },
         ),
         const SizedBox(height: 16),
-        const _Heading('Attendance log'),
-        _Panel(
-          child: logs.isEmpty
-              ? const Text('No attendance logs yet.')
-              : Column(
-                  children: [
-                    for (final row in logs)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(row['day']?.toString() ?? ''),
-                        subtitle: Text('In ${row['inTime'] ?? '—'} · Out ${row['outTime'] ?? '—'} · ${row['status'] ?? ''}'),
-                      ),
-                  ],
-                ),
+        _KekaLogSectionHeader(
+          tab: logSectionTab,
+          use24Hour: use24Hour,
+          onTab: (i) => setState(() => logSectionTab = i),
+          onToggle24: () => setState(() => use24Hour = !use24Hour),
         ),
-        const SizedBox(height: 16),
-        const _Heading('Work from home'),
-        _Panel(
-          child: requests.isEmpty
-              ? const Text('No work from home requests.')
-              : Column(
-                  children: [
-                    for (final row in requests)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${row['fromDate']} to ${row['toDate']}'),
-                        subtitle: Text('${row['note'] ?? ''} · Notify ${row['notifyTo'] ?? '—'}\n${row['status']}'),
-                      ),
-                  ],
-                ),
+        const SizedBox(height: 8),
+        if (logSectionTab == 0) ...[
+          _KekaPeriodFilters(
+            monthFilter: monthFilter,
+            onDays30: () => setState(() => monthFilter = null),
+            onMonth: (m) => setState(() => monthFilter = m),
+          ),
+          const SizedBox(height: 8),
+          _Panel(
+            child: days.isEmpty
+                ? const Text('No days in this period.')
+                : _KekaAttendanceLogTable(days: days, use24Hour: use24Hour),
+          ),
+        ] else if (logSectionTab == 1)
+          _Panel(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Calendar view — open Leave tab for a full calendar.', style: Theme.of(context).textTheme.bodyMedium),
+            ),
+          )
+        else
+          _Panel(
+            child: requests.isEmpty
+                ? const Text('No attendance requests yet.')
+                : Column(
+                    children: [
+                      for (final row in requests)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('Work from home · ${row['fromDate']} to ${row['toDate']}'),
+                          subtitle: Text('${row['note'] ?? ''} · ${row['status']}'),
+                        ),
+                    ],
+                  ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _clock(WidgetRef ref, {required bool clockIn}) async {
+    try {
+      if (clockIn) {
+        await context.push('/hrm/clock-in');
+        await widget.onRefresh();
+        return;
+      }
+      await ref.read(apiProvider).hrmClockOut();
+      await widget.onRefresh();
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
+  }
+}
+
+String _todayKey() {
+  final today = DateTime.now();
+  return '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+}
+
+bool _isTodayRow(Map<String, dynamic> row) => (row['day']?.toString() ?? '').startsWith(_todayKey());
+
+Map<String, dynamic>? _todayAttendance(List<Map<String, dynamic>> logs) {
+  for (final row in logs) {
+    if (_isTodayRow(row)) return row;
+  }
+  return null;
+}
+
+int _rowWorkedMinutes(Map<String, dynamic> row) {
+  final worked = row['workedMinutes'];
+  if (worked is num) return worked.round();
+  return 0;
+}
+
+const _shiftStartMin = 10 * 60;
+const _shiftSpanMin = 9 * 60;
+
+class _KekaDayEntry {
+  _KekaDayEntry({required this.date, this.attendance, this.leaveLabel, this.weeklyOff = false});
+
+  final DateTime date;
+  final Map<String, dynamic>? attendance;
+  final String? leaveLabel;
+  final bool weeklyOff;
+}
+
+String _dayKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+String _dayKeyFromRow(Map<String, dynamic> row) {
+  final raw = row['day']?.toString() ?? '';
+  final parsed = DateTime.tryParse(raw);
+  if (parsed != null) return _dayKey(parsed.toLocal());
+  return raw.length >= 10 ? raw.substring(0, 10) : raw;
+}
+
+Map<String, String> _leaveDaysByDate(Map<String, dynamic> leave) {
+  final map = <String, String>{};
+  for (final key in ['pending', 'history']) {
+    for (final item in leave[key] as List? ?? []) {
+      final row = Map<String, dynamic>.from(item as Map);
+      final status = row['status']?.toString() ?? '';
+      if (status != 'Approved' && status != 'Pending') continue;
+      final from = DateTime.tryParse(row['fromDate']?.toString() ?? '');
+      final to = DateTime.tryParse(row['toDate']?.toString() ?? '');
+      if (from == null || to == null) continue;
+      final label = row['leaveType']?.toString() ?? 'Leave';
+      for (var d = from; !d.isAfter(to); d = d.add(const Duration(days: 1))) {
+        map[_dayKey(d)] = label;
+      }
+    }
+  }
+  return map;
+}
+
+List<_KekaDayEntry> _buildDayList(Map<String, Map<String, dynamic>> logByDay, Map<String, String> leaveDays, String? monthFilter) {
+  final now = DateTime.now();
+  final list = <_KekaDayEntry>[];
+  for (var i = 0; i < 30; i++) {
+    final date = DateTime(now.year, now.month, now.day).subtract(Duration(days: i));
+    if (monthFilter != null && formatMonthChip(date) != monthFilter) continue;
+    final key = _dayKey(date);
+    final leaveLabel = leaveDays[key];
+    final weeklyOff = date.weekday == DateTime.sunday;
+    list.add(
+      _KekaDayEntry(
+        date: date,
+        attendance: logByDay[key],
+        leaveLabel: leaveLabel,
+        weeklyOff: weeklyOff && leaveLabel == null,
+      ),
+    );
+  }
+  return list;
+}
+
+int? _parseTimeMinutes(String? time) {
+  if (time == null || time.isEmpty || time == '—') return null;
+  final parts = time.split(':');
+  if (parts.length < 2) return null;
+  final h = int.tryParse(parts[0]) ?? 0;
+  final m = int.tryParse(parts[1]) ?? 0;
+  return h * 60 + m;
+}
+
+String _formatLate(String? inTime) {
+  final inMin = _parseTimeMinutes(inTime);
+  if (inMin == null || inMin <= _shiftStartMin) return 'On time';
+  final lateMin = inMin - _shiftStartMin;
+  final h = lateMin ~/ 60;
+  final m = lateMin % 60;
+  final s = 0;
+  return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')} late';
+}
+
+List<Map<String, dynamic>> _logsInRange(List<Map<String, dynamic>> logs, int days) {
+  final cutoff = DateTime.now().subtract(Duration(days: days));
+  return logs.where((row) {
+    final parsed = DateTime.tryParse(row['day']?.toString() ?? '');
+    return parsed != null && !parsed.isBefore(cutoff);
+  }).toList();
+}
+
+class _KekaStatsCard extends StatelessWidget {
+  const _KekaStatsCard({required this.range, required this.onRange, required this.logs});
+
+  final String range;
+  final ValueChanged<String> onRange;
+  final List<Map<String, dynamic>> logs;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = range == 'Last Week' ? 7 : 30;
+    final slice = _logsInRange(logs, days);
+    final totalMin = slice.fold<int>(0, (s, r) => s + _rowWorkedMinutes(r));
+    final dayCount = slice.isEmpty ? 1 : slice.length;
+    final avg = formatDurationMinutes(totalMin ~/ dayCount);
+    var onTime = 0;
+    for (final row in slice) {
+      final inMin = _parseTimeMinutes(row['inTime']?.toString());
+      if (inMin != null && inMin <= _shiftStartMin) onTime++;
+    }
+    final onTimePct = slice.isEmpty ? 0 : ((onTime / slice.length) * 100).round();
+
+    return _KekaSurface(
+      title: 'Attendance Stats',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DropdownButton<String>(
+              value: range,
+              isDense: true,
+              underline: const SizedBox.shrink(),
+              items: const [
+                DropdownMenuItem(value: 'Last Week', child: Text('Last Week')),
+                DropdownMenuItem(value: 'Last 30 Days', child: Text('Last 30 Days')),
+              ],
+              onChanged: (v) {
+                if (v != null) onRange(v);
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          _KekaStatRow(icon: Icons.person, iconColor: const Color(0xFFF59E0B), label: 'Me', hours: avg, onTimePct: onTimePct),
+          const SizedBox(height: 8),
+          _KekaStatRow(icon: Icons.groups, iconColor: const Color(0xFF3B82F6), label: 'My Team', hours: '—', onTimePct: null),
+        ],
+      ),
+    );
+  }
+}
+
+class _KekaStatRow extends StatelessWidget {
+  const _KekaStatRow({required this.icon, required this.iconColor, required this.label, required this.hours, required this.onTimePct});
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String hours;
+  final int? onTimePct;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        CircleAvatar(radius: 16, backgroundColor: iconColor.withValues(alpha: 0.15), child: Icon(icon, size: 18, color: iconColor)),
+        const SizedBox(width: 10),
+        Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(hours, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(
+              onTimePct == null ? 'Team stats N/A' : '$onTimePct% on-time arrival',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _KekaTimingsCard extends StatelessWidget {
+  const _KekaTimingsCard({required this.todayRow});
+
+  final Map<String, dynamic>? todayRow;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final worked = todayRow == null ? 0 : _rowWorkedMinutes(todayRow!);
+    final progress = (worked / _shiftSpanMin).clamp(0.0, 1.0);
+
+    return _KekaSurface(
+      title: 'Timings',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (var i = 0; i < 7; i++)
+                Text(
+                  weekdays[i],
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: i == now.weekday - 1 ? const Color(0xFF0E6B56) : Colors.grey,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text('Today (10:00 AM – 7:00 PM)', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: const Color(0xFFE5E7EB), color: const Color(0xFF67E8F9)),
+              ),
+              if (worked > 0)
+                Positioned(
+                  right: 0,
+                  child: Tooltip(message: 'Break (not tracked)', child: Icon(Icons.free_breakfast_outlined, size: 16, color: Colors.grey.shade600)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KekaActionsCard extends StatefulWidget {
+  const _KekaActionsCard({required this.onClockIn, required this.onClockOut, required this.onWfh});
+
+  final VoidCallback onClockIn;
+  final VoidCallback onClockOut;
+  final VoidCallback onWfh;
+
+  @override
+  State<_KekaActionsCard> createState() => _KekaActionsCardState();
+}
+
+class _KekaActionsCardState extends State<_KekaActionsCard> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final time = TimeOfDay.fromDateTime(now);
+    final clock = MaterialLocalizations.of(context).formatTimeOfDay(time);
+
+    return _KekaSurface(
+      title: 'Actions',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(clock, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text('${weekdays[now.weekday - 1]}, ${now.day} ${_monthsShort(now.month)} ${now.year}'),
+          const SizedBox(height: 12),
+          _KekaActionLink(label: 'Clock-In', onTap: widget.onClockIn),
+          _KekaActionLink(label: 'Clock-Out', onTap: widget.onClockOut),
+          _KekaActionLink(label: 'Work From Home', onTap: widget.onWfh),
+          _KekaActionLink(label: 'On Duty', onTap: () => showMessage(context, 'On Duty requests coming soon')),
+          _KekaActionLink(label: 'Partial Day Request', onTap: () => showMessage(context, 'Use the Leave tab for partial-day leave')),
+          _KekaActionLink(label: 'Attendance Policy', onTap: () => showMessage(context, 'Shift: 10:00 AM – 7:00 PM (9 hours).')),
+        ],
+      ),
+    );
+  }
+
+  String _monthsShort(int m) {
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return names[m - 1];
+  }
+}
+
+class _KekaActionLink extends StatelessWidget {
+  const _KekaActionLink({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(label, style: const TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.w500)),
+      ),
+    );
+  }
+}
+
+class _KekaSurface extends StatelessWidget {
+  const _KekaSurface({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: Colors.grey.shade200)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KekaLogSectionHeader extends StatelessWidget {
+  const _KekaLogSectionHeader({required this.tab, required this.use24Hour, required this.onTab, required this.onToggle24});
+
+  final int tab;
+  final bool use24Hour;
+  final ValueChanged<int> onTab;
+  final VoidCallback onToggle24;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['Attendance Log', 'Calendar', 'Attendance Requests'];
+    return Row(
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: InkWell(
+              onTap: () => onTab(i),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(labels[i], style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, color: tab == i ? const Color(0xFF0E6B56) : null)),
+                  const SizedBox(height: 4),
+                  Container(height: 2, width: 80, color: tab == i ? const Color(0xFF0E6B56) : Colors.transparent),
+                ],
+              ),
+            ),
+          ),
+        const Spacer(),
+        Row(
+          children: [
+            Text('24 hour format', style: Theme.of(context).textTheme.bodySmall),
+            Switch(value: use24Hour, onChanged: (_) => onToggle24()),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _KekaPeriodFilters extends StatelessWidget {
+  const _KekaPeriodFilters({required this.monthFilter, required this.onDays30, required this.onMonth});
+
+  final String? monthFilter;
+  final VoidCallback onDays30;
+  final ValueChanged<String> onMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final months = <String>{};
+    for (var i = 0; i < 30; i++) {
+      months.add(formatMonthChip(now.subtract(Duration(days: i))));
+    }
+    final ordered = months.toList();
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text('Last 30 Days', style: TextStyle(fontWeight: FontWeight.w600)),
+        _KekaChip(label: '30 DAYS', selected: monthFilter == null, onTap: onDays30),
+        for (final m in ordered) _KekaChip(label: m, selected: monthFilter == m, onTap: () => onMonth(m)),
+      ],
+    );
+  }
+}
+
+class _KekaChip extends StatelessWidget {
+  const _KekaChip({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? const Color(0xFF0E6B56) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4), side: BorderSide(color: Colors.grey.shade300)),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? Colors.white : const Color(0xFF0E6B56))),
+        ),
+      ),
+    );
+  }
+}
+
+class _KekaAttendanceLogTable extends StatelessWidget {
+  const _KekaAttendanceLogTable({required this.days, required this.use24Hour});
+
+  final List<_KekaDayEntry> days;
+  final bool use24Hour;
+
+  @override
+  Widget build(BuildContext context) {
+    final header = Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: Colors.grey.shade700, letterSpacing: 0.5);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(
+        width: 920,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  SizedBox(width: 110, child: Text('DATE', style: header)),
+                  SizedBox(width: 220, child: Text('ATTENDANCE VISUAL', style: header)),
+                  SizedBox(width: 90, child: Text('BREAK TAKEN', style: header)),
+                  SizedBox(width: 100, child: Text('GROSS HOURS', style: header)),
+                  SizedBox(width: 120, child: Text('ARRIVAL', style: header)),
+                  SizedBox(width: 48, child: Text('LOG', style: header)),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            for (final day in days) _KekaLogRow(entry: day, use24Hour: use24Hour),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KekaLogRow extends StatelessWidget {
+  const _KekaLogRow({required this.entry, required this.use24Hour});
+
+  final _KekaDayEntry entry;
+  final bool use24Hour;
+
+  @override
+  Widget build(BuildContext context) {
+    if (entry.leaveLabel != null) {
+      return _KekaSpecialRow(
+        date: entry.date,
+        bg: const Color(0xFFF3E8FF),
+        tag: 'LEAVE',
+        tagColor: const Color(0xFF7C3AED),
+        subtitle: entry.leaveLabel!,
+      );
+    }
+    if (entry.weeklyOff) {
+      return _KekaSpecialRow(
+        date: entry.date,
+        bg: const Color(0xFFF5F0E6),
+        tag: 'W-OFF',
+        tagColor: const Color(0xFF92400E),
+        subtitle: 'Full day Weekly-off',
+      );
+    }
+
+    final row = entry.attendance;
+    final worked = row == null ? 0 : _rowWorkedMinutes(row);
+    final inTime = row?['inTime']?.toString();
+    final lateText = row == null ? '—' : _formatLate(inTime);
+    final inMin = _parseTimeMinutes(inTime);
+    final lateMin = inMin == null ? 0 : (inMin - _shiftStartMin).clamp(0, 999);
+    final showTurtle = lateMin >= 30;
+
+    return Container(
+      color: _isTodayKey(_dayKey(entry.date)) ? const Color(0xFFE7F3EE).withValues(alpha: 0.4) : null,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(width: 110, child: Text(formatKekaDate(entry.date), style: const TextStyle(fontWeight: FontWeight.w600))),
+          SizedBox(width: 220, child: _KekaTimelineVisual(inTime: inTime, outTime: row?['outTime']?.toString(), workedMinutes: worked)),
+          SizedBox(width: 90, child: Text('0h 0m')),
+          SizedBox(width: 100, child: Text(row == null ? '—' : formatDurationMinutes(worked))),
+          SizedBox(
+            width: 120,
+            child: Row(
+              children: [
+                if (showTurtle) const Padding(padding: EdgeInsets.only(right: 4), child: Text('🐢', style: TextStyle(fontSize: 14))),
+                if (!showTurtle && row != null) const Icon(Icons.check_circle, size: 16, color: Color(0xFF16A34A)),
+                const SizedBox(width: 4),
+                Expanded(child: Text(lateText, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis)),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 48,
+            child: row == null ? const SizedBox.shrink() : const Icon(Icons.check_circle_outline, size: 20, color: Color(0xFF0E6B56)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+bool _isTodayKey(String key) => key == _dayKey(DateTime.now());
+
+class _KekaSpecialRow extends StatelessWidget {
+  const _KekaSpecialRow({required this.date, required this.bg, required this.tag, required this.tagColor, required this.subtitle});
+
+  final DateTime date;
+  final Color bg;
+  final String tag;
+  final Color tagColor;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: bg,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          SizedBox(width: 110, child: Text(formatKekaDate(date), style: const TextStyle(fontWeight: FontWeight.w600))),
+          Expanded(
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: tagColor, borderRadius: BorderRadius.circular(4)),
+                  child: Text(tag, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 8),
+                Text(subtitle, style: const TextStyle(fontWeight: FontWeight.w500)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KekaTimelineVisual extends StatelessWidget {
+  const _KekaTimelineVisual({required this.inTime, required this.outTime, required this.workedMinutes});
+
+  final String? inTime;
+  final String? outTime;
+  final int workedMinutes;
+
+  @override
+  Widget build(BuildContext context) {
+    const trackW = 200.0;
+    const trackH = 28.0;
+    if (workedMinutes <= 0 && inTime == null) {
+      return SizedBox(
+        width: trackW,
+        height: trackH,
+        child: Align(alignment: Alignment.centerLeft, child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF67E8F9), shape: BoxShape.circle))),
+      );
+    }
+
+    final inMin = _parseTimeMinutes(inTime) ?? _shiftStartMin;
+    final startFrac = ((inMin - _shiftStartMin) / _shiftSpanMin).clamp(0.0, 1.0);
+    final widthFrac = (workedMinutes / _shiftSpanMin).clamp(0.02, 1.0 - startFrac);
+
+    return SizedBox(
+      width: trackW,
+      height: trackH,
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          Container(
+            width: trackW,
+            height: 6,
+            decoration: BoxDecoration(color: const Color(0xFFE5E7EB), borderRadius: BorderRadius.circular(3)),
+          ),
+          Positioned(
+            left: startFrac * trackW,
+            child: Container(
+              width: widthFrac * trackW,
+              height: 10,
+              decoration: BoxDecoration(
+                color: const Color(0xFF67E8F9),
+                borderRadius: BorderRadius.circular(3),
+                boxShadow: const [BoxShadow(color: Color(0x4067E8F9), blurRadius: 2)],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -522,10 +1197,10 @@ class _LeavePaneState extends ConsumerState<_LeavePane> {
                   if (types.isEmpty)
                     const Text('Leave types appear after an administrator sets the day counts.')
                   else
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(leaveType),
-                      initialValue: types.contains(leaveType) ? leaveType : types.first,
-                      decoration: const InputDecoration(labelText: 'Leave type'),
+                    AppDropdownField<String>(
+                      label: 'Leave type',
+                      value: types.contains(leaveType) ? leaveType : types.first,
+                      prefixIconData: Icons.beach_access_outlined,
                       items: [
                         for (final item in balances)
                           DropdownMenuItem(
@@ -549,7 +1224,7 @@ class _LeavePaneState extends ConsumerState<_LeavePane> {
                       })),
                     ],
                   ),
-                  TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason', hintText: 'Optional')),
+                  AppTextField(label: 'Reason', controller: reason, hintText: 'Optional', prefixIconData: Icons.notes_outlined),
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -703,16 +1378,18 @@ class _ReviewPaneState extends ConsumerState<_ReviewPane> {
             if (value != null) setState(() => reviewDate = value);
           },
         ),
-        DropdownButtonFormField<int>(
-          key: ValueKey(rating),
-          initialValue: rating,
-          decoration: const InputDecoration(labelText: 'Rating'),
+        AppDropdownField<int>(
+          label: 'Rating',
+          value: rating,
+          prefixIconData: Icons.star_outline,
           items: [for (var value = 1; value <= 5; value++) DropdownMenuItem(value: value, child: Text('$value'))],
           onChanged: (value) => setState(() => rating = value ?? rating),
         ),
-        TextField(controller: strengths, decoration: const InputDecoration(labelText: 'Strengths')),
-        TextField(controller: improvements, decoration: const InputDecoration(labelText: 'Improvements')),
-        TextField(controller: remarks, maxLines: 2, decoration: const InputDecoration(labelText: 'Manager remarks')),
+        AppTextField(label: 'Strengths', controller: strengths, prefixIconData: Icons.thumb_up_outlined),
+        const AppFormFieldGap(height: 12),
+        AppTextField(label: 'Improvements', controller: improvements, prefixIconData: Icons.trending_up_outlined),
+        const AppFormFieldGap(height: 12),
+        AppTextField(label: 'Manager remarks', controller: remarks, maxLines: 2, prefixIconData: Icons.rate_review_outlined),
         const SizedBox(height: 12),
         FilledButton(
           onPressed: () async {
@@ -801,7 +1478,7 @@ class _HolidayPaneState extends ConsumerState<_HolidayPane> {
               if (value != null) setState(() => holidayDate = value);
             },
           ),
-          TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason', hintText: 'Diwali, Founders Day')),
+          AppTextField(label: 'Reason', controller: reason, hintText: 'Diwali, Founders Day', prefixIconData: Icons.event_outlined),
           const SizedBox(height: 8),
           FilledButton(
             onPressed: () async {
@@ -973,7 +1650,7 @@ class _DateField extends StatelessWidget {
       onTap: onPick,
       borderRadius: BorderRadius.circular(14),
       child: InputDecorator(
-        decoration: InputDecoration(labelText: label),
+        decoration: appInputDecoration(label: label).applyDefaults(Theme.of(context).inputDecorationTheme),
         child: Text(value.isEmpty ? 'Required' : value),
       ),
     );
@@ -1261,8 +1938,9 @@ class _WfhDialogState extends ConsumerState<_WfhDialog> {
               if (value != null) setState(() => toDate = value);
             },
           ),
-          TextField(controller: note, decoration: const InputDecoration(labelText: 'Note', hintText: 'Type here')),
-          TextField(controller: notifyTo, decoration: const InputDecoration(labelText: 'Notify', hintText: 'Search employee')),
+          AppTextField(label: 'Note', controller: note, hintText: 'Type here', prefixIconData: Icons.note_outlined),
+          const AppFormFieldGap(height: 12),
+          AppTextField(label: 'Notify', controller: notifyTo, hintText: 'Search employee', prefixIconData: Icons.person_search_outlined),
         ],
       ),
       actions: [

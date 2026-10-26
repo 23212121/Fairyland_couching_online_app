@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'picked_video_file.dart';
 import 'session.dart';
 
 Map<String, dynamic> asMap(dynamic data) => Map<String, dynamic>.from(data as Map);
@@ -18,6 +21,24 @@ String errorText(Object error) {
     if (data is Map && data['message'] is String) return data['message'] as String;
     if (error.type == DioExceptionType.connectionError || error.type == DioExceptionType.connectionTimeout) {
       return 'Cannot reach the server. Check the server address.';
+    }
+    if (error.type == DioExceptionType.sendTimeout || error.type == DioExceptionType.receiveTimeout) {
+      return 'Upload timed out. Try a smaller file or a faster connection.';
+    }
+    if (error.response?.statusCode == 504) {
+      return 'Upload timed out at the gateway. Try a smaller video or wait and retry.';
+    }
+    if (error.response?.statusCode == 403) {
+      return 'You are not allowed to upload. Sign in as a teacher or administrator.';
+    }
+    if (error.response?.statusCode == 502) {
+      return 'Storage rejected the upload. Check S3 bucket settings in infra/.env on the server.';
+    }
+    if (error.response?.statusCode == 400) {
+      return data is Map && data['message'] is String ? data['message'] as String : 'The server rejected this file.';
+    }
+    if (error.response?.statusCode == 500) {
+      return 'Server error (500). Restart academic-service if you recently updated the app.';
     }
   }
   return 'Something went wrong';
@@ -67,6 +88,10 @@ class Api {
   Future<void> login(String email, String password) async {
     final response = await dio.post('/api/auth/login', data: {'email': email, 'password': password});
     await session.applyAuth(asMap(response.data));
+  }
+
+  Future<void> resetPassword(String email, String newPassword) async {
+    await dio.post('/api/auth/reset-password', data: {'email': email, 'newPassword': newPassword});
   }
 
   Future<void> logout() async {
@@ -141,6 +166,7 @@ class Api {
     String subjectId,
     String title,
     String path, {
+    PickedVideoFile? picked,
     String? folderId,
     List<int>? bytes,
     String? filename,
@@ -150,9 +176,16 @@ class Api {
     String? imageName,
     void Function(int sent, int total)? onProgress,
   }) async {
-    final MultipartFile file = bytes != null
-        ? MultipartFile.fromBytes(bytes, filename: filename ?? 'file')
-        : await MultipartFile.fromFile(path, filename: filename ?? _name(path));
+    final MultipartFile file = picked != null
+        ? await _multipartVideo(picked)
+        : bytes != null && bytes.isNotEmpty
+            ? MultipartFile.fromBytes(bytes, filename: filename ?? 'file')
+            : (!kIsWeb && path.isNotEmpty)
+                ? await MultipartFile.fromFile(path, filename: filename ?? _name(path))
+                : throw DioException(
+                    requestOptions: RequestOptions(path: '/upload'),
+                    message: 'File data missing on web. Pick the video again.',
+                  );
     MultipartFile? image;
     if (imageBytes != null) {
       image = MultipartFile.fromBytes(imageBytes, filename: imageName ?? 'cover.jpg');
@@ -169,15 +202,30 @@ class Api {
         if (image != null) 'image': image,
       }),
       onSendProgress: onProgress,
-      options: Options(sendTimeout: const Duration(minutes: 20), receiveTimeout: const Duration(minutes: 20)),
+      options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
     );
     return asMap(response.data);
   }
 
   Future<List<Map<String, dynamic>>> videos() async => asList((await dio.get('/api/materials/videos')).data);
 
-  Future<List<Map<String, dynamic>>> menus({String? parentId}) async {
-    return asList((await dio.get('/api/menus', queryParameters: {if (parentId != null) 'parentId': parentId})).data);
+  Future<Map<String, dynamic>> storageStatus() async => asMap((await dio.get('/api/materials/storage-status')).data);
+
+  Future<List<Map<String, dynamic>>> menuVideos() async => asList((await dio.get('/api/menus/videos')).data);
+
+  Future<List<Map<String, dynamic>>> portalVideos() async => asList((await dio.get('/api/portal/videos')).data);
+
+  Future<Map<String, dynamic>> portalUploadMenu() async => asMap((await dio.get('/api/portal/upload-menu')).data);
+
+  Future<Map<String, dynamic>> materialPlayUrl(String id) async => asMap((await dio.get('/api/materials/$id/play-url')).data);
+
+  Future<Map<String, dynamic>> menuFilePlayUrl(String id) async => asMap((await dio.get('/api/menu-files/$id/play-url')).data);
+
+  Future<List<Map<String, dynamic>>> menus({String? parentId, String? className}) async {
+    return asList((await dio.get('/api/menus', queryParameters: {
+      if (parentId != null) 'parentId': parentId,
+      if (className != null && className.isNotEmpty) 'className': className,
+    })).data);
   }
 
   Future<List<Map<String, dynamic>>> menuOptions() async => asList((await dio.get('/api/menus/options')).data);
@@ -190,15 +238,26 @@ class Api {
 
   Future<void> deleteMenu(String id) async => dio.delete('/api/menus/$id');
 
+  Future<Map<String, dynamic>> updateMenu(String id, {String? name, String? description, String? routePath}) async {
+    final response = await dio.put('/api/menus/$id', data: {
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (routePath != null) 'routePath': routePath,
+    });
+    return asMap(response.data);
+  }
+
   Future<Map<String, dynamic>> createMenu({
     String? parentId,
     required String name,
     String? description,
     String? className,
+    String? routePath,
     required bool showDescription,
     String? imagePath,
     List<int>? imageBytes,
     String? imageName,
+    void Function(int sent, int total)? onProgress,
   }) async {
     MultipartFile? image;
     if (imageBytes != null) {
@@ -206,31 +265,101 @@ class Api {
     } else if (imagePath != null && imagePath.isNotEmpty) {
       image = await MultipartFile.fromFile(imagePath, filename: imageName ?? _name(imagePath));
     }
-    final response = await dio.post('/api/menus', data: FormData.fromMap({
-      'name': name,
-      'showDescription': showDescription,
-      if (description != null && description.isNotEmpty) 'description': description,
-      if (className != null && className.isNotEmpty) 'className': className,
-      if (parentId != null) 'parentId': parentId,
-      if (image != null) 'image': image,
-    }));
+    final response = await dio.post(
+      '/api/menus',
+      data: FormData.fromMap({
+        'name': name,
+        'showDescription': showDescription,
+        if (description != null && description.isNotEmpty) 'description': description,
+        if (className != null && className.isNotEmpty) 'className': className,
+        if (routePath != null && routePath.isNotEmpty) 'routePath': routePath,
+        if (parentId != null) 'parentId': parentId,
+        if (image != null) 'image': image,
+      }),
+      onSendProgress: onProgress,
+      options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
+    );
     return asMap(response.data);
+  }
+
+  Future<Uint8List> _collectStreamBytes(Stream<List<int>> stream) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in stream) {
+      builder.add(chunk);
+    }
+    return builder.toBytes();
+  }
+
+  Future<Map<String, dynamic>> uploadMenuVideo(
+    String menuId,
+    String title,
+    PickedVideoFile video, {
+    String? description,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final MultipartFile file = await _multipartVideo(video);
+    final response = await dio.post(
+      '/api/menus/$menuId/files',
+      data: FormData.fromMap({
+        'title': title,
+        'file': file,
+        if (description != null && description.isNotEmpty) 'description': description,
+      }),
+      onSendProgress: onProgress,
+      options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
+    );
+    return asMap(response.data);
+  }
+
+  Future<MultipartFile> _multipartVideo(PickedVideoFile video) async {
+    if (video.bytes != null && video.bytes!.isNotEmpty) {
+      return MultipartFile.fromBytes(video.bytes!, filename: video.name);
+    }
+    if (video.readStream != null) {
+      if (kIsWeb) {
+        final bytes = await _collectStreamBytes(video.readStream!);
+        if (bytes.isEmpty) {
+          throw DioException(
+            requestOptions: RequestOptions(path: '/upload'),
+            message: 'Could not read the file in the browser. Try a smaller MP4 or refresh and pick again.',
+          );
+        }
+        return MultipartFile.fromBytes(bytes, filename: video.name);
+      }
+      return MultipartFile.fromStream(() => video.readStream!, video.size, filename: video.name);
+    }
+    if (!kIsWeb && video.diskPath != null && video.diskPath!.isNotEmpty) {
+      return MultipartFile.fromFile(video.diskPath!, filename: video.name);
+    }
+    throw DioException(
+      requestOptions: RequestOptions(path: '/upload'),
+      message: 'No video data to upload. On web, use Choose videos (not preview-only pick).',
+    );
   }
 
   Future<Map<String, dynamic>> uploadMenuFile(
     String menuId,
     String title,
     String path, {
+    PickedVideoFile? picked,
     List<int>? bytes,
     String? filename,
     String? description,
     String? imagePath,
     List<int>? imageBytes,
     String? imageName,
+    void Function(int sent, int total)? onProgress,
   }) async {
-    final MultipartFile file = bytes != null
-        ? MultipartFile.fromBytes(bytes, filename: filename ?? 'file')
-        : await MultipartFile.fromFile(path, filename: filename ?? _name(path));
+    final MultipartFile file = picked != null
+        ? await _multipartVideo(picked)
+        : bytes != null && bytes.isNotEmpty
+            ? MultipartFile.fromBytes(bytes, filename: filename ?? 'file')
+            : (!kIsWeb && path.isNotEmpty)
+                ? await MultipartFile.fromFile(path, filename: filename ?? _name(path))
+                : throw DioException(
+                    requestOptions: RequestOptions(path: '/upload'),
+                    message: 'File data missing on web. Pick the file again.',
+                  );
     MultipartFile? image;
     if (imageBytes != null) {
       image = MultipartFile.fromBytes(imageBytes, filename: imageName ?? 'cover.jpg');
@@ -245,7 +374,8 @@ class Api {
         if (description != null && description.isNotEmpty) 'description': description,
         if (image != null) 'image': image,
       }),
-      options: Options(sendTimeout: const Duration(minutes: 20), receiveTimeout: const Duration(minutes: 20)),
+      onSendProgress: onProgress,
+      options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
     );
     return asMap(response.data);
   }
@@ -288,12 +418,27 @@ class Api {
     return asList((await dio.get('/api/recordings', queryParameters: {'subjectId': subjectId})).data);
   }
 
-  Future<void> uploadRecording(String subjectId, String title, String path) async {
-    await dio.post('/api/recordings', data: FormData.fromMap({
-      'subjectId': subjectId,
-      'title': title,
-      'file': await MultipartFile.fromFile(path, filename: _name(path)),
-    }));
+  Future<void> uploadRecording(
+    String subjectId,
+    String title,
+    String path, {
+    List<int>? bytes,
+    String? filename,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final MultipartFile file = bytes != null
+        ? MultipartFile.fromBytes(bytes, filename: filename ?? 'recording.mp4')
+        : await MultipartFile.fromFile(path, filename: filename ?? _name(path));
+    await dio.post(
+      '/api/recordings',
+      data: FormData.fromMap({
+        'subjectId': subjectId,
+        'title': title,
+        'file': file,
+      }),
+      onSendProgress: onProgress,
+      options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
+    );
   }
 
   Future<List<Map<String, dynamic>>> quizzes(String subjectId) async {
@@ -350,6 +495,8 @@ class Api {
 
   Future<void> deleteTeacherSubject(String id) async => dio.delete('/api/school/subjects/$id');
 
+  Future<List<Map<String, dynamic>>> allClassPeriods() async => asList((await dio.get('/api/school/periods')).data);
+
   Future<List<Map<String, dynamic>>> classPeriods(String id) async => asList((await dio.get('/api/school/teachers/$id/periods')).data);
 
   Future<void> addClassPeriod(String id, String subjectName, String className, String startTime, String endTime) async {
@@ -381,10 +528,135 @@ class Api {
     await dio.post('/api/school/people/$id/salary', data: {'month': month, 'amount': amount, 'paid': paid});
   }
 
+  Future<List<Map<String, dynamic>>> schoolStudentClasses() async =>
+      asList((await dio.get('/api/school/classes')).data);
+
+  Future<Map<String, dynamic>> classCatalogDashboard() async =>
+      asMap((await dio.get('/api/school/class-catalog/dashboard')).data);
+
+  Future<List<Map<String, dynamic>>> classCatalogTeachers() async =>
+      asList((await dio.get('/api/school/class-catalog/teachers')).data);
+
+  Future<Map<String, dynamic>> classCatalogTeacherRoster({
+    String? q,
+    String? classId,
+    String? sectionId,
+    String? subject,
+    String? timeSlot,
+    String? availability,
+    String? assignmentStatus,
+    String? tile,
+    String sort = 'name',
+    String sortDir = 'asc',
+    int page = 0,
+    int size = 25,
+  }) async =>
+      asMap((await dio.get('/api/school/class-catalog/teacher-roster', queryParameters: {
+        if (q != null && q.isNotEmpty) 'q': q,
+        if (classId != null) 'classId': classId,
+        if (sectionId != null) 'sectionId': sectionId,
+        if (subject != null && subject.isNotEmpty) 'subject': subject,
+        if (timeSlot != null && timeSlot.isNotEmpty) 'timeSlot': timeSlot,
+        if (availability != null && availability.isNotEmpty) 'availability': availability,
+        if (assignmentStatus != null && assignmentStatus.isNotEmpty) 'assignmentStatus': assignmentStatus,
+        if (tile != null && tile.isNotEmpty) 'tile': tile,
+        'sort': sort,
+        'sortDir': sortDir,
+        'page': page,
+        'size': size,
+      })).data);
+
+  Future<Map<String, dynamic>> checkClassCatalogTeacherSchedule({
+    required String teacherId,
+    required String startTime,
+    required String endTime,
+    String? excludePeriodId,
+  }) async =>
+      asMap((await dio.post('/api/school/class-catalog/teacher-roster/check-schedule', data: {
+        'teacherId': teacherId,
+        'startTime': startTime,
+        'endTime': endTime,
+        if (excludePeriodId != null) 'excludePeriodId': excludePeriodId,
+      })).data);
+
+  Future<List<Map<String, dynamic>>> classCatalogClasses({
+    String? academicYear,
+    String? search,
+    String? status,
+    bool includeArchived = false,
+  }) async =>
+      asList((await dio.get('/api/school/class-catalog/classes', queryParameters: {
+        if (academicYear != null && academicYear.isNotEmpty) 'academicYear': academicYear,
+        if (search != null && search.isNotEmpty) 'search': search,
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (includeArchived) 'includeArchived': true,
+      })).data);
+
+  Future<Map<String, dynamic>> copyClassCatalogClass(String id, Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/class-catalog/classes/$id/copy', data: body)).data);
+
+  Future<Map<String, dynamic>> classCatalogStudentsPage(
+    String classId, {
+    String? sectionId,
+    String? status,
+    String? q,
+    int page = 0,
+    int size = 25,
+  }) async =>
+      asMap((await dio.get('/api/school/class-catalog/classes/$classId/students', queryParameters: {
+        if (sectionId != null) 'sectionId': sectionId,
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (q != null && q.isNotEmpty) 'q': q,
+        'page': page,
+        'size': size,
+      })).data);
+
+  Future<Map<String, dynamic>> updateClassCatalogSubject(String subjectId, Map<String, dynamic> body) async =>
+      asMap((await dio.put('/api/school/class-catalog/subjects/$subjectId', data: body)).data);
+
+  Future<Map<String, dynamic>> createClassCatalogClass(Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/class-catalog/classes', data: body)).data);
+
+  Future<Map<String, dynamic>> updateClassCatalogClass(String id, Map<String, dynamic> body) async =>
+      asMap((await dio.put('/api/school/class-catalog/classes/$id', data: body)).data);
+
+  Future<List<Map<String, dynamic>>> classCatalogSections(String classId) async =>
+      asList((await dio.get('/api/school/class-catalog/classes/$classId/sections')).data);
+
+  Future<Map<String, dynamic>> createClassCatalogSection(String classId, Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/class-catalog/classes/$classId/sections', data: body)).data);
+
+  Future<Map<String, dynamic>> updateClassCatalogSection(String sectionId, Map<String, dynamic> body) async =>
+      asMap((await dio.put('/api/school/class-catalog/sections/$sectionId', data: body)).data);
+
+  Future<List<Map<String, dynamic>>> classCatalogSubjects(String classId) async =>
+      asList((await dio.get('/api/school/class-catalog/classes/$classId/subjects')).data);
+
+  Future<Map<String, dynamic>> createClassCatalogSubject(String classId, Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/class-catalog/classes/$classId/subjects', data: body)).data);
+
+  Future<void> assignClassCatalogSubjectTeacher(String sectionId, String subjectId, String teacherId) async {
+    await dio.post('/api/school/class-catalog/sections/$sectionId/subject-teachers', data: {
+      'subjectId': subjectId,
+      'teacherId': teacherId,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> classCatalogEnrollments(String sectionId) async =>
+      asList((await dio.get('/api/school/class-catalog/sections/$sectionId/enrollments')).data);
+
+  Future<void> enrollClassCatalogStudent(String sectionId, String studentUserId) async {
+    await dio.post('/api/school/class-catalog/sections/$sectionId/enrollments', data: {'studentUserId': studentUserId});
+  }
+
+  Future<void> transferClassCatalogEnrollment(String enrollmentId, String toSectionId) async {
+    await dio.post('/api/school/class-catalog/enrollments/$enrollmentId/transfer', data: {'toSectionId': toSectionId});
+  }
+
   Future<Map<String, dynamic>?> studentClass(String id) async {
-    final data = (await dio.get('/api/school/students/$id/class')).data;
-    if (data == null || data == '') return null;
-    return asMap(data);
+    final response = await dio.get('/api/school/students/$id/class');
+    if (response.statusCode == 204 || response.data == null || response.data == '') return null;
+    return asMap(response.data);
   }
 
   Future<void> saveStudentClass(String id, String className) async {
@@ -401,6 +673,14 @@ class Api {
 
   Future<Map<String, dynamic>> addTeacherOnboarding(Map<String, dynamic> body) async {
     return asMap((await dio.post('/api/school/onboarding', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> updateTeacherOnboarding(String id, Map<String, dynamic> body) async {
+    return asMap((await dio.put('/api/school/onboarding/$id', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> linkTeacherOnboardingUser(String id, String userId) async {
+    return asMap((await dio.put('/api/school/onboarding/$id/user-link', data: {'userId': userId})).data);
   }
 
   Future<List<Map<String, dynamic>>> studentAdmissions() async => asList((await dio.get('/api/school/admissions')).data);
@@ -427,6 +707,42 @@ class Api {
       if (photo != null) 'photo': MultipartFile.fromBytes(photo, filename: photoName ?? 'photo.jpg'),
     });
     return asMap((await dio.post('/api/school/registrations', data: data)).data);
+  }
+
+  Future<Map<String, dynamic>> studentManagementSummary() async =>
+      asMap((await dio.get('/api/school/students/manage/summary')).data);
+
+  Future<Map<String, dynamic>> studentManagementFilters() async =>
+      asMap((await dio.get('/api/school/students/manage/filters')).data);
+
+  Future<Map<String, dynamic>> studentManagementSearch({
+    String? q,
+    String? academicSession,
+    String? className,
+    String? section,
+    String? feeStatus,
+    String? enrollmentStatus,
+    int page = 0,
+    int size = 20,
+  }) async {
+    return asMap((await dio.get('/api/school/students/manage', queryParameters: {
+      if (q != null && q.isNotEmpty) 'q': q,
+      if (academicSession != null && academicSession.isNotEmpty) 'academicSession': academicSession,
+      if (className != null && className.isNotEmpty) 'className': className,
+      if (section != null && section.isNotEmpty) 'section': section,
+      if (feeStatus != null && feeStatus.isNotEmpty) 'feeStatus': feeStatus,
+      if (enrollmentStatus != null && enrollmentStatus.isNotEmpty) 'enrollmentStatus': enrollmentStatus,
+      'page': page,
+      'size': size,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> schoolDashboard({DateTime? date}) async {
+    final query = <String, dynamic>{};
+    if (date != null) {
+      query['date'] = '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    }
+    return asMap((await dio.get('/api/school/dashboard', queryParameters: query.isEmpty ? null : query)).data);
   }
 
   Future<List<Map<String, dynamic>>> menuRights() async => asList((await dio.get('/api/school/rights')).data);
@@ -482,7 +798,32 @@ class Api {
 
   Future<Map<String, dynamic>> hrmAttendance() async => asMap((await dio.get('/api/school/hrm/attendance')).data);
 
-  Future<Map<String, dynamic>> hrmClockIn() async => asMap((await dio.post('/api/school/hrm/attendance/in')).data);
+  Future<Map<String, dynamic>> hrmAttendanceSite() async =>
+      asMap((await dio.get('/api/school/hrm/attendance/site')).data);
+
+  Future<Map<String, dynamic>> hrmWifiHandshake({
+    String reportedWifiSsid = '',
+    String clientPlatform = 'MOBILE',
+  }) async {
+    return asMap((await dio.post('/api/school/hrm/attendance/wifi-handshake', data: {
+      'reportedWifiSsid': reportedWifiSsid,
+      'clientPlatform': clientPlatform,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> hrmClockIn({
+    double? latitude,
+    double? longitude,
+    String? wifiHandshakeToken,
+    String? reportedWifiSsid,
+  }) async {
+    return asMap((await dio.post('/api/school/hrm/attendance/in', data: {
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (wifiHandshakeToken != null && wifiHandshakeToken.isNotEmpty) 'wifiHandshakeToken': wifiHandshakeToken,
+      if (reportedWifiSsid != null && reportedWifiSsid.isNotEmpty) 'reportedWifiSsid': reportedWifiSsid,
+    })).data);
+  }
 
   Future<Map<String, dynamic>> hrmClockOut() async => asMap((await dio.post('/api/school/hrm/attendance/out')).data);
 
@@ -517,6 +858,16 @@ class Api {
   }
 
   Future<List<Map<String, dynamic>>> hrmReviews() async => asList((await dio.get('/api/school/hrm/reviews')).data);
+
+  Future<Map<String, dynamic>> hrmObjectives() async => asMap((await dio.get('/api/school/hrm/objectives')).data);
+
+  Future<Map<String, dynamic>> addHrmObjective(Map<String, dynamic> body) async {
+    return asMap((await dio.post('/api/school/hrm/objectives', data: body)).data);
+  }
+
+  Future<void> updateHrmObjectiveProgress(String id, int progressPercent) async {
+    await dio.post('/api/school/hrm/objectives/$id/progress', data: {'progressPercent': progressPercent});
+  }
 
   Future<void> addHrmReview(String reviewDate, int rating, String strengths, String improvements, String managerRemarks) async {
     await dio.post('/api/school/hrm/reviews', data: {

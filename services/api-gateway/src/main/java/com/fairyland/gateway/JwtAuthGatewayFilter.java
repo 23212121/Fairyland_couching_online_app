@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fairyland.common.security.AuthHeaders;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.security.JwtService;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -36,12 +37,12 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
     if (request.getMethod() == HttpMethod.OPTIONS || isPublic(request.getURI().getPath())) {
       return chain.filter(stripIdentityHeaders(exchange));
     }
-    String header = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-    if (header == null || !header.startsWith("Bearer ")) {
+    String rawToken = bearerToken(request);
+    if (rawToken == null) {
       return unauthorized(exchange, "Sign in required");
     }
     try {
-      AuthenticatedUser user = jwtService.parse(header.substring(7));
+      AuthenticatedUser user = jwtService.parse(rawToken);
       ServerHttpRequest mutated = request.mutate().headers(headers -> {
         headers.remove(AuthHeaders.USER_ID);
         headers.remove(AuthHeaders.USER_ROLE);
@@ -70,12 +71,57 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
     return exchange.mutate().request(mutated).build();
   }
 
+  private String bearerToken(ServerHttpRequest request) {
+    String header = request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+    if (header != null && header.startsWith("Bearer ")) {
+      return header.substring(7);
+    }
+    if (request.getMethod() == HttpMethod.GET && allowsQueryToken(request.getURI().getPath())) {
+      // Do not use getQueryParams().getFirst() for JWTs — Spring truncates long values (~256 chars).
+      String query = queryParamFromUri(request.getURI().getRawQuery(), "access_token");
+      if (query != null && !query.isBlank()) {
+        return query.trim();
+      }
+    }
+    return null;
+  }
+
+  private static String queryParamFromUri(String rawQuery, String name) {
+    if (rawQuery == null || rawQuery.isEmpty()) {
+      return null;
+    }
+    final String prefix = name + "=";
+    int paramAt = rawQuery.indexOf(prefix);
+    while (paramAt >= 0) {
+      if (paramAt == 0 || rawQuery.charAt(paramAt - 1) == '&') {
+        break;
+      }
+      paramAt = rawQuery.indexOf(prefix, paramAt + 1);
+    }
+    if (paramAt < 0) {
+      return null;
+    }
+    int start = paramAt + prefix.length();
+    int end = rawQuery.indexOf('&', start);
+    String value = end < 0 ? rawQuery.substring(start) : rawQuery.substring(start, end);
+    try {
+      return URLDecoder.decode(value, StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException ex) {
+      return value;
+    }
+  }
+
+  private boolean allowsQueryToken(String path) {
+    return path.endsWith("/file") || path.endsWith("/image");
+  }
+
   private boolean isPublic(String path) {
     return "/".equals(path)
         || "/health".equals(path)
         || "/api/auth/login".equals(path)
         || "/api/auth/refresh".equals(path)
         || "/api/auth/logout".equals(path)
+        || "/api/auth/reset-password".equals(path)
         || "/api/payments/webhook/razorpay".equals(path);
   }
 

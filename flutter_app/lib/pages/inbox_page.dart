@@ -5,9 +5,12 @@ import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'student_home_dashboard.dart';
 
 class InboxPage extends ConsumerStatefulWidget {
-  const InboxPage({super.key});
+  const InboxPage({super.key, this.embeddedInStudentShell = false});
+
+  final bool embeddedInStudentShell;
 
   @override
   ConsumerState<InboxPage> createState() => _InboxPageState();
@@ -48,10 +51,14 @@ class _InboxPageState extends ConsumerState<InboxPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
-                TextField(controller: body, decoration: const InputDecoration(labelText: 'Message'), maxLines: 3),
-                DropdownButtonFormField<String>(
+                AppTextField(label: 'Title', controller: title, prefixIconData: Icons.title),
+                const AppFormFieldGap(height: 12),
+                AppTextField(label: 'Message', controller: body, maxLines: 3, prefixIconData: Icons.message_outlined),
+                const AppFormFieldGap(height: 12),
+                AppDropdownField<String>(
+                  label: 'Audience',
                   value: audience,
+                  prefixIconData: Icons.campaign_outlined,
                   items: [
                     if (isAdmin(ref.read(sessionProvider).role)) const DropdownMenuItem(value: 'ALL', child: Text('Everyone')),
                     const DropdownMenuItem(value: 'COURSE', child: Text('One course')),
@@ -59,13 +66,16 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   ],
                   onChanged: (value) => setLocal(() => audience = value ?? audience),
                 ),
-                if (audience != 'ALL')
-                  DropdownButtonFormField<String>(
+                if (audience != 'ALL') ...[
+                  const AppFormFieldGap(height: 12),
+                  AppDropdownField<String>(
+                    label: 'Course',
                     value: courseId,
+                    prefixIconData: Icons.menu_book_outlined,
                     items: [for (final course in courses) DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course'))],
                     onChanged: (value) => setLocal(() => courseId = value),
-                    decoration: const InputDecoration(labelText: 'Course'),
                   ),
+                ],
               ],
             ),
           ),
@@ -100,49 +110,62 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
     final canPost = isAdmin(role) || role == 'TEACHER';
-    return Scaffold(
-      floatingActionButton: canPost ? FloatingActionButton.extended(onPressed: compose, icon: const Icon(Icons.campaign_outlined), label: const Text('Announce')) : null,
-      body: FutureBuilder(
-        future: future,
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return snapshot.hasError ? EmptyView(title: errorText(snapshot.error!)) : const Center(child: CircularProgressIndicator());
-          }
-          final announcements = snapshot.data![0];
-          final notices = snapshot.data![1];
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const SectionLabel('Announcements'),
-              if (announcements.isEmpty) const Text('No announcements'),
-              for (final item in announcements)
-                Card(
-                  child: ListTile(
-                    title: Text(item['title']?.toString() ?? ''),
-                    subtitle: Text('${item['body']}\n${item['createdByName'] ?? ''} · ${formatWhen(item['createdAt'])}'),
-                    isThreeLine: true,
-                  ),
+    final body = FutureBuilder(
+      future: future,
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return snapshot.hasError
+              ? EmptyView(title: errorText(snapshot.error!))
+              : Center(child: CircularProgressIndicator(color: widget.embeddedInStudentShell ? StudentCoachColors.header : null));
+        }
+        final announcements = snapshot.data![0];
+        final notices = snapshot.data![1];
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const SectionLabel('Announcements'),
+            if (announcements.isEmpty) const Text('No announcements'),
+            for (final item in announcements)
+              Card(
+                color: Colors.white,
+                child: ListTile(
+                  title: Text(item['title']?.toString() ?? ''),
+                  subtitle: Text('${item['body']}\n${item['createdByName'] ?? ''} · ${formatWhen(item['createdAt'])}'),
+                  isThreeLine: true,
                 ),
-              const SectionLabel('Notifications'),
-              if (notices.isEmpty) const Text('No notifications'),
-              for (final item in notices)
-                ListTile(
+              ),
+            const SectionLabel('Notifications'),
+            if (notices.isEmpty) const Text('No notifications'),
+            for (final item in notices)
+              Card(
+                color: Colors.white,
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
                   title: Text(item['title']?.toString() ?? ''),
                   subtitle: Text(item['body']?.toString() ?? ''),
                   trailing: item['read'] == true
                       ? null
                       : IconButton(
-                          icon: const Icon(Icons.mark_email_read_outlined),
+                          icon: const Icon(Icons.mark_email_read_outlined, color: StudentCoachColors.header),
                           onPressed: () async {
                             await ref.read(apiProvider).markRead(item['id'].toString());
                             setState(() => future = _load());
                           },
                         ),
                 ),
-            ],
-          );
-        },
-      ),
+              ),
+          ],
+        );
+      },
+    );
+
+    if (widget.embeddedInStudentShell) {
+      return ColoredBox(color: StudentCoachColors.pageBg, child: body);
+    }
+
+    return Scaffold(
+      floatingActionButton: canPost ? FloatingActionButton.extended(onPressed: compose, icon: const Icon(Icons.campaign_outlined), label: const Text('Announce')) : null,
+      body: body,
     );
   }
 }

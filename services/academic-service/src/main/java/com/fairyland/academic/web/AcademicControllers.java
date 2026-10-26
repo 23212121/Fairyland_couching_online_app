@@ -19,6 +19,8 @@ import com.fairyland.academic.dto.AcademicDtos.CreateFolderRequest;
 import com.fairyland.academic.dto.AcademicDtos.FolderResponse;
 import com.fairyland.academic.dto.AcademicDtos.LibraryResponse;
 import com.fairyland.academic.dto.AcademicDtos.MaterialResponse;
+import com.fairyland.academic.dto.AcademicDtos.PlayUrlResponse;
+import com.fairyland.academic.dto.AcademicDtos.StorageStatusResponse;
 import com.fairyland.academic.dto.AcademicDtos.VideoGroupResponse;
 import com.fairyland.academic.dto.AcademicDtos.SubjectResponse;
 import com.fairyland.academic.dto.AcademicDtos.TeacherAssignmentResponse;
@@ -31,6 +33,7 @@ import com.fairyland.academic.service.FolderService;
 import com.fairyland.academic.service.MaterialService;
 import com.fairyland.web.CurrentUsers;
 import com.fairyland.web.FileResponses;
+import com.fairyland.web.MediaTypes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -197,10 +200,30 @@ class MaterialController {
     return materials.links(CurrentUsers.require(request));
   }
 
+  @GetMapping("/api/materials/storage-status")
+  StorageStatusResponse storageStatus(HttpServletRequest request) {
+    CurrentUsers.require(request);
+    return materials.storageStatus();
+  }
+
   @GetMapping("/api/materials/{id}/file")
   ResponseEntity<StreamingResponseBody> file(@PathVariable UUID id, HttpServletRequest request) {
     Material material = materials.open(CurrentUsers.require(request), id);
+    if (MaterialService.isVideoMaterial(material)) {
+      String type = MediaTypes.videoContentType(material.getFileName(), material.getContentType());
+      return FileResponses.streamMedia(
+          request,
+          type,
+          material.getSizeBytes(),
+          () -> materials.stream(material),
+          (start, end) -> materials.streamRange(material, start, end));
+    }
     return FileResponses.attachment(material.getFileName(), material.getContentType(), material.getSizeBytes(), materials.stream(material));
+  }
+
+  @GetMapping("/api/materials/{id}/play-url")
+  PlayUrlResponse playUrl(@PathVariable UUID id, HttpServletRequest request) {
+    return materials.playUrl(CurrentUsers.require(request), id);
   }
 
   @GetMapping("/api/materials/{id}/image")

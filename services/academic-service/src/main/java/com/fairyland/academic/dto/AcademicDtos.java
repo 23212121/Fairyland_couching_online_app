@@ -66,13 +66,40 @@ public final class AcademicDtos {
       String name,
       String description,
       String s3Location,
-      boolean hasCover) {}
+      boolean hasCover,
+      long sizeBytes,
+      String contentType) {}
+
+  public record StorageStatusResponse(
+      boolean connected,
+      String bucket,
+      String prefix,
+      String backend,
+      String message) {}
+
+  public record PlayUrlResponse(
+      String playUrl,
+      String s3Location,
+      String contentType,
+      String title) {}
 
   public record VideoGroupResponse(
       String courseTitle,
       String subjectTitle,
       String folderName,
       List<VideoLinkResponse> videos) {}
+
+  public record PortalVideoResponse(
+      String source,
+      UUID id,
+      String title,
+      String subtitle,
+      String fileName,
+      String contentType,
+      long sizeBytes,
+      Instant createdAt) {}
+
+  public record PortalUploadMenuResponse(UUID menuId, String menuName) {}
 
   public record SubjectResponse(
       UUID id,
@@ -116,6 +143,7 @@ public final class AcademicDtos {
       String description,
       boolean showDescription,
       String className,
+      String routePath,
       String pathLabel,
       int depth,
       String s3Location,
@@ -123,6 +151,8 @@ public final class AcademicDtos {
       int childCount,
       int fileCount,
       Instant createdAt) {}
+
+  public record MenuUpdateRequest(String name, String description, String routePath) {}
 
   public record MenuFileResponse(
       UUID id,

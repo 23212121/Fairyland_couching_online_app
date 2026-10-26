@@ -13,6 +13,12 @@ public final class AccessGuard {
     }
   }
 
+  public static void requireTeacherOrAdmin(AuthenticatedUser user) {
+    if (!user.role().isAdmin() && user.role() != Role.TEACHER) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only a teacher or administrator can do that");
+    }
+  }
+
   public static void require(AuthenticatedUser user, Role... roles) {
     for (Role role : roles) {
       if (user.role() == role) {

@@ -10,7 +10,7 @@ spring:
     gateway:
       httpclient:
         connect-timeout: 5000
-        response-timeout: 300s
+        response-timeout: 1800s
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
       routes:
@@ -25,7 +25,7 @@ spring:
         - id: academic
           uri: ${ACADEMIC_URL:http://localhost:8082}
           predicates:
-            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/school/**
+            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/portal/**,/api/school/**
         - id: billing
           uri: ${BILLING_URL:http://localhost:8083}
           predicates:
@@ -52,6 +52,11 @@ spring:
             allowedOriginPatterns: "*"
             allowedMethods: "*"
             allowedHeaders: "*"
+            exposedHeaders:
+              - Accept-Ranges
+              - Content-Range
+              - Content-Length
+              - Content-Type
 
 fairyland:
   jwt:

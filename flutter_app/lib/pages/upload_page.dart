@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api.dart';
-import '../downloads.dart';
+import '../picked_video_file.dart';
+import '../platform_file.dart';
 import '../format.dart';
 import '../session.dart';
+import '../video_play.dart';
 import '../widgets.dart';
 
 const _videoTypes = ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'];
@@ -21,16 +23,15 @@ class UploadVideosPage extends ConsumerStatefulWidget {
 }
 
 class _UploadItem {
-  _UploadItem(this.file)
-      : name = TextEditingController(text: file.name.replaceAll(RegExp(r'\.[^.]+$'), '')),
+  _UploadItem(this.video)
+      : name = TextEditingController(text: video.name.replaceAll(RegExp(r'\.[^.]+$'), '')),
         description = TextEditingController();
-  final PlatformFile file;
+  PickedVideoFile video;
   final TextEditingController name;
   final TextEditingController description;
   PlatformFile? image;
   double progress = 0;
   String status = 'Ready';
-  String? location;
   bool done = false;
   bool failed = false;
 }
@@ -42,6 +43,8 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
   List<Map<String, dynamic>> groups = [];
   List<Map<String, dynamic>> menus = [];
   List<Map<String, dynamic>> menuFiles = [];
+  List<Map<String, dynamic>> menuVideos = [];
+  Map<String, dynamic>? storage;
   String? menuId;
   bool courseFolder = false;
   String? courseId;
@@ -75,11 +78,15 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
       final loadedCourses = canManage ? (isAdmin(role) ? await api.courses() : await api.myCourses()) : <Map<String, dynamic>>[];
       final loadedMenus = canManage ? await api.menuOptions() : <Map<String, dynamic>>[];
       final loadedGroups = await api.videos();
+      final loadedMenuVideos = await api.menuVideos();
+      final loadedStorage = await api.storageStatus();
       if (!mounted) return;
       setState(() {
         courses = loadedCourses;
         menus = loadedMenus;
         groups = loadedGroups;
+        menuVideos = loadedMenuVideos;
+        storage = loadedStorage;
         courseId = loadedCourses.isEmpty ? null : loadedCourses.first['id'].toString();
         loading = false;
       });
@@ -175,12 +182,36 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
     }
   }
 
+  Future<void> checkQuality(_UploadItem item) async {
+    if (kIsWeb && !item.video.canPreviewOnWeb) {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: _videoTypes,
+        withData: true,
+      );
+      final file = picked?.files.single;
+      if (file == null || !mounted) return;
+      openPickedVideoPreview(
+        context,
+        title: item.name.text.trim().isEmpty ? file.name : item.name.text.trim(),
+        file: PickedVideoFile.fromPlatform(file),
+      );
+      return;
+    }
+    openPickedVideoPreview(
+      context,
+      title: item.name.text.trim().isEmpty ? item.video.name : item.name.text.trim(),
+      file: item.video,
+    );
+  }
+
   Future<void> pick() async {
     final picked = await FilePicker.platform.pickFiles(
       allowMultiple: true,
       type: FileType.custom,
       allowedExtensions: _videoTypes,
-      withData: kIsWeb,
+      withData: !kIsWeb,
+      withReadStream: kIsWeb,
     );
     if (picked == null) return;
     for (final item in items) {
@@ -190,7 +221,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
     setState(() {
       items
         ..clear()
-        ..addAll(picked.files.map(_UploadItem.new));
+        ..addAll(picked.files.map((f) => _UploadItem(PickedVideoFile.fromPlatform(f))));
     });
   }
 
@@ -198,7 +229,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: _imageTypes,
-      withData: kIsWeb,
+      withData: true,
     );
     final file = picked?.files.single;
     if (file == null) return;
@@ -237,46 +268,64 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
 
   Future<void> uploadOne(_UploadItem item) async {
     if (item.done) return;
+    if (!item.video.hasUploadSource) {
+      setState(() {
+        item.failed = true;
+        item.status = kIsWeb
+            ? 'Could not read file in browser. Pick again or use a smaller file.'
+            : 'Could not read this file.';
+      });
+      return;
+    }
     setState(() {
       item.status = 'Uploading';
       item.failed = false;
     });
     try {
       final image = item.image;
-      final title = item.name.text.trim().isEmpty ? item.file.name : item.name.text.trim();
+      final title = item.name.text.trim().isEmpty ? item.video.name : item.name.text.trim();
       final saved = !courseFolder && menuId != null
           ? await ref.read(apiProvider).uploadMenuFile(
                 menuId!,
                 title,
-                item.file.path ?? '',
-                bytes: kIsWeb ? item.file.bytes : null,
-                filename: item.file.name,
+                item.video.diskPath ?? '',
+                picked: item.video,
+                filename: item.video.name,
                 description: item.description.text.trim(),
-                imagePath: image == null || kIsWeb ? null : image.path,
+                imagePath: image == null || kIsWeb ? null : localFilePathOrNull(image),
                 imageBytes: image != null && kIsWeb ? image.bytes : null,
                 imageName: image?.name,
+                onProgress: (sent, total) {
+                  if (!mounted || total <= 0) return;
+                  setState(() {
+                    item.progress = sent / total;
+                    item.status = uploadProgressLabel(item.progress);
+                  });
+                },
               )
           : await ref.read(apiProvider).uploadMaterial(
             subjectId!,
             title,
-            item.file.path ?? '',
+            item.video.diskPath ?? '',
+            picked: item.video,
             folderId: folderId,
-            bytes: kIsWeb ? item.file.bytes : null,
-            filename: item.file.name,
+            filename: item.video.name,
             description: item.description.text.trim(),
-            imagePath: image == null || kIsWeb ? null : image.path,
+            imagePath: image == null || kIsWeb ? null : localFilePathOrNull(image),
             imageBytes: image != null && kIsWeb ? image.bytes : null,
             imageName: image?.name,
             onProgress: (sent, total) {
               if (!mounted || total <= 0) return;
-              setState(() => item.progress = sent / total);
+              setState(() {
+                item.progress = sent / total;
+                item.status = uploadProgressLabel(item.progress);
+              });
             },
           );
       if (!mounted) return;
       setState(() {
         item.done = true;
         item.progress = 1;
-        item.location = saved['s3Location']?.toString();
         item.status = 'Stored';
       });
     } catch (err) {
@@ -288,14 +337,68 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
     }
   }
 
-  Future<void> openVideo(Map<String, dynamic> video) async {
-    try {
-      final file = await DownloadLibrary.targetFile('${video['name'] ?? 'video'}.mp4');
-      await ref.read(apiProvider).download('/api/materials/${video['id']}/file', file.path);
-      if (mounted) showMessage(context, 'Saved on this device');
-    } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
-    }
+  Future<void> playMaterialVideo(Map<String, dynamic> video) => openMaterialVideo(context, ref, video);
+
+  Future<void> playMenuVideo(Map<String, dynamic> video) => openMenuVideo(context, ref, video);
+
+  Widget storageBanner() {
+    final row = storage;
+    if (row == null) return const SizedBox.shrink();
+    final connected = row['connected'] == true;
+    final backend = row['backend']?.toString() ?? 's3';
+    final message = row['message']?.toString() ?? '';
+    return Card(
+      color: connected ? const Color(0xFFE7F3EE) : const Color(0xFFFCEAEA),
+      child: ListTile(
+        leading: Icon(connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, color: connected ? const Color(0xFF0E6B56) : Colors.red),
+        title: Text(connected ? 'Cloud storage is ready' : 'Cloud storage is not reachable'),
+        subtitle: Text(message.isNotEmpty ? message : backend),
+      ),
+    );
+  }
+
+  Widget libraryTab(Map<String, String> headers) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: [
+        storageBanner(),
+        const SizedBox(height: 12),
+        const SectionLabel('Course videos'),
+        if (groups.isEmpty)
+          const EmptyView(title: 'No course videos yet', detail: 'Teachers upload course videos from the Upload tab. They appear here for every role.')
+        else
+          for (final group in groups) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Text('${group['courseTitle'] ?? ''} · ${group['subjectTitle'] ?? ''} · ${group['folderName'] ?? ''}', style: Theme.of(context).textTheme.titleSmall),
+            ),
+            for (final video in (group['videos'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)))
+              VideoRow(
+                name: video['name']?.toString() ?? 'Video',
+                subtitle: videoQualityLabel(
+                  fileName: video['name']?.toString(),
+                  contentType: video['contentType']?.toString(),
+                  sizeBytes: video['sizeBytes'] as num?,
+                ),
+                imageUrl: video['hasCover'] == true ? '${ref.read(sessionProvider).apiBase}/api/materials/${video['id']}/image' : null,
+                headers: headers,
+                onTap: () => playMaterialVideo(video),
+              ),
+          ],
+        const SectionLabel('Study menu videos'),
+        if (menuVideos.isEmpty)
+          const EmptyView(title: 'No study menu videos yet', detail: 'Videos stored under Study menus also appear here for students, teachers, and admins.')
+        else
+          for (final video in menuVideos)
+            VideoRow(
+              name: video['title']?.toString() ?? 'Video',
+              subtitle: '${video['menuPath'] ?? ''}\n${videoQualityLabel(fileName: video['fileName']?.toString(), contentType: video['contentType']?.toString(), sizeBytes: video['sizeBytes'] as num?)}',
+              imageUrl: video['hasImage'] == true ? '${ref.read(sessionProvider).apiBase}/api/menu-files/${video['id']}/image' : null,
+              headers: headers,
+              onTap: () => playMenuVideo(video),
+            ),
+      ],
+    );
   }
 
   @override
@@ -304,7 +407,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
     final canManage = isAdmin(role) || role == 'TEACHER';
     final session = ref.watch(sessionProvider);
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (error != null) return Scaffold(appBar: AppBar(title: const Text('Upload')), body: EmptyView(title: error!));
+    if (error != null) return Scaffold(appBar: fairylandAppBar(context, title: 'Videos'), body: EmptyView(title: error!));
     final headers = {if (session.accessToken != null) 'Authorization': 'Bearer ${session.accessToken}'};
     final current = selectedMenu();
     final inside = foldersHere();
@@ -322,11 +425,23 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.file.name),
+                Text(item.video.name),
+                const SizedBox(height: 4),
+                Text(videoQualityLabel(fileName: item.video.name, sizeBytes: item.video.size), style: Theme.of(context).textTheme.bodySmall),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: uploading
+                        ? null
+                        : () => checkQuality(item),
+                    icon: const Icon(Icons.play_circle_outline),
+                    label: const Text('Check quality'),
+                  ),
+                ),
                 const SizedBox(height: 8),
-                TextField(controller: item.name, decoration: const InputDecoration(labelText: 'Name')),
-                const SizedBox(height: 8),
-                TextField(controller: item.description, maxLines: 2, decoration: const InputDecoration(labelText: 'Description')),
+                AppTextField(label: 'Name', controller: item.name, prefixIconData: Icons.video_label_outlined),
+                const AppFormFieldGap(height: 12),
+                AppTextField(label: 'Description', controller: item.description, maxLines: 2, prefixIconData: Icons.notes_outlined),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -342,9 +457,12 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                     TextButton(onPressed: uploading ? null : () => pickImage(item), child: const Text('Image')),
                   ],
                 ),
-                if (item.location != null) Text(item.location!, style: Theme.of(context).textTheme.bodySmall),
                 if (item.failed) Text(item.status),
-                if (uploading && !item.done && !item.failed) LinearProgressIndicator(value: item.progress == 0 ? null : item.progress),
+                if (uploading && !item.done && !item.failed) ...[
+                  LinearProgressIndicator(value: item.progress == 0 ? null : item.progress),
+                  const SizedBox(height: 4),
+                  Text(uploadProgressLabel(item.progress), style: Theme.of(context).textTheme.bodySmall),
+                ],
               ],
             ),
           ),
@@ -352,11 +470,10 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
       const SizedBox(height: 12),
       FilledButton(onPressed: uploading ? null : uploadAll, child: Text(uploading ? 'Uploading...' : 'Upload ${items.length} video${items.length == 1 ? '' : 's'}')),
     ];
-    return Scaffold(
-      appBar: AppBar(title: Text(current?['name']?.toString() ?? 'Upload')),
-      body: ListView(
+    final uploadBody = ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: storageBanner()),
           if (canManage && !courseFolder) ...[
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -418,6 +535,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                     subtitle: file['description']?.toString(),
                     imageUrl: file['hasImage'] == true ? '${session.apiBase}/api/menu-files/${file['id']}/image' : null,
                     headers: headers,
+                    onTap: () => playMenuVideo(file),
                   ),
                 ),
               Padding(
@@ -435,9 +553,10 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                 children: [
                   const Text('These videos go into a course subject folder.'),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: courseId,
-                    decoration: const InputDecoration(labelText: 'Course'),
+                  AppDropdownField<String>(
+                    label: 'Course',
+                    value: courseId,
+                    prefixIconData: Icons.menu_book_outlined,
                     items: [
                       for (final course in courses)
                         DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course')),
@@ -449,11 +568,11 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                             if (value != null) loadSubjects(value);
                           },
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('subject-$courseId'),
-                    initialValue: subjectId,
-                    decoration: const InputDecoration(labelText: 'Subject'),
+                  const AppFormFieldGap(),
+                  AppDropdownField<String>(
+                    label: 'Subject',
+                    value: subjectId,
+                    prefixIconData: Icons.subject_outlined,
                     items: [
                       for (final subject in subjects)
                         DropdownMenuItem(value: subject['id'].toString(), child: Text(subject['title']?.toString() ?? 'Subject')),
@@ -465,11 +584,11 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                             if (value != null) loadFolders(value);
                           },
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    key: ValueKey('folder-$subjectId'),
-                    initialValue: folderId,
-                    decoration: const InputDecoration(labelText: 'Folder'),
+                  const AppFormFieldGap(),
+                  AppDropdownField<String?>(
+                    label: 'Folder',
+                    value: folderId,
+                    prefixIconData: Icons.folder_outlined,
                     items: [
                       const DropdownMenuItem(value: null, child: Text('Videos folder')),
                       for (final folder in folders)
@@ -483,23 +602,25 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
               ),
             ),
             TextButton(onPressed: uploading ? null : () => setState(() => courseFolder = false), child: const Text('Back to study menus')),
-            const SectionLabel('Videos'),
-            if (groups.isEmpty) const EmptyView(title: 'No videos yet', detail: 'Videos you can open appear here, grouped by folder.'),
-            for (final group in groups) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4, left: 16),
-                child: Text('${group['courseTitle'] ?? ''} · ${group['subjectTitle'] ?? ''} · ${group['folderName'] ?? ''}', style: Theme.of(context).textTheme.titleSmall),
-              ),
-              for (final video in (group['videos'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)))
-                VideoRow(
-                  name: video['name']?.toString() ?? 'Video',
-                  imageUrl: video['hasCover'] == true ? '${session.apiBase}/api/materials/${video['id']}/image' : null,
-                  headers: headers,
-                  onTap: () => openVideo(video),
-                ),
-            ],
           ],
         ],
+      );
+    final tabs = <Tab>[const Tab(text: 'Library')];
+    if (canManage) tabs.add(Tab(text: current?['name']?.toString() ?? 'Upload'));
+    return DefaultTabController(
+      length: tabs.length,
+      child: Scaffold(
+        appBar: fairylandAppBar(
+          context,
+          title: 'Videos',
+          bottom: TabBar(tabs: tabs),
+        ),
+        body: TabBarView(
+          children: [
+            libraryTab(headers),
+            if (canManage) uploadBody,
+          ],
+        ),
       ),
     );
   }

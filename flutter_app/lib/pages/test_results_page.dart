@@ -57,7 +57,7 @@ class _TestResultsPageState extends ConsumerState<TestResultsPage> {
   @override
   Widget build(BuildContext context) {
     if (loading && data == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (error != null && data == null) return Scaffold(appBar: AppBar(), body: EmptyView(title: error!));
+    if (error != null && data == null) return Scaffold(appBar: fairylandAppBar(context, title: 'Results'), body: EmptyView(title: error!));
     if (staff) return _analytics(context);
     return _student(context, data!);
   }
@@ -65,7 +65,7 @@ class _TestResultsPageState extends ConsumerState<TestResultsPage> {
   Widget _analytics(BuildContext context) {
     final students = (data?['students'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Track result')),
+      appBar: fairylandAppBar(context, title: 'Track result'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -111,7 +111,7 @@ class _TestResultsPageState extends ConsumerState<TestResultsPage> {
     final questions = (result['questions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final saved = (result['answers'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Your result')),
+      appBar: fairylandAppBar(context, title: 'Your result'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -216,8 +216,9 @@ class _GradeBoxState extends ConsumerState<_GradeBox> {
           children: [
             const Text('Written answer waiting for marks'),
             Text(widget.answer['answer']?.toString() ?? ''),
-            TextField(controller: marks, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Marks awarded')),
-            TextField(controller: comment, decoration: const InputDecoration(labelText: 'Comment')),
+            AppTextField(label: 'Marks awarded', controller: marks, keyboardType: TextInputType.number, prefixIconData: Icons.grade_outlined),
+            const AppFormFieldGap(height: 12),
+            AppTextField(label: 'Comment', controller: comment, prefixIconData: Icons.comment_outlined),
             Align(alignment: Alignment.centerRight, child: TextButton(onPressed: saving ? null : save, child: const Text('Save marks'))),
           ],
         ),

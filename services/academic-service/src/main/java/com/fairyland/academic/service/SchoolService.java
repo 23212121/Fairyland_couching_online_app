@@ -29,6 +29,7 @@ import com.fairyland.academic.dto.SchoolDtos.RightRequest;
 import com.fairyland.academic.dto.SchoolDtos.RightView;
 import com.fairyland.academic.dto.SchoolDtos.PeriodView;
 import com.fairyland.academic.dto.SchoolDtos.SalaryView;
+import com.fairyland.academic.dto.SchoolDtos.StudentClassAssignmentView;
 import com.fairyland.academic.dto.SchoolDtos.SubjectRequest;
 import com.fairyland.academic.dto.SchoolDtos.SubjectView;
 import com.fairyland.academic.repo.ClassPeriodRepository;
@@ -41,16 +42,26 @@ import com.fairyland.academic.repo.StudentClassRepository;
 import com.fairyland.academic.repo.StudentFeeRepository;
 import com.fairyland.academic.repo.TeacherOnboardingRepository;
 import com.fairyland.academic.repo.TeacherSubjectRepository;
+import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
+import com.fairyland.common.client.ServiceClients.IdentityClient;
+import com.fairyland.common.dto.InternalDtos.UserInfo;
+import com.fairyland.common.ids.PublicIdGenerator;
 import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
+import com.fairyland.academic.dto.SchoolDtos.LinkTeacherUserRequest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,9 +81,15 @@ public class SchoolService {
   private final TeacherOnboardingRepository onboarding;
   private final StudentAdmissionRepository admissions;
   private final MenuRightRepository rights;
+  private final IdentityClient identity;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   private static final List<MenuSeed> MENUS = List.of(
       new MenuSeed("upload", "Upload", 10),
+      new MenuSeed("watch_videos", "Watch videos", 11),
+      new MenuSeed("upload_video", "Upload video", 12),
       new MenuSeed("study_menus", "Study menus", 20),
       new MenuSeed("syllabus", "Syllabus", 25),
       new MenuSeed("downloads", "Downloads", 30),
@@ -91,6 +108,11 @@ public class SchoolService {
       new MenuSeed("hrm", "HRM", 155),
       new MenuSeed("hrm_manage", "HRM manage", 156),
       new MenuSeed("school_manage", "School manage", 160),
+      new MenuSeed("school_dashboard", "School manage dashboard", 161),
+      new MenuSeed("school_attendance", "School attendance", 162),
+      new MenuSeed("school_exams", "School exams", 163),
+      new MenuSeed("school_finance", "School finance", 164),
+      new MenuSeed("school_reports", "School reports", 165),
       new MenuSeed("teacher", "Teacher", 170),
       new MenuSeed("teacher_onboard", "Teacher onboard", 180),
       new MenuSeed("student", "Student", 190),
@@ -109,7 +131,8 @@ public class SchoolService {
       StudentFeeRepository fees,
       TeacherOnboardingRepository onboarding,
       StudentAdmissionRepository admissions,
-      MenuRightRepository rights) {
+      MenuRightRepository rights,
+      IdentityClient identity) {
     this.subjects = subjects;
     this.periods = periods;
     this.attendance = attendance;
@@ -120,6 +143,7 @@ public class SchoolService {
     this.onboarding = onboarding;
     this.admissions = admissions;
     this.rights = rights;
+    this.identity = identity;
   }
 
   public List<SubjectView> subjects(AuthenticatedUser user, UUID teacherId) {
@@ -148,12 +172,23 @@ public class SchoolService {
 
   public List<PeriodView> periods(AuthenticatedUser user, UUID teacherId) {
     AccessGuard.requireAdmin(user);
-    return periods.findByTeacherIdOrderByStartTimeAsc(teacherId).stream().map(this::periodView).toList();
+    Map<UUID, String> names = teacherNames();
+    return periods.findByTeacherIdOrderByStartTimeAsc(teacherId).stream().map(row -> periodView(row, names)).toList();
+  }
+
+  public List<PeriodView> allPeriods(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    Map<UUID, String> names = teacherNames();
+    return periods.findAll().stream()
+        .sorted(Comparator.comparing(ClassPeriod::getStartTime).thenComparing(ClassPeriod::getClassName))
+        .map(row -> periodView(row, names))
+        .toList();
   }
 
   @Transactional
   public PeriodView addPeriod(AuthenticatedUser user, UUID teacherId, PeriodRequest body) {
     AccessGuard.requireAdmin(user);
+    requireTeacher(teacherId);
     String start = clock(body.startTime());
     String end = clock(body.endTime());
     if (!LocalTime.parse(end, CLOCK).isAfter(LocalTime.parse(start, CLOCK))) {
@@ -165,7 +200,7 @@ public class SchoolService {
     row.setClassName(cleanName(body.className()));
     row.setStartTime(start);
     row.setEndTime(end);
-    return periodView(periods.save(row));
+    return periodView(periods.save(row), teacherNames());
   }
 
   @Transactional
@@ -224,14 +259,27 @@ public class SchoolService {
     return salaryView(salaries.save(row));
   }
 
+  public List<StudentClassAssignmentView> listStudentClasses(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    Map<UUID, String> names = studentNames();
+    return classes.findAll().stream()
+        .sorted(Comparator.comparing(StudentClassRecord::getClassName).thenComparing(StudentClassRecord::getStudentId))
+        .map(row -> new StudentClassAssignmentView(
+            row.getId(),
+            row.getStudentId(),
+            names.getOrDefault(row.getStudentId(), "Student"),
+            row.getClassName()))
+        .toList();
+  }
+
   public ClassView studentClass(AuthenticatedUser user, UUID studentId) {
-    AccessGuard.requireAdmin(user);
+    AccessGuard.requireTeacherOrAdmin(user);
     return classes.findByStudentId(studentId).map(this::classView).orElse(null);
   }
 
   @Transactional
   public ClassView saveStudentClass(AuthenticatedUser user, UUID studentId, ClassRequest body) {
-    AccessGuard.requireAdmin(user);
+    AccessGuard.requireTeacherOrAdmin(user);
     StudentClassRecord row = classes.findByStudentId(studentId).orElseGet(StudentClassRecord::new);
     row.setStudentId(studentId);
     row.setClassName(cleanName(body.className()));
@@ -303,8 +351,34 @@ public class SchoolService {
     return new SubjectView(row.getId(), row.getTeacherId(), row.getSubjectName(), row.getClassName());
   }
 
-  private PeriodView periodView(ClassPeriod row) {
-    return new PeriodView(row.getId(), row.getTeacherId(), row.getSubjectName(), row.getClassName(), row.getStartTime(), row.getEndTime());
+  private Map<UUID, String> teacherNames() {
+    return identity.byRole(Role.TEACHER).stream()
+        .collect(Collectors.toMap(UserInfo::id, user -> user.fullName() == null || user.fullName().isBlank() ? user.email() : user.fullName(), (a, b) -> a));
+  }
+
+  private Map<UUID, String> studentNames() {
+    return identity.byRole(Role.STUDENT).stream()
+        .collect(Collectors.toMap(UserInfo::id, user -> user.fullName() == null || user.fullName().isBlank() ? user.email() : user.fullName(), (a, b) -> a));
+  }
+
+  private void requireTeacher(UUID teacherId) {
+    boolean ok =
+        identity.byRole(Role.TEACHER).stream().anyMatch(user -> user.id().equals(teacherId));
+    if (!ok) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid teacher account");
+    }
+  }
+
+  private PeriodView periodView(ClassPeriod row, Map<UUID, String> names) {
+    String teacherName = names.getOrDefault(row.getTeacherId(), "Teacher");
+    return new PeriodView(
+        row.getId(),
+        row.getTeacherId(),
+        teacherName,
+        row.getSubjectName(),
+        row.getClassName(),
+        row.getStartTime(),
+        row.getEndTime());
   }
 
   private AttendanceView attendanceView(StaffAttendance row) {
@@ -335,11 +409,17 @@ public class SchoolService {
   @Transactional
   public OnboardView addOnboarding(AuthenticatedUser user, OnboardRequest body) {
     AccessGuard.requireAdmin(user);
+    TeacherOnboarding row = new TeacherOnboarding();
+    row.setTeacherCode(nextTeacherCode());
+    applyOnboarding(row, body);
+    return onboardView(onboarding.save(row));
+  }
+
+  private void applyOnboarding(TeacherOnboarding row, OnboardRequest body) {
     String contract = contract(body.contractType());
     if (body.endDate() != null && body.endDate().isBefore(body.joiningDate())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "End date must be on or after the joining date");
     }
-    TeacherOnboarding row = new TeacherOnboarding();
     row.setFullName(text(body.fullName(), 160));
     row.setPhone(phone(body.phone()));
     row.setQualification(text(body.qualification(), 160));
@@ -347,7 +427,30 @@ public class SchoolService {
     row.setJoiningDate(body.joiningDate());
     row.setEndDate(body.endDate());
     row.setContractType(contract);
+  }
+
+  @Transactional
+  public OnboardView updateOnboarding(AuthenticatedUser user, UUID id, OnboardRequest body) {
+    AccessGuard.requireAdmin(user);
+    TeacherOnboarding row = onboarding.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Teacher not found"));
+    applyOnboarding(row, body);
     return onboardView(onboarding.save(row));
+  }
+
+  @Transactional
+  public OnboardView linkTeacherUser(AuthenticatedUser user, UUID id, LinkTeacherUserRequest body) {
+    AccessGuard.requireAdmin(user);
+    TeacherOnboarding row = onboarding.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Teacher not found"));
+    UserInfo account = identity.user(body.userId());
+    if (account.role() != Role.TEACHER) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Link a teacher-role account only");
+    }
+    row.setUserId(body.userId());
+    onboarding.save(row);
+    if (row.getTeacherCode() != null && !row.getTeacherCode().isBlank()) {
+      identity.assignPublicId(body.userId(), row.getTeacherCode());
+    }
+    return onboardView(row);
   }
 
   public List<AdmissionView> admissions(AuthenticatedUser user) {
@@ -359,6 +462,7 @@ public class SchoolService {
   public AdmissionView addAdmission(AuthenticatedUser user, AdmissionRequest body) {
     AccessGuard.requireAdmin(user);
     StudentAdmission row = new StudentAdmission();
+    row.setAdmissionCode(nextAdmissionCode());
     row.setFullName(text(body.fullName(), 160));
     row.setPhone(phone(body.phone()));
     row.setClassName(cleanName(body.className()));
@@ -412,20 +516,40 @@ public class SchoolService {
   }
 
   private OnboardView onboardView(TeacherOnboarding row) {
+    if (row.getTeacherCode() == null || row.getTeacherCode().isBlank()) {
+      row.setTeacherCode(nextTeacherCode());
+      onboarding.save(row);
+    }
+    String loginEmail = null;
+    if (row.getUserId() != null) {
+      try {
+        loginEmail = identity.user(row.getUserId()).email();
+      } catch (ApiException ignored) {
+        loginEmail = null;
+      }
+    }
     return new OnboardView(
         row.getId(),
+        row.getTeacherCode(),
         row.getFullName(),
         row.getPhone(),
         row.getQualification(),
         row.getHighestQualification(),
         row.getJoiningDate(),
         row.getEndDate(),
-        row.getContractType());
+        row.getContractType(),
+        row.getUserId(),
+        loginEmail);
   }
 
   private AdmissionView admissionView(StudentAdmission row) {
+    if (row.getAdmissionCode() == null || row.getAdmissionCode().isBlank()) {
+      row.setAdmissionCode(nextAdmissionCode());
+      admissions.save(row);
+    }
     return new AdmissionView(
         row.getId(),
+        row.getAdmissionCode(),
         row.getFullName(),
         row.getPhone(),
         row.getClassName(),
@@ -436,6 +560,14 @@ public class SchoolService {
 
   private RightView rightView(MenuRight row) {
     return new RightView(row.getId(), row.getMenuKey(), row.getMenuName(), row.getAssigned());
+  }
+
+  private String nextTeacherCode() {
+    return PublicIdGenerator.next(entityManager, "teacher_code_seq", "TCH-");
+  }
+
+  private String nextAdmissionCode() {
+    return PublicIdGenerator.next(entityManager, "admission_code_seq", "ADM-");
   }
 
   private record MenuSeed(String key, String name, int order) {}

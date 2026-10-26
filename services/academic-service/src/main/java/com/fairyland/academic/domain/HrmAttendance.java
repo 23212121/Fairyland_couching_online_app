@@ -32,6 +32,14 @@ public class HrmAttendance {
   @Column(nullable = false, length = 20)
   private String status;
 
+  private Double checkInLatitude;
+  private Double checkInLongitude;
+  private Integer serverDistanceMeters;
+  private Boolean locationVerified;
+  private Boolean wifiVerified;
+  private String reportedWifiSsid;
+  private String verificationNote;
+
   @PrePersist
   void prePersist() {
     if (id == null) id = UUID.randomUUID();

@@ -6,6 +6,7 @@ import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'assessment/question_draft.dart';
 
 class TestFormPage extends ConsumerStatefulWidget {
   const TestFormPage({super.key, this.testId});
@@ -13,23 +14,6 @@ class TestFormPage extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<TestFormPage> createState() => _TestFormPageState();
-}
-
-class _QuestionDraft {
-  _QuestionDraft() : id = UniqueKey();
-  final Key id;
-  final text = TextEditingController();
-  final marks = TextEditingController(text: '1');
-  final optionsText = TextEditingController();
-  final model = TextEditingController();
-  String type = 'RADIO';
-
-  void dispose() {
-    text.dispose();
-    marks.dispose();
-    optionsText.dispose();
-    model.dispose();
-  }
 }
 
 class _TestFormPageState extends ConsumerState<TestFormPage> {
@@ -52,7 +36,7 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
   bool shuffleQuestions = false;
   bool shuffleAnswers = false;
   bool showAnswers = false;
-  final questions = <_QuestionDraft>[_QuestionDraft()];
+  final questions = <QuestionDraft>[];
   bool loading = true;
   bool saving = false;
 
@@ -133,32 +117,31 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     }
     questions.clear();
     for (final raw in (test['questions'] as List? ?? [])) {
-      final item = Map<String, dynamic>.from(raw as Map);
-      final draft = _QuestionDraft();
-      draft.text.text = item['text']?.toString() ?? '';
-      draft.marks.text = item['marks']?.toString() ?? '1';
-      draft.type = item['answerType']?.toString() ?? 'RADIO';
-      final options = (item['options'] as List? ?? []).map((option) => Map<String, dynamic>.from(option as Map)).toList();
-      draft.optionsText.text = options.map((option) => option['value']).join('\n');
-      final correct = options.where((option) => option['correct'] == true).map((option) => option['value'].toString()).toList();
-      draft.model.text = item['modelAnswer']?.toString().isNotEmpty == true ? item['modelAnswer'].toString() : correct.join(', ');
-      questions.add(draft);
+      questions.add(QuestionDraft.fromApiMap(Map<String, dynamic>.from(raw as Map)));
     }
-    if (questions.isEmpty) questions.add(_QuestionDraft());
   }
 
-  List<String> optionsOf(_QuestionDraft question) {
-    final seen = <String>{};
-    final values = <String>[];
-    for (final part in question.optionsText.text.split(RegExp(r'[,\n]'))) {
-      final value = part.trim();
-      if (value.isEmpty) continue;
-      if (!seen.add(value.toLowerCase())) {
-        throw StateError('Each option must be different');
-      }
-      values.add(value);
+  Future<void> _openQuestionEditor({QuestionDraft? existing, int? replaceIndex}) async {
+    while (mounted) {
+      final initial = existing != null ? QuestionDraft.fromApiMap(existing.toQuestionPayload()) : null;
+      final result = await context.push<QuestionEditorResult>(
+        '/tests/questions/create',
+        extra: initial,
+      );
+      if (result == null || !mounted) return;
+      setState(() {
+        if (replaceIndex != null && replaceIndex >= 0 && replaceIndex < questions.length) {
+          final old = questions[replaceIndex];
+          questions[replaceIndex] = result.draft;
+          if (!identical(old, result.draft)) old.dispose();
+        } else {
+          questions.add(result.draft);
+        }
+      });
+      if (result.action != QuestionSaveAction.saveAndAnother) return;
+      existing = null;
+      replaceIndex = null;
     }
-    return values;
   }
 
   String _className() {
@@ -208,21 +191,7 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
       'endAt': end.toUtc().toIso8601String(),
       'publish': publish,
       'questions': [
-        for (final question in questions.where((item) => item.text.text.trim().isNotEmpty))
-          {
-            'text': question.text.text.trim(),
-            'answerType': question.type,
-            'marks': num.parse(question.marks.text.trim()),
-            'evaluationMode': 'AUTO',
-            if (question.model.text.trim().isNotEmpty) 'modelAnswer': question.model.text.trim(),
-            'options': [
-              for (final value in question.type == 'TEXTAREA' ? <String>[] : optionsOf(question))
-                {
-                  'value': value,
-                  'correct': false,
-                },
-            ],
-          },
+        for (final question in questions.where((item) => item.text.text.trim().isNotEmpty)) question.toQuestionPayload(),
       ],
     };
   }
@@ -231,6 +200,15 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     if (subjectId == null || menuId == null) {
       showMessage(context, 'Choose the standard or class, and a subject');
       return;
+    }
+    if (publish) {
+      for (var i = 0; i < questions.length; i++) {
+        final errs = questions[i].validate(forPublish: true);
+        if (errs.isNotEmpty) {
+          showMessage(context, 'Question ${i + 1}: ${errs.first}');
+          return;
+        }
+      }
     }
     setState(() => saving = true);
     try {
@@ -258,12 +236,21 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (loading) {
+      return const Scaffold(backgroundColor: AppColors.scaffold, body: Center(child: CircularProgressIndicator()));
+    }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.testId == null ? 'Create test' : 'Edit test')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+      backgroundColor: AppColors.scaffold,
+      appBar: fairylandAppBar(context, title: widget.testId == null ? 'Create test' : 'Edit test'),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 720;
+          final pad = EdgeInsets.fromLTRB(16, 16, 16, 24 + MediaQuery.paddingOf(context).bottom);
+          return ListView(
+            padding: pad,
+            children: [
+              _sectionTitle(context, 'Class & subject'),
+              const AppFormFieldGap(height: 12),
           if (_menuTree().isEmpty)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -272,14 +259,12 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
               trailing: TextButton(onPressed: () => context.push('/menus/new'), child: const Text('Add class')),
             )
           else
-            DropdownButtonFormField<String>(
-              key: ValueKey('class-$menuId-${_menuTree().length}'),
+            AppDropdownField<String>(
+              label: 'Standard that can see this test',
+              helperText: 'Choose a class from the study-menu hierarchy. Students of that class open it from Start test.',
               isExpanded: true,
-              initialValue: _menuTree().any((item) => item['id'].toString() == menuId) ? menuId : null,
-              decoration: const InputDecoration(
-                labelText: 'Standard that can see this test',
-                helperText: 'Choose a class from the study-menu hierarchy. Students of that class open it from Start test.',
-              ),
+              value: _menuTree().any((item) => item['id'].toString() == menuId) ? menuId : null,
+              prefixIconData: Icons.school_outlined,
               selectedItemBuilder: (context) => [
                 for (final item in _menuTree())
                   Align(
@@ -299,137 +284,218 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
               ],
               onChanged: saving ? null : (value) => setState(() => menuId = value),
             ),
-          const SizedBox(height: 12),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Test name')),
-          const SizedBox(height: 12),
-          TextField(controller: description, maxLines: 3, decoration: const InputDecoration(labelText: 'Description')),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey('course-$courseId'),
-            initialValue: courseId,
-            decoration: const InputDecoration(labelText: 'Course'),
-            items: [for (final course in courses) DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course'))],
-            onChanged: saving ? null : (value) {
-              setState(() {
-                courseId = value;
-                subjectId = null;
-              });
-              if (value != null) loadSubjects(value);
-            },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey('subject-$courseId-$subjectId'),
-            initialValue: subjects.any((item) => item['id'].toString() == subjectId) ? subjectId : null,
-            decoration: const InputDecoration(labelText: 'Subject'),
-            items: [for (final subject in subjects) DropdownMenuItem(value: subject['id'].toString(), child: Text(subject['title']?.toString() ?? 'Subject'))],
-            onChanged: saving ? null : (value) => setState(() => subjectId = value),
-          ),
-          const SizedBox(height: 12),
-          TextField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration in minutes')),
-          const SizedBox(height: 12),
-          TextField(controller: attempts, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Attempts allowed')),
-          const SizedBox(height: 12),
-          TextField(controller: passingMarks, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Passing marks')),
-          const SizedBox(height: 12),
-          TextField(controller: passingPercent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Passing percentage')),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Negative marking'), value: negative, onChanged: saving ? null : (value) => setState(() => negative = value)),
-          if (negative) TextField(controller: negativeMarks, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Negative marks for a wrong answer')),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Shuffle questions'), value: shuffleQuestions, onChanged: saving ? null : (value) => setState(() => shuffleQuestions = value)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Shuffle answers'), value: shuffleAnswers, onChanged: saving ? null : (value) => setState(() => shuffleAnswers = value)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show correct answers to students'), value: showAnswers, onChanged: saving ? null : (value) => setState(() => showAnswers = value)),
-          ListTile(contentPadding: EdgeInsets.zero, title: const Text('Starts'), subtitle: Text(formatWhen(start.toUtc().toIso8601String())), onTap: () async {
-            final picked = await _pick(context, start);
-            if (picked != null) setState(() => start = picked);
-          }),
-          ListTile(contentPadding: EdgeInsets.zero, title: const Text('Ends'), subtitle: Text(formatWhen(end.toUtc().toIso8601String())), onTap: () async {
-            final picked = await _pick(context, end);
-            if (picked != null) setState(() => end = picked);
-          }),
-          Text('Total marks ${totalMarks()}', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              dataRowMinHeight: 88,
-              dataRowMaxHeight: 150,
-              columns: const [
-                DataColumn(label: Text('Question')),
-                DataColumn(label: Text('Options')),
-                DataColumn(label: Text('Right answer')),
-                DataColumn(label: Text('Marks')),
-                DataColumn(label: Text('')),
+              const AppFormFieldGap(height: 24),
+              _sectionTitle(context, 'Test details'),
+              const AppFormFieldGap(height: 12),
+              AppTextField(label: 'Test name', controller: name, isRequired: true, prefixIconData: Icons.edit_note_outlined),
+              const AppFormFieldGap(),
+              AppTextField(label: 'Description', controller: description, maxLines: 3, minLines: 2, prefixIconData: Icons.notes_outlined),
+              const AppFormFieldGap(),
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: AppDropdownField<String>(
+                        label: 'Course',
+                        value: courseId,
+                        prefixIconData: Icons.menu_book_outlined,
+                        items: [for (final course in courses) DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course'))],
+                        onChanged: saving
+                            ? null
+                            : (value) {
+                                setState(() {
+                                  courseId = value;
+                                  subjectId = null;
+                                });
+                                if (value != null) loadSubjects(value);
+                              },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: AppDropdownField<String>(
+                        label: 'Subject',
+                        value: subjects.any((item) => item['id'].toString() == subjectId) ? subjectId : null,
+                        prefixIconData: Icons.subject_outlined,
+                        items: [for (final subject in subjects) DropdownMenuItem(value: subject['id'].toString(), child: Text(subject['title']?.toString() ?? 'Subject'))],
+                        onChanged: saving ? null : (value) => setState(() => subjectId = value),
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                AppDropdownField<String>(
+                  label: 'Course',
+                  value: courseId,
+                  prefixIconData: Icons.menu_book_outlined,
+                  items: [for (final course in courses) DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course'))],
+                  onChanged: saving
+                      ? null
+                      : (value) {
+                          setState(() {
+                            courseId = value;
+                            subjectId = null;
+                          });
+                          if (value != null) loadSubjects(value);
+                        },
+                ),
+                const AppFormFieldGap(),
+                AppDropdownField<String>(
+                  label: 'Subject',
+                  value: subjects.any((item) => item['id'].toString() == subjectId) ? subjectId : null,
+                  prefixIconData: Icons.subject_outlined,
+                  items: [for (final subject in subjects) DropdownMenuItem(value: subject['id'].toString(), child: Text(subject['title']?.toString() ?? 'Subject'))],
+                  onChanged: saving ? null : (value) => setState(() => subjectId = value),
+                ),
               ],
-              rows: [
-                for (var index = 0; index < questions.length; index++) _questionRow(index),
+              const AppFormFieldGap(height: 24),
+              _sectionTitle(context, 'Rules & schedule'),
+              const AppFormFieldGap(height: 12),
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: AppTextField(label: 'Duration in minutes', controller: duration, keyboardType: TextInputType.number, prefixIconData: Icons.timer_outlined)),
+                    const SizedBox(width: 12),
+                    Expanded(child: AppTextField(label: 'Attempts allowed', controller: attempts, keyboardType: TextInputType.number, prefixIconData: Icons.replay_outlined)),
+                  ],
+                )
+              else ...[
+                AppTextField(label: 'Duration in minutes', controller: duration, keyboardType: TextInputType.number, prefixIconData: Icons.timer_outlined),
+                const AppFormFieldGap(),
+                AppTextField(label: 'Attempts allowed', controller: attempts, keyboardType: TextInputType.number, prefixIconData: Icons.replay_outlined),
               ],
-            ),
-          ),
-          TextButton.icon(onPressed: saving ? null : () => setState(() => questions.add(_QuestionDraft())), icon: const Icon(Icons.add), label: const Text('Add question')),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: saving ? null : () => save(false), child: const Text('Save draft')),
-          const SizedBox(height: 8),
-          FilledButton(onPressed: saving ? null : () => save(true), child: Text(saving ? 'Saving...' : 'Give test')),
-        ],
+              const AppFormFieldGap(),
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: AppTextField(label: 'Passing marks', controller: passingMarks, keyboardType: TextInputType.number, prefixIconData: Icons.grade_outlined)),
+                    const SizedBox(width: 12),
+                    Expanded(child: AppTextField(label: 'Passing percentage', controller: passingPercent, keyboardType: TextInputType.number, prefixIconData: Icons.percent_outlined)),
+                  ],
+                )
+              else ...[
+                AppTextField(label: 'Passing marks', controller: passingMarks, keyboardType: TextInputType.number, prefixIconData: Icons.grade_outlined),
+                const AppFormFieldGap(),
+                AppTextField(label: 'Passing percentage', controller: passingPercent, keyboardType: TextInputType.number, prefixIconData: Icons.percent_outlined),
+              ],
+              const AppFormFieldGap(height: 8),
+              _switchTile('Negative marking', negative, (value) => setState(() => negative = value)),
+              if (negative) ...[
+                const AppFormFieldGap(),
+                AppTextField(label: 'Negative marks for a wrong answer', controller: negativeMarks, keyboardType: TextInputType.number, prefixIconData: Icons.remove_circle_outline),
+              ],
+              const AppFormFieldGap(height: 8),
+              _switchTile('Shuffle questions', shuffleQuestions, (value) => setState(() => shuffleQuestions = value)),
+              const AppFormFieldGap(height: 4),
+              _switchTile('Shuffle answers', shuffleAnswers, (value) => setState(() => shuffleAnswers = value)),
+              const AppFormFieldGap(height: 4),
+              _switchTile('Show correct answers to students', showAnswers, (value) => setState(() => showAnswers = value)),
+              const AppFormFieldGap(),
+              _dateTile(context, 'Starts', start, (picked) => setState(() => start = picked)),
+              const AppFormFieldGap(height: 8),
+              _dateTile(context, 'Ends', end, (picked) => setState(() => end = picked)),
+              const AppFormFieldGap(height: 24),
+              _sectionTitle(context, 'Questions · total marks ${totalMarks()}'),
+              const AppFormFieldGap(height: 12),
+              if (questions.isEmpty)
+                const EmptyView(title: 'No questions yet', detail: 'Open the question builder to add MCQ, true/false, short answer, and more.')
+              else
+                for (var index = 0; index < questions.length; index++) _questionListTile(index),
+              const AppFormFieldGap(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.icon(
+                  onPressed: saving ? null : () => _openQuestionEditor(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create question'),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+      bottomNavigationBar: _testFormFooter(context),
+    );
+  }
+
+  Widget _testFormFooter(BuildContext context) {
+    return Material(
+      elevation: 6,
+      color: Colors.white,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.paddingOf(context).bottom),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: [
+            OutlinedButton(onPressed: saving ? null : () => context.pop(), child: const Text('Cancel')),
+            OutlinedButton(onPressed: saving ? null : () => save(false), child: Text(saving ? 'Saving…' : 'Save as Draft')),
+            FilledButton(onPressed: saving ? null : () => save(true), child: Text(saving ? 'Saving…' : 'Save & Publish Test')),
+          ],
+        ),
       ),
     );
   }
 
-  DataRow _questionRow(int index) {
-    final question = questions[index];
-    return DataRow(
-      cells: [
-        DataCell(SizedBox(
-          width: 240,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: question.text, decoration: InputDecoration(labelText: 'Question ${index + 1}')),
-              DropdownButtonFormField<String>(
-                key: ValueKey('${question.id}-type'),
-                initialValue: question.type,
-                decoration: const InputDecoration(labelText: 'Answer type'),
-                items: const [
-                  DropdownMenuItem(value: 'RADIO', child: Text('Radio button')),
-                  DropdownMenuItem(value: 'CHECKBOX', child: Text('Checkbox')),
-                  DropdownMenuItem(value: 'DROPDOWN', child: Text('Dropdown')),
-                  DropdownMenuItem(value: 'TEXTAREA', child: Text('Written answer')),
-                ],
-                onChanged: (value) => setState(() => question.type = value ?? 'RADIO'),
-              ),
-            ],
-          ),
-        )),
-        DataCell(SizedBox(
-          width: 220,
-          child: question.type == 'TEXTAREA'
-              ? const Text('Student writes the answer')
-              : TextField(
-                  controller: question.optionsText,
-                  maxLines: 3,
-                  decoration: const InputDecoration(hintText: 'One option per line'),
-                ),
-        )),
-        DataCell(SizedBox(
-          width: 180,
-          child: TextField(
-            controller: question.model,
-            decoration: InputDecoration(hintText: question.type == 'CHECKBOX' ? 'Java, Python' : 'Right answer'),
-          ),
-        )),
-        DataCell(SizedBox(
-          width: 70,
-          child: TextField(controller: question.marks, keyboardType: TextInputType.number, onChanged: (_) => setState(() {})),
-        )),
-        DataCell(TextButton(
-          onPressed: questions.length == 1 ? null : () => setState(() => questions.removeAt(index).dispose()),
-          child: const Text('Delete'),
-        )),
-      ],
+  Widget _questionListTile(int index) {
+    final q = questions[index];
+    final preview = q.text.text.trim().isEmpty ? 'Untitled question' : q.text.text.trim().split('\n').first;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        title: Text(preview, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${QuestionDraft.typeLabel(q.uiType)} · ${q.marks.text.trim()} marks'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(tooltip: 'Edit', onPressed: saving ? null : () => _openQuestionEditor(existing: q, replaceIndex: index), icon: const Icon(Icons.edit_outlined)),
+            IconButton(
+              tooltip: 'Remove',
+              onPressed: saving
+                  ? null
+                  : () => setState(() {
+                        questions.removeAt(index).dispose();
+                      }),
+              icon: const Icon(Icons.delete_outline, color: Color(0xFFB42318)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(BuildContext context, String text) {
+    return Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: AppColors.ink));
+  }
+
+  Widget _switchTile(String title, bool value, ValueChanged<bool> onChanged) {
+    return SwitchListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      title: Text(title),
+      value: value,
+      onChanged: saving ? null : onChanged,
+    );
+  }
+
+  Widget _dateTile(BuildContext context, String title, DateTime when, ValueChanged<DateTime> onPick) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      title: Text(title),
+      subtitle: Padding(padding: const EdgeInsets.only(top: 4), child: Text(formatWhen(when.toUtc().toIso8601String()))),
+      trailing: const Icon(Icons.calendar_today_outlined, size: 20),
+      onTap: () async {
+        final picked = await _pick(context, when);
+        if (picked != null) onPick(picked);
+      },
     );
   }
 
 }
+
 
 Future<DateTime?> _pick(BuildContext context, DateTime current) async {
   final date = await showDatePicker(context: context, firstDate: DateTime(2024), lastDate: DateTime(2100), initialDate: current);

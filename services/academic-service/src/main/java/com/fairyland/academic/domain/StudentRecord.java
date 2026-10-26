@@ -58,6 +58,13 @@ public class StudentRecord {
   @Column(length = 10)
   private String pinCode;
 
+  @Column(name = "map_location_link", length = 1000)
+  private String mapLocationLink;
+
+  private Double latitude;
+
+  private Double longitude;
+
   @Column(length = 300)
   private String photoKey;
 

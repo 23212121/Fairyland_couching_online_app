@@ -63,11 +63,11 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   @override
   Widget build(BuildContext context) {
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (error != null) return Scaffold(appBar: AppBar(), body: EmptyView(title: error!));
+    if (error != null) return Scaffold(appBar: fairylandAppBar(context, title: 'Quiz'), body: EmptyView(title: error!));
     final questions = (quiz?['questions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final submitted = quiz?['attemptStatus'] == 'SUBMITTED';
     return Scaffold(
-      appBar: AppBar(title: Text(quiz?['title']?.toString() ?? 'Quiz')),
+      appBar: fairylandAppBar(context, title: quiz?['title']?.toString() ?? 'Quiz'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -137,13 +137,13 @@ class _QuizFormPageState extends ConsumerState<QuizFormPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New quiz')),
+      appBar: fairylandAppBar(context, title: 'New quiz'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
-          const SizedBox(height: 12),
-          TextField(controller: minutes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minutes')),
+          AppTextField(label: 'Title', controller: title, prefixIconData: Icons.quiz_outlined),
+          const AppFormFieldGap(),
+          AppTextField(label: 'Minutes', controller: minutes, keyboardType: TextInputType.number, prefixIconData: Icons.timer_outlined),
           ListTile(title: const Text('Opens'), subtitle: Text(formatWhen(open.toUtc().toIso8601String())), onTap: () async {
             final picked = await _pick(context, open);
             if (picked != null) setState(() => open = picked);
@@ -154,13 +154,13 @@ class _QuizFormPageState extends ConsumerState<QuizFormPage> {
           }),
           for (var q = 0; q < questions.length; q++) ...[
             const SectionLabel('Question'),
-            TextField(controller: questions[q].prompt, decoration: const InputDecoration(labelText: 'Prompt')),
+            AppTextField(label: 'Prompt', controller: questions[q].prompt, prefixIconData: Icons.help_outline),
             for (var o = 0; o < questions[q].options.length; o++)
               RadioListTile<int>(
                 value: o,
                 groupValue: questions[q].correct,
                 onChanged: (value) => setState(() => questions[q].correct = value ?? 0),
-                title: TextField(controller: questions[q].options[o], decoration: InputDecoration(labelText: 'Option ${o + 1}')),
+                title: AppTextField(label: 'Option ${o + 1}', controller: questions[q].options[o], compact: true),
               ),
             TextButton(onPressed: () => setState(() => questions[q].options.add(TextEditingController())), child: const Text('Add option')),
           ],
@@ -186,7 +186,7 @@ class QuizResultsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Quiz results')),
+      appBar: fairylandAppBar(context, title: 'Quiz results'),
       body: FutureBuilder(
         future: ref.read(apiProvider).quizResults(id),
         builder: (context, snapshot) {

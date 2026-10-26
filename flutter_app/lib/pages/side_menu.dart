@@ -6,22 +6,38 @@ import '../api.dart';
 import '../format.dart';
 import '../menu_rights.dart';
 import '../session.dart';
+import '../router_utils.dart';
+import '../theme/sidebar_colors.dart';
+import '../widgets/sidebar_nav_tile.dart';
+import 'school/school_manage_menu.dart';
 
+/// [schoolSection] — when `compact`, only a link back to the school dashboard (used inside School manage).
 class SideMenu extends ConsumerStatefulWidget {
-  const SideMenu({super.key});
+  const SideMenu({super.key, this.schoolSection = SideMenuSchoolSection.full, this.pinnedRail = false});
+
+  /// When true, menu is a fixed left column (not a drawer); skip closing drawer on navigate.
+  final bool pinnedRail;
+
+  final SideMenuSchoolSection schoolSection;
 
   @override
   ConsumerState<SideMenu> createState() => _SideMenuState();
 
   static const items = <_MenuItem>[
-    _MenuItem('Upload', Icons.video_file_outlined, '/menu/upload'),
+    _MenuItem('Watch videos', Icons.play_circle_outline, '/menu/videos'),
+    _MenuItem('Upload video', Icons.cloud_upload_outlined, '/menu/upload-video'),
+    _MenuItem('Upload', Icons.video_file_outlined, '/menu/upload-advanced'),
     _MenuItem('Study menus', Icons.account_tree_outlined, '/menus'),
+    _MenuItem('Video folders', Icons.folder_special_outlined, '/menu/video-library-setup'),
     _MenuItem('Syllabus', Icons.view_list_outlined, '/menu/syllabus'),
     _MenuItem('Downloads', Icons.download_outlined, '/menu/downloads'),
+    _MenuItem('Usage history', Icons.history_outlined, '/menu/usage-history'),
     _MenuItem('Saved Items', Icons.bookmark_outline, '/menu/saved'),
     _MenuItem('Plus', Icons.workspace_premium_outlined, '/menu/plus'),
     _MenuItem('Pass Bookshala', Icons.menu_book_outlined, '/menu/bookshala'),
     _MenuItem('Khelo Quiz', Icons.quiz_outlined, '/menu/quiz'),
+    _MenuItem('Current affairs', Icons.newspaper_outlined, '/menu/current-affairs'),
+    _MenuItem('Khelo quiz feed', Icons.dynamic_feed_outlined, '/menu/quiz-feed'),
     _MenuItem('Ask Doubt', Icons.contact_support_outlined, '/menu/doubt'),
     _MenuItem('Wishlist', Icons.favorite_outline, '/menu/wishlist'),
     _MenuItem('Digital OMR', Icons.grid_on_outlined, '/menu/omr'),
@@ -31,7 +47,13 @@ class SideMenu extends ConsumerStatefulWidget {
   ];
 }
 
+enum SideMenuSchoolSection { full, compact, hidden }
+
 class _SideMenuState extends ConsumerState<SideMenu> {
+  void _afterNavigate(BuildContext context) {
+    if (!widget.pinnedRail) Navigator.pop(context);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -49,14 +71,20 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     bool on(String key) => rights.on(key);
     String? keyFor(String path) {
       return switch (path) {
-        '/menu/upload' => 'upload',
+        '/menu/videos' => 'watch_videos',
+        '/menu/upload-video' => 'upload_video',
+        '/menu/upload' => 'watch_videos',
+        '/menu/upload-advanced' => 'upload',
         '/menus' => 'study_menus',
         '/menu/syllabus' => 'syllabus',
         '/menu/downloads' => 'downloads',
+        '/menu/usage-history' => 'downloads',
         '/menu/saved' => 'saved',
         '/menu/plus' => 'plus',
         '/menu/bookshala' => 'bookshala',
         '/menu/quiz' => 'quiz',
+        '/menu/current-affairs' => 'study_menus',
+        '/menu/quiz-feed' => 'quiz',
         '/tests' => 'create_test',
         '/tests/give' => 'give_test',
         '/menu/doubt' => 'ask_doubt',
@@ -71,6 +99,8 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     bool forRole(String? key) {
       if (isAdmin(session.role)) return true;
       const teacher = {
+        'watch_videos',
+        'upload_video',
         'upload',
         'study_menus',
         'syllabus',
@@ -84,6 +114,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         'hrm',
       };
       const student = {
+        'watch_videos',
         'study_menus',
         'syllabus',
         'downloads',
@@ -101,70 +132,118 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       final allowed = session.role == 'TEACHER' ? teacher : student;
       return key != null && allowed.contains(key);
     }
+    bool menuAllowed(_MenuItem item) {
+      final key = keyFor(item.path);
+      if (!forRole(key)) return false;
+      // Admins see the full FAIRYLAND menu; rights table is for teachers/students.
+      if (isAdmin(session.role)) return true;
+      return on(key ?? item.path);
+    }
+
     final quizAt = SideMenu.items.indexWhere((item) => item.path == '/menu/quiz');
     final visible = <_MenuItem>[
       for (final item in [
         ...SideMenu.items.take(quizAt + 1),
         if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Create Test', Icons.assignment_outlined, '/tests'),
         const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
+        if (isAdmin(session.role)) const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
+        if (isAdmin(session.role)) const _MenuItem('Send message', Icons.send_outlined, '/admin/broadcast'),
         ...SideMenu.items.skip(quizAt + 1),
       ])
-        if (forRole(keyFor(item.path)) && on(keyFor(item.path) ?? item.path)) item,
+        if (menuAllowed(item)) item,
     ];
-    return Drawer(
-      child: SafeArea(
+    const drawerTheme = TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600);
+    const drawerSub = TextStyle(color: SidebarColors.textMuted, fontSize: 13);
+    final location = currentRoutePath(context);
+
+    final panel = SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
             ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-              title: Text(session.fullName ?? 'Fairyland'),
-              subtitle: Text(roleLabel(session.role)),
+              leading: CircleAvatar(
+                backgroundColor: Colors.white,
+                foregroundColor: SidebarColors.background,
+                child: const Icon(Icons.person_outline),
+              ),
+              title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
+              subtitle: Text(roleLabel(session.role), style: drawerSub),
             ),
-            const Divider(),
-            if (isAdmin(session.role) && on('school_manage')) _SchoolMenu(on: on),
-            if ((isAdmin(session.role) || session.role == 'TEACHER') && on('hrm'))
-              ListTile(
-                leading: const Icon(Icons.badge_outlined),
-                title: const Text('HRM'),
+            if (isAdmin(session.role))
+              SidebarNavTile(
+                icon: Icons.dashboard_customize_outlined,
+                label: 'Coaching home',
+                selected: location == '/home',
                 onTap: () {
-                  Navigator.pop(context);
+                  _afterNavigate(context);
+                  context.go('/home');
+                },
+              ),
+            const Divider(color: SidebarColors.divider),
+            if (canSchoolDashboard(session.role) &&
+                widget.schoolSection != SideMenuSchoolSection.hidden &&
+                (isAdmin(session.role) || on('school_manage')))
+              _SchoolMenu(admin: isAdmin(session.role), currentPath: location, pinnedRail: widget.pinnedRail),
+            if ((isAdmin(session.role) || session.role == 'TEACHER') && (isAdmin(session.role) || on('hrm')))
+              SidebarNavTile(
+                icon: Icons.badge_outlined,
+                label: 'HRM',
+                selected: location.startsWith('/hrm') && !location.startsWith('/hrm/manage'),
+                onTap: () {
+                  _afterNavigate(context);
                   context.push('/hrm');
                 },
               ),
-            if (isAdmin(session.role) && on('hrm_manage'))
-              ListTile(
-                leading: const Icon(Icons.admin_panel_settings_outlined),
-                title: const Text('HRM manage'),
+            if (isAdmin(session.role) && (isAdmin(session.role) || on('hrm_manage')))
+              SidebarNavTile(
+                icon: Icons.admin_panel_settings_outlined,
+                label: 'HRM manage',
+                selected: location.startsWith('/hrm/manage'),
                 onTap: () {
-                  Navigator.pop(context);
+                  _afterNavigate(context);
                   context.push('/hrm/manage');
                 },
               ),
-            if (session.role == 'TEACHER' && on('student_board'))
-              ListTile(
-                leading: const Icon(Icons.table_chart_outlined),
-                title: const Text('Students'),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.push('/school/students');
-                },
+            if (widget.schoolSection == SideMenuSchoolSection.hidden && visible.isNotEmpty) ...[
+              const Divider(color: SidebarColors.divider),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text('Coaching app menus', style: TextStyle(fontWeight: FontWeight.w700, color: SidebarColors.text)),
               ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Upload, quiz, tests, and more. School tabs stay in the left panel.',
+                  style: TextStyle(fontSize: 12, color: SidebarColors.textMuted),
+                ),
+              ),
+            ],
             for (final item in visible) ...[
-              ListTile(
-                leading: Icon(item.icon),
-                title: Text(item.label),
+              SidebarNavTile(
+                icon: item.icon,
+                label: item.label,
+                selected: _SideMenuState._routeSelected(item.path, location),
                 onTap: () {
-                  Navigator.pop(context);
+                  _afterNavigate(context);
                   context.push(item.path);
                 },
               ),
-              if (item.path == '/menus') const _AdminMenuTree(),
+              if (item.path == '/menus') _AdminMenuTree(currentPath: location, pinnedRail: widget.pinnedRail),
             ],
           ],
         ),
-      ),
-    );
+      );
+    if (widget.pinnedRail) {
+      return Material(color: SidebarColors.background, child: panel);
+    }
+    return Drawer(backgroundColor: SidebarColors.background, child: panel);
+  }
+
+  static bool _routeSelected(String path, String location) {
+    if (path == '/menus') return location == '/menus' || location.startsWith('/menus/');
+    if (path == '/tests') return location.startsWith('/tests') && !location.startsWith('/tests/give');
+    if (path == '/tests/give') return location.startsWith('/tests/give');
+    return location == path || location.startsWith('$path/');
   }
 }
 
@@ -176,7 +255,10 @@ class _MenuItem {
 }
 
 class _AdminMenuTree extends ConsumerStatefulWidget {
-  const _AdminMenuTree();
+  const _AdminMenuTree({required this.currentPath, this.pinnedRail = false});
+
+  final String currentPath;
+  final bool pinnedRail;
 
   @override
   ConsumerState<_AdminMenuTree> createState() => _AdminMenuTreeState();
@@ -224,144 +306,90 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) return const SizedBox.shrink();
-    final session = ref.watch(sessionProvider);
-    final headers = {if (session.accessToken != null) 'Authorization': 'Bearer ${session.accessToken}'};
     return Column(
       children: [
         for (final item in rows)
-          if (_isShown(item))
-            ListTile(
-              dense: true,
-              visualDensity: VisualDensity.compact,
-              contentPadding: EdgeInsets.only(left: 28 + (((item['depth'] as num?)?.toInt() ?? 0) * 16), right: 16),
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: item['hasImage'] == true
-                      ? Image.network(
-                          '${session.apiBase}/api/menus/${item['id']}/image',
-                          headers: headers,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFE4DDD0), child: Icon(Icons.folder_outlined, size: 16)),
-                        )
-                      : const ColoredBox(color: Color(0xFFE4DDD0), child: Icon(Icons.folder_outlined, size: 16)),
-                ),
-              ),
-              title: Text(item['name']?.toString() ?? 'Menu', maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: _hasChild(item['id'].toString()) ? Icon(expanded.contains(item['id'].toString()) ? Icons.expand_more : Icons.chevron_right, size: 20) : null,
-              onTap: () {
-                final id = item['id'].toString();
-                if (_hasChild(id)) {
-                  setState(() {
-                    if (expanded.contains(id)) {
-                      _collapse(id);
-                    } else {
-                      expanded.add(id);
-                    }
-                  });
-                  return;
-                }
-                Navigator.pop(context);
-                context.push('/menus?menuId=$id');
+          if (_isShown(item)) ...[
+            Builder(
+              builder: (context) {
+                final depth = (item['depth'] as num?)?.toInt() ?? 0;
+                final leftPad = depth == 0 ? 12.0 : 22.0 + (depth - 1) * 12;
+                return Padding(
+                  padding: EdgeInsets.only(left: leftPad, right: 6),
+                  child: SidebarNavTile(
+                    icon: Icons.folder_outlined,
+                    label: item['name']?.toString() ?? 'Menu',
+                    dense: true,
+                    nested: depth > 0,
+                selected: widget.currentPath.contains('menuId=${item['id']}'),
+                onTap: () {
+                  final id = item['id'].toString();
+                  if (_hasChild(id)) {
+                    setState(() {
+                      if (expanded.contains(id)) {
+                        _collapse(id);
+                      } else {
+                        expanded.add(id);
+                      }
+                    });
+                    return;
+                  }
+                  if (!widget.pinnedRail) Navigator.pop(context);
+                  context.push('/menus?menuId=$id');
+                },
+                  ),
+                );
               },
             ),
+          ],
       ],
     );
   }
 }
 
 class _SchoolMenu extends StatefulWidget {
-  const _SchoolMenu({required this.on});
+  const _SchoolMenu({required this.admin, required this.currentPath, this.pinnedRail = false});
 
-  final bool Function(String key) on;
+  final bool admin;
+  final String currentPath;
+  final bool pinnedRail;
 
   @override
   State<_SchoolMenu> createState() => _SchoolMenuState();
 }
 
 class _SchoolMenuState extends State<_SchoolMenu> {
-  bool open = false;
+  bool expanded = true;
+
+  void _openRoute(String route) {
+    if (!widget.pinnedRail) Navigator.pop(context);
+    context.push(route);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          leading: const Icon(Icons.school_outlined),
-          title: const Text('School manage'),
-          trailing: Icon(open ? Icons.expand_more : Icons.chevron_right),
-          onTap: () => setState(() => open = !open),
+        SidebarNavTile(
+          icon: Icons.school_outlined,
+          label: 'School manage',
+          selected: widget.currentPath.startsWith('/school/manage'),
+          onTap: () => setState(() => expanded = !expanded),
         ),
-        if (open) ...[
-          if (widget.on('teacher'))
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 44, right: 16),
-              leading: const Icon(Icons.person_outline, size: 20),
-              title: const Text('Teacher'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/school?kind=teacher');
-              },
+        if (expanded)
+          for (final item in SchoolManageMenu.items)
+            Padding(
+              padding: const EdgeInsets.only(left: 22, right: 6),
+              child: SidebarNavTile(
+                icon: item.icon,
+                label: item.label,
+                dense: true,
+                nested: true,
+                selected: _SideMenuState._routeSelected(item.route.split('?').first, widget.currentPath),
+                onTap: () => _openRoute(item.route),
+              ),
             ),
-          if (widget.on('teacher_onboard'))
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 44, right: 16),
-              leading: const Icon(Icons.badge_outlined, size: 20),
-              title: const Text('Teacher onboard'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/school/onboard');
-              },
-            ),
-          if (widget.on('student'))
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 44, right: 16),
-              leading: const Icon(Icons.school_outlined, size: 20),
-              title: const Text('Student'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/school?kind=student');
-              },
-            ),
-          if (widget.on('student_admission'))
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 44, right: 16),
-              leading: const Icon(Icons.how_to_reg_outlined, size: 20),
-              title: const Text('Student admission'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/school/admission');
-              },
-            ),
-          if (widget.on('student_board'))
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 44, right: 16),
-              leading: const Icon(Icons.table_chart_outlined, size: 20),
-              title: const Text('Student board'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/school/students');
-              },
-            ),
-          if (widget.on('menu_rights'))
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 44, right: 16),
-              leading: const Icon(Icons.rule_outlined, size: 20),
-              title: const Text('Rights'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/school/rights');
-              },
-            ),
-        ],
       ],
     );
   }

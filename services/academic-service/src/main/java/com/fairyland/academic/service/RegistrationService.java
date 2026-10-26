@@ -28,6 +28,8 @@ import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.storage.ObjectStorage;
 import jakarta.persistence.EntityManager;
 import java.io.InputStream;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Year;
@@ -45,7 +47,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class RegistrationService {
-  private static final List<String> INSTITUTES = List.of("Fairyland");
+  private static final List<String> INSTITUTES = List.of("FAIRYLAND");
   private static final List<String> CLASSES = List.of(
       "Class 1", "Class 2", "Class 3", "Class 4", "Class 5", "Class 6",
       "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12");
@@ -95,7 +97,7 @@ public class RegistrationService {
   }
 
   public RegistrationOptions options(AuthenticatedUser user) {
-    AccessGuard.requireAdmin(user);
+    AccessGuard.requireTeacherOrAdmin(user);
     List<String> courseNames = courseNames();
     List<TeacherOption> teachers = List.of();
     try {
@@ -118,7 +120,7 @@ public class RegistrationService {
 
   @Transactional
   public RegistrationView register(AuthenticatedUser user, RegistrationRequest body, MultipartFile photo) {
-    AccessGuard.requireAdmin(user);
+    AccessGuard.requireTeacherOrAdmin(user);
     String fullName = required(body.fullName(), 160, "Enter the student full name");
     if (body.dateOfBirth() == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the date of birth");
@@ -192,8 +194,12 @@ public class RegistrationService {
     student.setStateName(state);
     student.setCity(city);
     student.setPinCode(pin);
+    student.setMapLocationLink(mapLocationLink(body, state, city, pin));
+    student.setLatitude(body.latitude());
+    student.setLongitude(body.longitude());
     student.setAccountStatus(accountStatus);
     students.save(student);
+    identity.assignPublicId(account.id(), student.getStudentCode());
     if (photo != null && !photo.isEmpty()) {
       String key = "students/" + student.getId() + "/photo";
       try {
@@ -327,6 +333,9 @@ public class RegistrationService {
         student.getStateName(),
         student.getCity(),
         student.getPinCode(),
+        student.getMapLocationLink(),
+        student.getLatitude(),
+        student.getLongitude(),
         student.getPhotoKey() != null,
         enrollment == null ? null : enrollment.getInstitute(),
         enrollment == null ? null : enrollment.getClassName(),
@@ -370,8 +379,7 @@ public class RegistrationService {
   }
 
   private String nextCode() {
-    Number value = (Number) entityManager.createNativeQuery("select nextval('student_code_seq')").getSingleResult();
-    return "STU-" + Year.now().getValue() + "-" + String.format("%04d", value.longValue());
+    return com.fairyland.common.ids.PublicIdGenerator.next(entityManager, "student_code_seq", "STU-");
   }
 
   private String username(String requested, String fullName) {
@@ -486,6 +494,44 @@ public class RegistrationService {
       throw new ApiException(HttpStatus.BAD_REQUEST, message);
     }
     return cleaned;
+  }
+
+  private String mapLocationLink(RegistrationRequest body, String state, String city, String pin) {
+    String provided = optionalText(body.mapLocationLink(), 1000);
+    if (provided != null) {
+      return provided;
+    }
+    if (body.latitude() != null && body.longitude() != null) {
+      return "https://www.google.com/maps/search/?api=1&query="
+          + body.latitude() + "," + body.longitude();
+    }
+    StringBuilder query = new StringBuilder();
+    if (body.address() != null && !body.address().isBlank()) {
+      query.append(body.address().trim());
+    }
+    if (city != null && !city.isBlank()) {
+      if (!query.isEmpty()) {
+        query.append(", ");
+      }
+      query.append(city.trim());
+    }
+    if (state != null && !state.isBlank()) {
+      if (!query.isEmpty()) {
+        query.append(", ");
+      }
+      query.append(state.trim());
+    }
+    if (pin != null && !pin.isBlank()) {
+      if (!query.isEmpty()) {
+        query.append(" ");
+      }
+      query.append(pin.trim());
+    }
+    if (query.isEmpty()) {
+      return null;
+    }
+    return "https://www.google.com/maps/search/?api=1&query="
+        + URLEncoder.encode(query.toString(), StandardCharsets.UTF_8);
   }
 
   private String optionalText(String value, int max) {

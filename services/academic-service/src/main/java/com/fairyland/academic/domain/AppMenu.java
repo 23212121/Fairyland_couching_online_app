@@ -29,6 +29,9 @@ public class AppMenu {
   @Column(name = "class_name", length = 40)
   private String className;
 
+  @Column(name = "route_path", length = 500)
+  private String routePath;
+
   @Column(nullable = false)
   private boolean showDescription;
 

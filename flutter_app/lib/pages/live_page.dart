@@ -84,7 +84,7 @@ class _LivePageState extends ConsumerState<LivePage> {
       }
     }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: fairylandAppBar(context, title: widget.title),
       body: joining
           ? const Center(child: CircularProgressIndicator())
           : error != null

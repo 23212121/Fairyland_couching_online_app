@@ -62,13 +62,13 @@ class _HrmManagePageState extends ConsumerState<HrmManagePage> {
   Widget build(BuildContext context) {
     if (!isAdmin(ref.watch(sessionProvider).role)) {
       return Scaffold(
-        appBar: AppBar(title: const Text('HRM manage')),
+        appBar: fairylandAppBar(context, title: 'HRM manage'),
         body: const Center(child: Text('Only an administrator can manage HRM')),
       );
     }
     final shown = leave.where((row) => filter == 'All' || row['status'] == filter).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('HRM manage')),
+      appBar: fairylandAppBar(context, title: 'HRM manage'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : Align(
@@ -189,23 +189,19 @@ class _ManageFieldsState extends ConsumerState<_ManageFields> {
                 const Text('Choose a leave type and set how many days each employee receives. Employees see this count on their leave form and charts.'),
                 const SizedBox(height: 12),
                 if (names.isNotEmpty)
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(selected ?? names.first),
-                    initialValue: names.contains(selected) ? selected : names.first,
-                    decoration: const InputDecoration(labelText: 'Leave type'),
+                  AppDropdownField<String>(
+                    label: 'Leave type',
+                    value: names.contains(selected) ? selected : names.first,
+                    prefixIconData: Icons.beach_access_outlined,
                     items: [
                       for (final name in names) DropdownMenuItem(value: name, child: Text(name)),
                     ],
                     onChanged: savingType ? null : _pick,
                   ),
-                const SizedBox(height: 8),
-                TextField(controller: typeName, decoration: const InputDecoration(labelText: 'Leave type name', hintText: 'Sick, Paternity, Maternity')),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: days,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Days provided'),
-                ),
+                const AppFormFieldGap(height: 12),
+                AppTextField(label: 'Leave type name', controller: typeName, hintText: 'Sick, Paternity, Maternity', prefixIconData: Icons.edit_outlined),
+                const AppFormFieldGap(height: 12),
+                AppTextField(label: 'Days provided', controller: days, keyboardType: TextInputType.number, prefixIconData: Icons.calendar_view_day_outlined),
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -252,9 +248,9 @@ class _ManageFieldsState extends ConsumerState<_ManageFields> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
-                const SizedBox(height: 8),
-                TextField(controller: message, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Message')),
+                AppTextField(label: 'Title', controller: title, prefixIconData: Icons.title),
+                const AppFormFieldGap(height: 12),
+                AppTextField(label: 'Message', controller: message, minLines: 2, maxLines: 4, prefixIconData: Icons.campaign_outlined),
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -419,7 +415,7 @@ class _LeaveActionsState extends ConsumerState<_LeaveActions> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', isDense: true)),
+          AppTextField(label: 'Remarks', controller: remarks, compact: true, prefixIconData: Icons.comment_outlined),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: saving ? null : () => decide('Approved'), child: const Text('Approve'))),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: saving ? null : () => decide('Rejected'), child: const Text('Reject'))),
         ],

@@ -112,8 +112,9 @@ class _TestsPageState extends ConsumerState<TestsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(staff ? 'Create Test' : 'Start test'),
+      appBar: fairylandAppBar(
+        context,
+        title: staff ? 'Create Test' : 'Start test',
         actions: [
           if (staff) IconButton(tooltip: 'New test', onPressed: () async {
             await context.push('/tests/new');

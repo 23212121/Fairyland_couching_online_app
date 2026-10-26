@@ -20,6 +20,7 @@ public class FairylandProperties {
   private Mail mail = new Mail();
   private Sms sms = new Sms();
   private Seed seed = new Seed();
+  private School school = new School();
 
   @Getter
   @Setter
@@ -72,6 +73,26 @@ public class FairylandProperties {
     private String email = "admin@fairyland.local";
     private String password = "Admin@12345";
     private String name = "Fairyland Super Admin";
+  }
+
+  /** Geofence + Wi-Fi rules for teacher clock-in (server validates; do not trust the app alone). */
+  @Getter
+  @Setter
+  public static class School {
+    private String name = "ABC Coaching Institute";
+    private double latitude = 28.5355;
+    private double longitude = 77.3910;
+    private int radiusMeters = 100;
+    private boolean wifiVerificationRequired = true;
+    /** Comma-separated SSID hints; matched case-insensitively when the client reports Wi-Fi. */
+    private String allowedWifiSsids = "Fairyland-School,FairylandStaff";
+    /** When false, admins may clock in without geofence (teachers always validated). */
+    private boolean strictGeofence = true;
+    /**
+     * Comma-separated public IPs for campus internet (web clock-in). Browsers cannot read Wi-Fi SSID; requests
+     * from these IPs can pass Wi-Fi handshake without SSID.
+     */
+    private String allowedPublicIps = "127.0.0.1,::1,0:0:0:0:0:0:0:1";
   }
 
   public boolean razorpayConfigured() {

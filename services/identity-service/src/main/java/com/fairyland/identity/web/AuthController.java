@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fairyland.identity.dto.IdentityDtos.AuthResponse;
 import com.fairyland.identity.dto.IdentityDtos.LoginRequest;
 import com.fairyland.identity.dto.IdentityDtos.RefreshRequest;
+import com.fairyland.identity.dto.IdentityDtos.ResetPasswordRequest;
 import com.fairyland.identity.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -38,5 +39,11 @@ public class AuthController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void logout(@Valid @RequestBody RefreshRequest request) {
     authService.logout(request.refreshToken());
+  }
+
+  @PostMapping("/reset-password")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+    authService.resetPassword(request);
   }
 }

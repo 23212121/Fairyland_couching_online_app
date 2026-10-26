@@ -2,6 +2,7 @@ package com.fairyland.academic.web;
 
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.fairyland.academic.dto.SchoolDtos.DashboardView;
 import com.fairyland.academic.dto.SchoolDtos.AdmissionRequest;
 import com.fairyland.academic.dto.SchoolDtos.AdmissionView;
 import com.fairyland.academic.dto.SchoolDtos.AttendanceRequest;
@@ -10,6 +11,7 @@ import com.fairyland.academic.dto.SchoolDtos.ClassRequest;
 import com.fairyland.academic.dto.SchoolDtos.ClassView;
 import com.fairyland.academic.dto.SchoolDtos.FeeView;
 import com.fairyland.academic.dto.SchoolDtos.MoneyRequest;
+import com.fairyland.academic.dto.SchoolDtos.LinkTeacherUserRequest;
 import com.fairyland.academic.dto.SchoolDtos.OnboardRequest;
 import com.fairyland.academic.dto.SchoolDtos.OnboardView;
 import com.fairyland.academic.dto.SchoolDtos.PerformanceRequest;
@@ -19,14 +21,19 @@ import com.fairyland.academic.dto.SchoolDtos.RightRequest;
 import com.fairyland.academic.dto.SchoolDtos.RightView;
 import com.fairyland.academic.dto.SchoolDtos.PeriodView;
 import com.fairyland.academic.dto.SchoolDtos.SalaryView;
+import com.fairyland.academic.dto.SchoolDtos.StudentClassAssignmentView;
 import com.fairyland.academic.dto.SchoolDtos.SubjectRequest;
 import com.fairyland.academic.dto.SchoolDtos.SubjectView;
+import com.fairyland.academic.service.SchoolDashboardService;
 import com.fairyland.academic.service.SchoolService;
 import com.fairyland.web.CurrentUsers;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,10 +50,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/school")
 public class SchoolController {
   private final SchoolService school;
+  private final SchoolDashboardService dashboard;
 
   @Autowired
-  public SchoolController(SchoolService school) {
+  public SchoolController(SchoolService school, SchoolDashboardService dashboard) {
     this.school = school;
+    this.dashboard = dashboard;
+  }
+
+  @GetMapping("/dashboard")
+  public DashboardView dashboard(
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+      HttpServletRequest request) {
+    return dashboard.dashboard(CurrentUsers.require(request), date);
   }
 
   @GetMapping("/teachers/{id}/subjects")
@@ -64,6 +80,11 @@ public class SchoolController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteSubject(@PathVariable UUID id, HttpServletRequest request) {
     school.deleteSubject(CurrentUsers.require(request), id);
+  }
+
+  @GetMapping("/periods")
+  public List<PeriodView> allPeriods(HttpServletRequest request) {
+    return school.allPeriods(CurrentUsers.require(request));
   }
 
   @GetMapping("/teachers/{id}/periods")
@@ -114,6 +135,11 @@ public class SchoolController {
     return school.saveSalary(CurrentUsers.require(request), id, body);
   }
 
+  @GetMapping("/classes")
+  public List<StudentClassAssignmentView> studentClasses(HttpServletRequest request) {
+    return school.listStudentClasses(CurrentUsers.require(request));
+  }
+
   @GetMapping("/students/{id}/class")
   public ResponseEntity<ClassView> studentClass(@PathVariable UUID id, HttpServletRequest request) {
     ClassView view = school.studentClass(CurrentUsers.require(request), id);
@@ -144,6 +170,16 @@ public class SchoolController {
   @ResponseStatus(HttpStatus.CREATED)
   public OnboardView addOnboarding(@Valid @RequestBody OnboardRequest body, HttpServletRequest request) {
     return school.addOnboarding(CurrentUsers.require(request), body);
+  }
+
+  @PutMapping("/onboarding/{id}")
+  public OnboardView updateOnboarding(@PathVariable UUID id, @Valid @RequestBody OnboardRequest body, HttpServletRequest request) {
+    return school.updateOnboarding(CurrentUsers.require(request), id, body);
+  }
+
+  @PutMapping("/onboarding/{id}/user-link")
+  public OnboardView linkTeacherUser(@PathVariable UUID id, @Valid @RequestBody LinkTeacherUserRequest body, HttpServletRequest request) {
+    return school.linkTeacherUser(CurrentUsers.require(request), id, body);
   }
 
   @GetMapping("/admissions")

@@ -1,0 +1,652 @@
+package com.fairyland.academic.service;
+
+import com.fairyland.academic.domain.SchoolGradeClass;
+import com.fairyland.academic.domain.SchoolGradeSection;
+import com.fairyland.academic.domain.SchoolGradeSubject;
+import com.fairyland.academic.domain.SectionEnrollment;
+import com.fairyland.academic.domain.SectionSubjectTeacher;
+import com.fairyland.academic.domain.StudentRecord;
+import com.fairyland.academic.dto.ClassCatalogDtos.AssignSubjectTeacherRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.ClassEnrollmentRow;
+import com.fairyland.academic.dto.ClassCatalogDtos.ClassStudentBar;
+import com.fairyland.academic.dto.ClassCatalogDtos.CopyClassRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.DashboardView;
+import com.fairyland.academic.dto.ClassCatalogDtos.PagedClassEnrollments;
+import com.fairyland.academic.dto.ClassCatalogDtos.EnrollStudentRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.EnrollmentView;
+import com.fairyland.academic.dto.ClassCatalogDtos.GradeClassRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.GradeClassView;
+import com.fairyland.academic.dto.ClassCatalogDtos.IncompleteAssignmentRow;
+import com.fairyland.academic.dto.ClassCatalogDtos.RecentClassRow;
+import com.fairyland.academic.dto.ClassCatalogDtos.SectionRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.SectionView;
+import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.SubjectTeacherLine;
+import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
+import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
+import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
+import com.fairyland.academic.repo.SchoolGradeClassRepository;
+import com.fairyland.academic.repo.SchoolGradeSectionRepository;
+import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
+import com.fairyland.academic.repo.SectionEnrollmentRepository;
+import com.fairyland.academic.repo.SectionSubjectTeacherRepository;
+import com.fairyland.academic.repo.StudentRecordRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import com.fairyland.common.Role;
+import com.fairyland.common.api.ApiException;
+import com.fairyland.common.client.ServiceClients.IdentityClient;
+import com.fairyland.common.dto.InternalDtos.UserInfo;
+import com.fairyland.common.security.AccessGuard;
+import com.fairyland.common.security.AuthenticatedUser;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ClassCatalogService {
+  private final SchoolGradeClassRepository classes;
+  private final SchoolGradeSectionRepository sections;
+  private final SchoolGradeSubjectRepository subjects;
+  private final SectionEnrollmentRepository enrollments;
+  private final SectionSubjectTeacherRepository subjectTeachers;
+  private final StudentRecordRepository studentRecords;
+  private final IdentityClient identity;
+
+  @Autowired
+  public ClassCatalogService(
+      SchoolGradeClassRepository classes,
+      SchoolGradeSectionRepository sections,
+      SchoolGradeSubjectRepository subjects,
+      SectionEnrollmentRepository enrollments,
+      SectionSubjectTeacherRepository subjectTeachers,
+      StudentRecordRepository studentRecords,
+      IdentityClient identity) {
+    this.classes = classes;
+    this.sections = sections;
+    this.subjects = subjects;
+    this.enrollments = enrollments;
+    this.subjectTeachers = subjectTeachers;
+    this.studentRecords = studentRecords;
+    this.identity = identity;
+  }
+
+  public DashboardView dashboard(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    Map<UUID, String> teacherNames = teacherNames();
+    List<SchoolGradeClass> all = classes.findAllByOrderByAcademicYearDescNameAsc().stream()
+        .filter(c -> !"ARCHIVED".equals(c.getStatus()))
+        .toList();
+    int totalStudents = 0;
+    Set<UUID> teacherIds = new HashSet<>();
+    int subjectCount = 0;
+    List<ClassStudentBar> bars = new ArrayList<>();
+    List<IncompleteAssignmentRow> incomplete = new ArrayList<>();
+    for (SchoolGradeClass grade : all) {
+      var gradeSections = sections.findByClassIdOrderByNameAsc(grade.getId());
+      int classStudents = 0;
+      for (SchoolGradeSection section : gradeSections) {
+        int count = (int) enrollments.countBySectionIdAndStatus(section.getId(), "ACTIVE");
+        classStudents += count;
+        if (section.getClassTeacherId() == null) {
+          incomplete.add(new IncompleteAssignmentRow(grade.getName(), section.getName(), "No class teacher"));
+        } else {
+          teacherIds.add(section.getClassTeacherId());
+        }
+        for (SectionSubjectTeacher link : subjectTeachers.findBySectionId(section.getId())) {
+          teacherIds.add(link.getTeacherId());
+        }
+      }
+      totalStudents += classStudents;
+      subjectCount += (int) subjects.countByClassId(grade.getId());
+      bars.add(new ClassStudentBar(grade.getName(), classStudents));
+    }
+    List<RecentClassRow> recent = all.stream()
+        .sorted(Comparator.comparing(SchoolGradeClass::getUpdatedAt).reversed())
+        .limit(5)
+        .map(c -> new RecentClassRow(c.getId(), c.getName(), c.getAcademicYear(), c.getUpdatedAt()))
+        .toList();
+    return new DashboardView(
+        all.size(),
+        totalStudents,
+        teacherIds.size(),
+        subjectCount,
+        bars,
+        incomplete.stream().limit(10).toList(),
+        recent);
+  }
+
+  public List<GradeClassView> listClasses(
+      AuthenticatedUser user,
+      String academicYear,
+      String search,
+      String status,
+      boolean includeArchived) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    List<SchoolGradeClass> rows = academicYear == null || academicYear.isBlank()
+        ? classes.findAllByOrderByAcademicYearDescNameAsc()
+        : classes.findByAcademicYearOrderByNameAsc(academicYear.trim());
+    String q = search == null ? "" : search.trim().toLowerCase();
+    String statusFilter = status == null || status.isBlank() ? null : status.trim().toUpperCase();
+    return rows.stream()
+        .filter(c -> includeArchived || !"ARCHIVED".equals(c.getStatus()))
+        .filter(c -> statusFilter == null || statusFilter.equals(c.getStatus()))
+        .filter(c -> q.isEmpty()
+            || c.getName().toLowerCase().contains(q)
+            || c.getCode().toLowerCase().contains(q))
+        .map(this::classView)
+        .toList();
+  }
+
+  @Transactional
+  public GradeClassView createClass(AuthenticatedUser user, GradeClassRequest body) {
+    AccessGuard.requireAdmin(user);
+    String year = clean(body.academicYear(), 16);
+    String code = clean(body.code(), 32).toUpperCase();
+    if (classes.findByAcademicYearAndCode(year, code).isPresent()) {
+      throw new ApiException(HttpStatus.CONFLICT, "Class code already exists for this academic year");
+    }
+    SchoolGradeClass row = new SchoolGradeClass();
+    row.setAcademicYear(year);
+    row.setName(clean(body.name(), 120));
+    row.setCode(code);
+    row.setDescription(blankToNull(body.description()));
+    row.setMaxStudents(body.maxStudents());
+    row.setStatus(normalizeClassStatus(body.status()));
+    classes.save(row);
+    if (body.sectionNames() != null) {
+      for (String sectionName : body.sectionNames()) {
+        if (sectionName == null || sectionName.isBlank()) continue;
+        createSectionInternal(row.getId(), new SectionRequest(sectionName.trim(), null, 50, null, "ACTIVE"));
+      }
+    }
+    return classView(row);
+  }
+
+  @Transactional
+  @Transactional
+  public GradeClassView copyClass(AuthenticatedUser user, UUID sourceId, CopyClassRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeClass source = requireClass(sourceId);
+    String year = clean(body.academicYear(), 16);
+    String code = body.code() == null || body.code().isBlank()
+        ? clean(source.getCode() + "-" + year.replace("-", ""), 32).toUpperCase()
+        : clean(body.code(), 32).toUpperCase();
+    if (classes.findByAcademicYearAndCode(year, code).isPresent()) {
+      throw new ApiException(HttpStatus.CONFLICT, "Class code already exists for target academic year");
+    }
+    SchoolGradeClass copy = new SchoolGradeClass();
+    copy.setAcademicYear(year);
+    copy.setName(body.name() == null || body.name().isBlank() ? source.getName() : clean(body.name(), 120));
+    copy.setCode(code);
+    copy.setDescription(source.getDescription());
+    copy.setMaxStudents(source.getMaxStudents());
+    copy.setStatus("ACTIVE");
+    classes.save(copy);
+
+    Map<UUID, UUID> sectionMap = new java.util.HashMap<>();
+    for (SchoolGradeSection sec : sections.findByClassIdOrderByNameAsc(source.getId())) {
+      SchoolGradeSection newSec = new SchoolGradeSection();
+      newSec.setClassId(copy.getId());
+      newSec.setName(sec.getName());
+      newSec.setRoom(sec.getRoom());
+      newSec.setMaxCapacity(sec.getMaxCapacity());
+      newSec.setClassTeacherId(sec.getClassTeacherId());
+      newSec.setStatus(sec.getStatus());
+      sections.save(newSec);
+      sectionMap.put(sec.getId(), newSec.getId());
+    }
+
+    Map<UUID, UUID> subjectMap = new java.util.HashMap<>();
+    for (SchoolGradeSubject sub : subjects.findByClassIdOrderBySubjectNameAsc(source.getId())) {
+      SchoolGradeSubject newSub = new SchoolGradeSubject();
+      newSub.setClassId(copy.getId());
+      newSub.setSubjectName(sub.getSubjectName());
+      newSub.setWeeklyPeriods(sub.getWeeklyPeriods());
+      newSub.setMaxMarks(sub.getMaxMarks());
+      newSub.setPassMarks(sub.getPassMarks());
+      newSub.setCompulsory(sub.isCompulsory());
+      subjects.save(newSub);
+      subjectMap.put(sub.getId(), newSub.getId());
+    }
+
+    if (body.copySubjectTeachers()) {
+      for (var entry : sectionMap.entrySet()) {
+        UUID oldSectionId = entry.getKey();
+        UUID newSectionId = entry.getValue();
+        for (SectionSubjectTeacher link : subjectTeachers.findBySectionId(oldSectionId)) {
+          UUID newSubjectId = subjectMap.get(link.getSubjectId());
+          if (newSubjectId == null) continue;
+          SectionSubjectTeacher copied = new SectionSubjectTeacher();
+          copied.setSectionId(newSectionId);
+          copied.setSubjectId(newSubjectId);
+          copied.setTeacherId(link.getTeacherId());
+          subjectTeachers.save(copied);
+        }
+      }
+    }
+    return classView(copy);
+  }
+
+  public GradeClassView updateClass(AuthenticatedUser user, UUID id, GradeClassRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeClass row = requireClass(id);
+    String year = clean(body.academicYear(), 16);
+    String code = clean(body.code(), 32).toUpperCase();
+    classes.findByAcademicYearAndCode(year, code).ifPresent(existing -> {
+      if (!existing.getId().equals(id)) {
+        throw new ApiException(HttpStatus.CONFLICT, "Class code already exists for this academic year");
+      }
+    });
+    row.setAcademicYear(year);
+    row.setName(clean(body.name(), 120));
+    row.setCode(code);
+    row.setDescription(blankToNull(body.description()));
+    row.setMaxStudents(body.maxStudents());
+    row.setStatus(normalizeClassStatus(body.status()));
+    return classView(classes.save(row));
+  }
+
+  public GradeClassView getClass(AuthenticatedUser user, UUID id) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    return classView(requireClass(id));
+  }
+
+  public List<SectionView> listSections(AuthenticatedUser user, UUID classId) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    SchoolGradeClass grade = requireClass(classId);
+    Map<UUID, String> teachers = teacherNames();
+    return sections.findByClassIdOrderByNameAsc(classId).stream()
+        .map(s -> sectionView(grade, s, teachers))
+        .toList();
+  }
+
+  @Transactional
+  public SectionView createSection(AuthenticatedUser user, UUID classId, SectionRequest body) {
+    AccessGuard.requireAdmin(user);
+    requireClass(classId);
+    return sectionView(requireClass(classId), createSectionInternal(classId, body), teacherNames());
+  }
+
+  @Transactional
+  public SectionView updateSection(AuthenticatedUser user, UUID sectionId, SectionRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeSection section = requireSection(sectionId);
+    if (body.classTeacherId() != null) {
+      requireTeacher(body.classTeacherId());
+    }
+    section.setName(clean(body.name(), 16));
+    section.setRoom(blankToNull(body.room()));
+    section.setMaxCapacity(body.maxCapacity());
+    section.setClassTeacherId(body.classTeacherId());
+    section.setStatus(normalizeSectionStatus(body.status()));
+    SchoolGradeClass grade = requireClass(section.getClassId());
+    return sectionView(grade, sections.save(section), teacherNames());
+  }
+
+  public List<SubjectView> listSubjects(AuthenticatedUser user, UUID classId) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    SchoolGradeClass grade = requireClass(classId);
+    return subjects.findByClassIdOrderBySubjectNameAsc(classId).stream()
+        .map(s -> subjectView(grade, s))
+        .toList();
+  }
+
+  @Transactional
+  public SubjectView createSubject(AuthenticatedUser user, UUID classId, SubjectRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeClass grade = requireClass(classId);
+    SchoolGradeSubject row = new SchoolGradeSubject();
+    row.setClassId(classId);
+    row.setSubjectName(clean(body.subjectName(), 120));
+    row.setWeeklyPeriods(body.weeklyPeriods());
+    row.setMaxMarks(body.maxMarks());
+    row.setPassMarks(body.passMarks());
+    row.setCompulsory(body.compulsory());
+    return subjectView(grade, subjects.save(row));
+  }
+
+  @Transactional
+  public SubjectView updateSubject(AuthenticatedUser user, UUID subjectId, SubjectRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeSubject row = subjects.findById(subjectId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    SchoolGradeClass grade = requireClass(row.getClassId());
+    row.setSubjectName(clean(body.subjectName(), 120));
+    row.setWeeklyPeriods(body.weeklyPeriods());
+    row.setMaxMarks(body.maxMarks());
+    row.setPassMarks(body.passMarks());
+    row.setCompulsory(body.compulsory());
+    return subjectView(grade, subjects.save(row));
+  }
+
+  public PagedClassEnrollments searchClassStudents(
+      AuthenticatedUser user,
+      UUID classId,
+      UUID sectionId,
+      String status,
+      String search,
+      int page,
+      int size) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    SchoolGradeClass grade = requireClass(classId);
+    List<SchoolGradeSection> classSections = sections.findByClassIdOrderByNameAsc(classId);
+    if (classSections.isEmpty()) {
+      return new PagedClassEnrollments(List.of(), page, size, 0, 0);
+    }
+    List<UUID> sectionIds = classSections.stream().map(SchoolGradeSection::getId).toList();
+    String statusFilter = status == null || status.isBlank() ? null : status.trim().toUpperCase();
+    String q = search == null ? "" : search.trim();
+    List<UUID> userIds = null;
+    if (!q.isBlank()) {
+      userIds = new ArrayList<>(studentRecords.searchUserIds(q));
+      for (UserInfo student : identity.byRole(Role.STUDENT)) {
+        if (student.id().toString().contains(q)
+            || (student.fullName() != null && student.fullName().toLowerCase().contains(q.toLowerCase()))
+            || (student.email() != null && student.email().toLowerCase().contains(q.toLowerCase()))) {
+          userIds.add(student.id());
+        }
+      }
+      if (userIds.isEmpty()) {
+        return new PagedClassEnrollments(List.of(), page, size, 0, 0);
+      }
+    }
+    int safeSize = Math.min(Math.max(size, 1), 100);
+    int safePage = Math.max(page, 0);
+    Page<SectionEnrollment> result = enrollments.searchForClass(
+        sectionIds,
+        sectionId,
+        statusFilter,
+        userIds,
+        PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "enrolledAt")));
+    Map<UUID, SchoolGradeSection> sectionById = classSections.stream()
+        .collect(Collectors.toMap(SchoolGradeSection::getId, s -> s));
+    Map<UUID, String> names = studentNames();
+    List<ClassEnrollmentRow> content = result.getContent().stream()
+        .map(e -> {
+          SchoolGradeSection sec = sectionById.get(e.getSectionId());
+          String studentCode = studentRecords.findByUserId(e.getStudentUserId())
+              .map(StudentRecord::getStudentCode)
+              .orElse(null);
+          return new ClassEnrollmentRow(
+              e.getId(),
+              e.getSectionId(),
+              sec == null ? "—" : sec.getName(),
+              e.getStudentUserId(),
+              names.getOrDefault(e.getStudentUserId(), "Student"),
+              studentCode,
+              e.getStatus(),
+              grade.getAcademicYear(),
+              grade.getName());
+        })
+        .toList();
+    return new PagedClassEnrollments(
+        content, safePage, safeSize, result.getTotalElements(), result.getTotalPages());
+  }
+
+  @Transactional
+  public void assignSubjectTeacher(AuthenticatedUser user, UUID sectionId, AssignSubjectTeacherRequest body) {
+    AccessGuard.requireAdmin(user);
+    requireSection(sectionId);
+    requireTeacher(body.teacherId());
+    SchoolGradeSubject subject = subjects.findById(body.subjectId())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    SectionSubjectTeacher link = subjectTeachers.findBySectionId(sectionId).stream()
+        .filter(row -> row.getSubjectId().equals(body.subjectId()))
+        .findFirst()
+        .orElseGet(SectionSubjectTeacher::new);
+    link.setSectionId(sectionId);
+    link.setSubjectId(body.subjectId());
+    link.setTeacherId(body.teacherId());
+    subjectTeachers.save(link);
+  }
+
+  @Transactional
+  public EnrollmentView enrollStudent(AuthenticatedUser user, UUID sectionId, EnrollStudentRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeSection section = requireSection(sectionId);
+    SchoolGradeClass grade = requireClass(section.getClassId());
+    requireStudent(body.studentUserId());
+    ensureNotEnrolledSameYear(body.studentUserId(), grade.getAcademicYear(), sectionId);
+    int active = (int) enrollments.countBySectionIdAndStatus(sectionId, "ACTIVE");
+    if (active >= section.getMaxCapacity()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Section is at capacity");
+    }
+    SectionEnrollment row = enrollments.findBySectionIdAndStudentUserId(sectionId, body.studentUserId())
+        .orElseGet(SectionEnrollment::new);
+    row.setSectionId(sectionId);
+    row.setStudentUserId(body.studentUserId());
+    row.setStatus("ACTIVE");
+    enrollments.save(row);
+    return enrollmentViewFixed(grade, section, row);
+  }
+
+  @Transactional
+  public EnrollmentView transferStudent(AuthenticatedUser user, UUID enrollmentId, TransferStudentRequest body) {
+    AccessGuard.requireAdmin(user);
+    SectionEnrollment row = enrollments.findById(enrollmentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Enrollment not found"));
+    SchoolGradeSection from = requireSection(row.getSectionId());
+    SchoolGradeSection to = requireSection(body.toSectionId());
+    if (!from.getClassId().equals(to.getClassId())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Transfer within the same class only (use promote for next class)");
+    }
+    int active = (int) enrollments.countBySectionIdAndStatus(to.getId(), "ACTIVE");
+    if (active >= to.getMaxCapacity()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Target section is at capacity");
+    }
+    row.setStatus("TRANSFERRED");
+    enrollments.save(row);
+    SectionEnrollment moved = new SectionEnrollment();
+    moved.setSectionId(to.getId());
+    moved.setStudentUserId(row.getStudentUserId());
+    moved.setStatus("ACTIVE");
+    enrollments.save(moved);
+    SchoolGradeClass grade = requireClass(to.getClassId());
+    return enrollmentViewFixed(grade, to, moved);
+  }
+
+  public List<EnrollmentView> listEnrollments(AuthenticatedUser user, UUID sectionId) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    SchoolGradeSection section = requireSection(sectionId);
+    SchoolGradeClass grade = requireClass(section.getClassId());
+    return enrollments.findBySectionIdAndStatus(sectionId, "ACTIVE").stream()
+        .map(e -> enrollmentViewFixed(grade, section, e))
+        .toList();
+  }
+
+  public List<TeacherOption> teachers(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    return identity.byRole(Role.TEACHER).stream()
+        .map(t -> new TeacherOption(t.id(), t.fullName(), t.email()))
+        .toList();
+  }
+
+  private SchoolGradeSection createSectionInternal(UUID classId, SectionRequest body) {
+    sections.findByClassIdOrderByNameAsc(classId).stream()
+        .filter(s -> s.getName().equalsIgnoreCase(body.name()))
+        .findFirst()
+        .ifPresent(s -> {
+          throw new ApiException(HttpStatus.CONFLICT, "Section name already exists for this class");
+        });
+    if (body.classTeacherId() != null) {
+      requireTeacher(body.classTeacherId());
+    }
+    SchoolGradeSection section = new SchoolGradeSection();
+    section.setClassId(classId);
+    section.setName(clean(body.name(), 16));
+    section.setRoom(blankToNull(body.room()));
+    section.setMaxCapacity(body.maxCapacity());
+    section.setClassTeacherId(body.classTeacherId());
+    section.setStatus(normalizeSectionStatus(body.status()));
+    return sections.save(section);
+  }
+
+  private void ensureNotEnrolledSameYear(UUID studentUserId, String academicYear, UUID exceptSectionId) {
+    for (SchoolGradeClass grade : classes.findByAcademicYearOrderByNameAsc(academicYear)) {
+      for (SchoolGradeSection section : sections.findByClassIdOrderByNameAsc(grade.getId())) {
+        if (section.getId().equals(exceptSectionId)) continue;
+        enrollments.findBySectionIdAndStudentUserId(section.getId(), studentUserId).ifPresent(row -> {
+          if ("ACTIVE".equals(row.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Student is already enrolled in this academic year");
+          }
+        });
+      }
+    }
+  }
+
+  private GradeClassView classView(SchoolGradeClass row) {
+    var gradeSections = sections.findByClassIdOrderByNameAsc(row.getId());
+    int students = 0;
+    int classTeachers = 0;
+    Set<UUID> teachers = new HashSet<>();
+    List<String> labels = new ArrayList<>();
+    for (SchoolGradeSection section : gradeSections) {
+      if ("ACTIVE".equals(section.getStatus())) {
+        labels.add(section.getName());
+      }
+      students += (int) enrollments.countBySectionIdAndStatus(section.getId(), "ACTIVE");
+      if (section.getClassTeacherId() != null) {
+        classTeachers++;
+        teachers.add(section.getClassTeacherId());
+      }
+      subjectTeachers.findBySectionId(section.getId()).forEach(link -> teachers.add(link.getTeacherId()));
+    }
+    String sectionLabels = labels.isEmpty() ? "—" : String.join(", ", labels);
+    return new GradeClassView(
+        row.getId(),
+        row.getAcademicYear(),
+        row.getName(),
+        row.getCode(),
+        row.getDescription(),
+        row.getMaxStudents(),
+        row.getStatus(),
+        gradeSections.size(),
+        sectionLabels,
+        students,
+        classTeachers,
+        teachers.size(),
+        row.getCreatedAt(),
+        row.getUpdatedAt());
+  }
+
+  private SectionView sectionView(SchoolGradeClass grade, SchoolGradeSection section, Map<UUID, String> teachers) {
+    int studentCount = (int) enrollments.countBySectionIdAndStatus(section.getId(), "ACTIVE");
+    List<SubjectTeacherLine> lines = new ArrayList<>();
+    for (SectionSubjectTeacher link : subjectTeachers.findBySectionId(section.getId())) {
+      subjects.findById(link.getSubjectId()).ifPresent(sub -> lines.add(new SubjectTeacherLine(
+          sub.getSubjectName(),
+          link.getTeacherId(),
+          teachers.getOrDefault(link.getTeacherId(), "Teacher"))));
+    }
+    UUID ct = section.getClassTeacherId();
+    return new SectionView(
+        section.getId(),
+        section.getClassId(),
+        grade.getName(),
+        section.getName(),
+        section.getRoom(),
+        section.getMaxCapacity(),
+        studentCount,
+        ct,
+        ct == null ? null : teachers.get(ct),
+        section.getStatus(),
+        lines);
+  }
+
+  private SubjectView subjectView(SchoolGradeClass grade, SchoolGradeSubject row) {
+    return new SubjectView(
+        row.getId(),
+        row.getClassId(),
+        grade.getName(),
+        row.getSubjectName(),
+        row.getWeeklyPeriods(),
+        row.getMaxMarks(),
+        row.getPassMarks(),
+        row.isCompulsory());
+  }
+
+  private EnrollmentView enrollmentViewFixed(SchoolGradeClass grade, SchoolGradeSection section, SectionEnrollment row) {
+    Map<UUID, String> names = studentNames();
+    return new EnrollmentView(
+        row.getId(),
+        row.getSectionId(),
+        row.getStudentUserId(),
+        names.getOrDefault(row.getStudentUserId(), "Student"),
+        row.getStatus(),
+        grade.getName() + " - " + section.getName(),
+        grade.getName());
+  }
+
+  private SchoolGradeClass requireClass(UUID id) {
+    return classes.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Class not found"));
+  }
+
+  private SchoolGradeSection requireSection(UUID id) {
+    return sections.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Section not found"));
+  }
+
+  private void requireTeacher(UUID id) {
+    boolean ok = identity.byRole(Role.TEACHER).stream().anyMatch(t -> t.id().equals(id));
+    if (!ok) throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid teacher");
+  }
+
+  private void requireStudent(UUID id) {
+    boolean ok = identity.byRole(Role.STUDENT).stream().anyMatch(t -> t.id().equals(id));
+    if (!ok) throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid student");
+  }
+
+  private Map<UUID, String> teacherNames() {
+    return identity.byRole(Role.TEACHER).stream()
+        .collect(Collectors.toMap(UserInfo::id, u -> label(u), (a, b) -> a));
+  }
+
+  private Map<UUID, String> studentNames() {
+    return identity.byRole(Role.STUDENT).stream()
+        .collect(Collectors.toMap(UserInfo::id, u -> label(u), (a, b) -> a));
+  }
+
+  private static String label(UserInfo user) {
+    if (user.fullName() != null && !user.fullName().isBlank()) return user.fullName();
+    return user.email();
+  }
+
+  private static String clean(String value, int max) {
+    String cleaned = value == null ? "" : value.trim();
+    if (cleaned.isEmpty() || cleaned.length() > max) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid text length");
+    }
+    return cleaned;
+  }
+
+  private static String blankToNull(String value) {
+    if (value == null || value.isBlank()) return null;
+    return value.trim();
+  }
+
+  private static String normalizeClassStatus(String status) {
+    String s = status == null ? "ACTIVE" : status.trim().toUpperCase();
+    if (!Set.of("ACTIVE", "INACTIVE", "ARCHIVED").contains(s)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Status must be ACTIVE, INACTIVE or ARCHIVED");
+    }
+    return s;
+  }
+
+  private static String normalizeSectionStatus(String status) {
+    String s = status == null ? "ACTIVE" : status.trim().toUpperCase();
+    if (!Set.of("ACTIVE", "INACTIVE").contains(s)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Status must be ACTIVE or INACTIVE");
+    }
+    return s;
+  }
+}

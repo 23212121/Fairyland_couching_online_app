@@ -5,10 +5,16 @@ import com.fairyland.academic.domain.HrmAttendance;
 import com.fairyland.academic.domain.HrmHoliday;
 import com.fairyland.academic.domain.HrmLeavePolicy;
 import com.fairyland.academic.domain.HrmLeaveRequest;
+import com.fairyland.academic.domain.HrmObjective;
 import com.fairyland.academic.domain.HrmPost;
 import com.fairyland.academic.domain.HrmReview;
+import com.fairyland.academic.domain.HrmWifiChallenge;
 import com.fairyland.academic.domain.HrmWfhRequest;
 import com.fairyland.academic.dto.HrmDtos.AnnouncementRequest;
+import com.fairyland.academic.dto.HrmDtos.AttendanceSiteView;
+import com.fairyland.academic.dto.HrmDtos.ClockInRequest;
+import com.fairyland.academic.dto.HrmDtos.WifiHandshakeRequest;
+import com.fairyland.academic.dto.HrmDtos.WifiHandshakeResponse;
 import com.fairyland.academic.dto.HrmDtos.AnnouncementView;
 import com.fairyland.academic.dto.HrmDtos.ApproverView;
 import com.fairyland.academic.dto.HrmDtos.AttendanceView;
@@ -23,6 +29,9 @@ import com.fairyland.academic.dto.HrmDtos.LeaveBoard;
 import com.fairyland.academic.dto.HrmDtos.LeaveRequest;
 import com.fairyland.academic.dto.HrmDtos.LeaveView;
 import com.fairyland.academic.dto.HrmDtos.ManageView;
+import com.fairyland.academic.dto.HrmDtos.ObjectiveRequest;
+import com.fairyland.academic.dto.HrmDtos.ObjectiveView;
+import com.fairyland.academic.dto.HrmDtos.ObjectivesBoardView;
 import com.fairyland.academic.dto.HrmDtos.PolicyRequest;
 import com.fairyland.academic.dto.HrmDtos.PolicyView;
 import com.fairyland.academic.dto.HrmDtos.PostRequest;
@@ -36,17 +45,29 @@ import com.fairyland.academic.repo.HrmAttendanceRepository;
 import com.fairyland.academic.repo.HrmHolidayRepository;
 import com.fairyland.academic.repo.HrmLeavePolicyRepository;
 import com.fairyland.academic.repo.HrmLeaveRepository;
+import com.fairyland.academic.repo.HrmObjectiveRepository;
 import com.fairyland.academic.repo.HrmPostRepository;
 import com.fairyland.academic.repo.HrmReviewRepository;
+import com.fairyland.academic.repo.HrmWifiChallengeRepository;
 import com.fairyland.academic.repo.HrmWfhRepository;
+import com.fairyland.academic.util.ClientIpUtils;
+import com.fairyland.academic.util.GeoUtils;
+import jakarta.servlet.http.HttpServletRequest;
+import com.fairyland.common.FairylandProperties;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -62,6 +83,7 @@ public class HrmService {
       new PolicySeed("Compensatory", 6),
       new PolicySeed("Paternity", 15),
       new PolicySeed("Maternity", 90));
+  private static final int SHIFT_MINUTES = 9 * 60;
 
   private final HrmAttendanceRepository attendance;
   private final HrmLeaveRepository leave;
@@ -71,6 +93,9 @@ public class HrmService {
   private final HrmReviewRepository reviews;
   private final HrmLeavePolicyRepository policies;
   private final HrmAnnouncementRepository announcements;
+  private final HrmObjectiveRepository objectives;
+  private final HrmWifiChallengeRepository wifiChallenges;
+  private final FairylandProperties properties;
 
   @Autowired
   public HrmService(
@@ -81,7 +106,10 @@ public class HrmService {
       HrmPostRepository posts,
       HrmReviewRepository reviews,
       HrmLeavePolicyRepository policies,
-      HrmAnnouncementRepository announcements) {
+      HrmAnnouncementRepository announcements,
+      HrmObjectiveRepository objectives,
+      HrmWifiChallengeRepository wifiChallenges,
+      FairylandProperties properties) {
     this.attendance = attendance;
     this.leave = leave;
     this.wfh = wfh;
@@ -90,6 +118,9 @@ public class HrmService {
     this.reviews = reviews;
     this.policies = policies;
     this.announcements = announcements;
+    this.objectives = objectives;
+    this.wifiChallenges = wifiChallenges;
+    this.properties = properties;
   }
 
   public HomeView home(AuthenticatedUser user) {
@@ -121,13 +152,125 @@ public class HrmService {
         wfh.findByPersonIdOrderByCreatedAtDesc(user.id()).stream().map(this::wfhView).toList());
   }
 
+  public AttendanceSiteView attendanceSite(AuthenticatedUser user) {
+    staff(user);
+    FairylandProperties.School site = properties.getSchool();
+    HrmAttendance today = attendance.findByPersonIdAndDay(user.id(), LocalDate.now()).orElse(null);
+    return new AttendanceSiteView(
+        site.getName(),
+        site.getLatitude(),
+        site.getLongitude(),
+        site.getRadiusMeters(),
+        site.isWifiVerificationRequired(),
+        allowedSsids(site),
+        campusIpVerificationEnabled(site),
+        today != null && today.getInTime() != null,
+        today == null ? null : today.getInTime(),
+        today == null ? null : today.getOutTime(),
+        "Server validates GPS and network (mobile Wi-Fi or web campus IP / approved network). Client checks can be spoofed; official attendance is recorded only after server verification.");
+  }
+
   @Transactional
-  public AttendanceView clockIn(AuthenticatedUser user) {
+  public WifiHandshakeResponse wifiHandshake(
+      AuthenticatedUser user, WifiHandshakeRequest body, HttpServletRequest httpRequest) {
+    staff(user);
+    FairylandProperties.School site = properties.getSchool();
+    String ssid = body == null || body.reportedWifiSsid() == null ? "" : body.reportedWifiSsid().trim();
+    String platform =
+        body == null || body.clientPlatform() == null || body.clientPlatform().isBlank()
+            ? "MOBILE"
+            : body.clientPlatform().trim().toUpperCase(Locale.ROOT);
+    boolean webClient = "WEB".equals(platform);
+    String clientIp = ClientIpUtils.resolve(httpRequest);
+    boolean ipVerified = campusIpAllowed(site, clientIp);
+    if (site.isWifiVerificationRequired()) {
+      if (ssid.isEmpty() && webClient && ipVerified) {
+        ssid = "campus-ip";
+      } else if (ssid.isEmpty()) {
+        return new WifiHandshakeResponse(
+            false,
+            null,
+            webClient
+                ? "On web: choose an approved school Wi-Fi network and tap Verify, or use the campus internet connection."
+                : "Connect to school Wi-Fi and report the network name.");
+      } else if (!ssidAllowed(site, ssid)) {
+        return new WifiHandshakeResponse(
+            false,
+            null,
+            "This Wi-Fi network is not on the approved list. Use the school network or contact admin.");
+      }
+    }
+    HrmWifiChallenge row = new HrmWifiChallenge();
+    row.setPersonId(user.id());
+    row.setToken(UUID.randomUUID().toString());
+    row.setExpiresAt(Instant.now().plus(Duration.ofMinutes(10)));
+    row.setConsumed(false);
+    row.setReportedSsid(ssid.isEmpty() ? null : ssid);
+    wifiChallenges.save(row);
+    return new WifiHandshakeResponse(
+        true,
+        row.getToken(),
+        site.isWifiVerificationRequired() ? "School Wi-Fi verified for clock-in." : "Wi-Fi check skipped by policy.");
+  }
+
+  @Transactional
+  public AttendanceView clockIn(AuthenticatedUser user, ClockInRequest body) {
     staff(user);
     HrmAttendance row = today(user);
     if (row.getInTime() != null) {
       throw new ApiException(HttpStatus.CONFLICT, "Already clocked in");
     }
+    FairylandProperties.School site = properties.getSchool();
+    boolean mustValidateLocation = user.role() == Role.TEACHER || site.isStrictGeofence();
+    Double lat = body == null ? null : body.latitude();
+    Double lng = body == null ? null : body.longitude();
+    if (mustValidateLocation && (lat == null || lng == null)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Location is required for clock-in");
+    }
+    boolean locationOk = true;
+    int distanceM = 0;
+    if (lat != null && lng != null) {
+      distanceM = (int) Math.round(GeoUtils.distanceMeters(lat, lng, site.getLatitude(), site.getLongitude()));
+      locationOk = distanceM <= site.getRadiusMeters();
+      row.setCheckInLatitude(lat);
+      row.setCheckInLongitude(lng);
+      row.setServerDistanceMeters(distanceM);
+      row.setLocationVerified(locationOk);
+    }
+    if (mustValidateLocation && !locationOk) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "You are outside the permitted school area (" + distanceM + " m from campus, limit " + site.getRadiusMeters() + " m)");
+    }
+    boolean wifiOk = true;
+    String ssid = body == null || body.reportedWifiSsid() == null ? null : body.reportedWifiSsid().trim();
+    if (site.isWifiVerificationRequired()) {
+      String token = body == null ? null : body.wifiHandshakeToken();
+      if (token == null || token.isBlank()) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Complete school Wi-Fi verification before clock-in");
+      }
+      HrmWifiChallenge challenge =
+          wifiChallenges
+              .findByTokenAndPersonIdAndConsumedFalse(token.trim(), user.id())
+              .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Wi-Fi verification expired or invalid"));
+      if (challenge.getExpiresAt().isBefore(Instant.now())) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Wi-Fi verification expired. Try again on school Wi-Fi.");
+      }
+      if (ssid != null && !ssid.isBlank() && !ssidAllowed(site, ssid)) {
+        wifiOk = false;
+      }
+      challenge.setConsumed(true);
+      wifiChallenges.save(challenge);
+    }
+    row.setWifiVerified(wifiOk);
+    row.setReportedWifiSsid(ssid);
+    row.setVerificationNote(
+        "loc="
+            + (locationOk ? "ok" : "fail")
+            + ",dist="
+            + distanceM
+            + "m,wifi="
+            + (wifiOk ? "ok" : "fail"));
     row.setInTime(LocalTime.now().withNano(0));
     row.setStatus("Present");
     return attendanceView(attendance.save(row));
@@ -237,6 +380,103 @@ public class HrmService {
   public List<ReviewView> reviewList(AuthenticatedUser user) {
     staff(user);
     return reviews.findByPersonIdOrderByReviewDateDesc(user.id()).stream().map(this::reviewView).toList();
+  }
+
+  public ObjectivesBoardView objectivesBoard(AuthenticatedUser user) {
+    staff(user);
+    List<HrmObjective> rows = objectives.findByPersonIdOrderByTimeframeDescDueDateAsc(user.id());
+    List<ObjectiveView> views = rows.stream().map(this::objectiveView).toList();
+    Set<String> timeframes = new LinkedHashSet<>();
+    for (HrmObjective row : rows) {
+      timeframes.add(row.getTimeframe());
+    }
+    if (timeframes.isEmpty()) {
+      timeframes.add(String.valueOf(LocalDate.now().getYear()));
+    }
+    int average = views.isEmpty() ? 0 : (int) Math.round(views.stream().mapToInt(ObjectiveView::progressPercent).average().orElse(0));
+    int notStarted = 0;
+    int onTrack = 0;
+    int atRisk = 0;
+    int closed = 0;
+    int needsAttention = 0;
+    for (ObjectiveView view : views) {
+      switch (normalizeStatus(view.status())) {
+        case "Not started" -> notStarted++;
+        case "On track" -> onTrack++;
+        case "At risk" -> atRisk++;
+        case "Closed" -> closed++;
+        default -> needsAttention++;
+      }
+    }
+    return new ObjectivesBoardView(
+        name(user),
+        average,
+        notStarted,
+        onTrack,
+        atRisk,
+        closed,
+        needsAttention,
+        new ArrayList<>(timeframes),
+        views);
+  }
+
+  @Transactional
+  public ObjectiveView addObjective(AuthenticatedUser user, ObjectiveRequest body) {
+    staff(user);
+    String title = clean(body.title(), 500);
+    if (title == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Objective title is required");
+    }
+    String type = objectiveType(body.objectiveType());
+    String timeframe = timeframe(body.timeframe());
+    String status = objectiveStatus(body.status());
+    String visibility = visibility(body.visibility());
+    LocalDate due = requiredDate(body.dueDate(), "Due date is required");
+    int weight = body.weightPercent() == null ? 0 : body.weightPercent();
+    if (weight < 0 || weight > 100) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Weight must be between 0 and 100");
+    }
+    int progress = body.progressPercent() == null ? 0 : body.progressPercent();
+    if (progress < 0 || progress > 100) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Progress must be between 0 and 100");
+    }
+    int target = body.targetPercent() == null ? 100 : body.targetPercent();
+    if (target < 1 || target > 100) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Target must be between 1 and 100");
+    }
+    HrmObjective row = new HrmObjective();
+    row.setPersonId(user.id());
+    row.setOwnerName(name(user));
+    row.setTitle(title);
+    row.setObjectiveType(type);
+    row.setTimeframe(timeframe);
+    row.setStatus(status);
+    row.setWeightPercent(weight);
+    row.setVisibility(visibility);
+    row.setDueDate(due);
+    row.setProgressPercent(progress);
+    row.setTargetPercent(target);
+    row.setTags(clean(body.tags(), 300));
+    row.setKeyResults(clean(body.keyResults(), 4000));
+    row.setInitiatives(clean(body.initiatives(), 4000));
+    return objectiveView(objectives.save(row));
+  }
+
+  @Transactional
+  public ObjectiveView updateObjectiveProgress(AuthenticatedUser user, UUID id, int progressPercent) {
+    staff(user);
+    if (progressPercent < 0 || progressPercent > 100) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Progress must be between 0 and 100");
+    }
+    HrmObjective row = objectives.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Objective not found"));
+    if (!row.getPersonId().equals(user.id())) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "You can only update your objectives");
+    }
+    row.setProgressPercent(progressPercent);
+    if (progressPercent >= row.getTargetPercent() && !"Closed".equals(row.getStatus())) {
+      row.setStatus("On track");
+    }
+    return objectiveView(objectives.save(row));
   }
 
   @Transactional
@@ -394,6 +634,50 @@ public class HrmService {
     }
   }
 
+  private static List<String> allowedSsids(FairylandProperties.School site) {
+    if (site.getAllowedWifiSsids() == null || site.getAllowedWifiSsids().isBlank()) {
+      return List.of();
+    }
+    return List.of(site.getAllowedWifiSsids().split(",")).stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
+  }
+
+  private static boolean ssidAllowed(FairylandProperties.School site, String ssid) {
+    String normalized = ssid.trim().toLowerCase(Locale.ROOT);
+    if ("campus-ip".equals(normalized)) {
+      return true;
+    }
+    for (String allowed : allowedSsids(site)) {
+      if (allowed.toLowerCase(Locale.ROOT).equals(normalized)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean campusIpVerificationEnabled(FairylandProperties.School site) {
+    return !allowedPublicIps(site).isEmpty();
+  }
+
+  private static List<String> allowedPublicIps(FairylandProperties.School site) {
+    if (site.getAllowedPublicIps() == null || site.getAllowedPublicIps().isBlank()) {
+      return List.of();
+    }
+    return List.of(site.getAllowedPublicIps().split(",")).stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
+  }
+
+  private static boolean campusIpAllowed(FairylandProperties.School site, String clientIp) {
+    if (clientIp == null || clientIp.isBlank()) {
+      return false;
+    }
+    String normalized = clientIp.trim();
+    for (String allowed : allowedPublicIps(site)) {
+      if (allowed.equals(normalized)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private String leaveType(String raw) {
     String value = policyName(raw);
     policyRows();
@@ -435,7 +719,32 @@ public class HrmService {
   }
 
   private AttendanceView attendanceView(HrmAttendance row) {
-    return new AttendanceView(row.getId(), row.getDay(), row.getInTime(), row.getOutTime(), row.getStatus());
+    int worked = workedMinutes(row);
+    int percent = SHIFT_MINUTES <= 0 ? 0 : Math.min(100, (int) Math.round(worked * 100.0 / SHIFT_MINUTES));
+    return new AttendanceView(
+        row.getId(),
+        row.getDay(),
+        row.getInTime(),
+        row.getOutTime(),
+        row.getStatus(),
+        worked,
+        SHIFT_MINUTES,
+        percent);
+  }
+
+  private int workedMinutes(HrmAttendance row) {
+    if (row.getInTime() == null) {
+      return 0;
+    }
+    LocalTime end = row.getOutTime();
+    if (end == null && LocalDate.now().equals(row.getDay())) {
+      end = LocalTime.now().withNano(0);
+    }
+    if (end == null) {
+      return 0;
+    }
+    long minutes = Duration.between(row.getInTime(), end).toMinutes();
+    return (int) Math.max(0, minutes);
   }
 
   private LeaveView leaveView(HrmLeaveRequest row) {
@@ -456,6 +765,88 @@ public class HrmService {
 
   private ReviewView reviewView(HrmReview row) {
     return new ReviewView(row.getId(), row.getReviewDate(), row.getRating(), row.getStrengths(), row.getImprovements(), row.getManagerRemarks(), row.getCreatedAt());
+  }
+
+  private ObjectiveView objectiveView(HrmObjective row) {
+    return new ObjectiveView(
+        row.getId(),
+        row.getTitle(),
+        row.getObjectiveType(),
+        row.getTimeframe(),
+        row.getStatus(),
+        row.getWeightPercent(),
+        row.getVisibility(),
+        row.getOwnerName(),
+        initials(row.getOwnerName()),
+        row.getDueDate(),
+        row.getProgressPercent(),
+        row.getTargetPercent(),
+        lineCount(row.getKeyResults()),
+        lineCount(row.getInitiatives()),
+        row.getTags(),
+        row.getKeyResults(),
+        row.getInitiatives(),
+        row.getCreatedAt());
+  }
+
+  private static int lineCount(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return 0;
+    }
+    int count = 0;
+    for (String line : raw.split("\\R")) {
+      if (!line.isBlank()) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private static String initials(String name) {
+    if (name == null || name.isBlank()) {
+      return "?";
+    }
+    String[] parts = name.trim().split("\\s+");
+    if (parts.length == 1) {
+      return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase(Locale.ROOT);
+    }
+    return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase(Locale.ROOT);
+  }
+
+  private static String objectiveType(String raw) {
+    String value = raw == null ? "" : raw.trim();
+    return switch (value) {
+      case "Business", "Department", "Individual" -> value;
+      default -> "Individual";
+    };
+  }
+
+  private static String objectiveStatus(String raw) {
+    return normalizeStatus(raw == null ? "Not started" : raw.trim());
+  }
+
+  private static String normalizeStatus(String raw) {
+    String value = raw == null ? "" : raw.trim();
+    return switch (value) {
+      case "Not started", "On track", "At risk", "Closed", "Needs attention" -> value;
+      default -> "Needs attention";
+    };
+  }
+
+  private static String visibility(String raw) {
+    String value = raw == null ? "" : raw.trim();
+    return "Team".equals(value) ? "Team" : "Individual";
+  }
+
+  private static String timeframe(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return String.valueOf(LocalDate.now().getYear());
+    }
+    String value = raw.trim();
+    if (value.length() > 20) {
+      return value.substring(0, 20);
+    }
+    return value;
   }
 
   private PolicyView policyView(HrmLeavePolicy row) {

@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -63,15 +64,21 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
   }
 
   Future<void> upload(bool recording) async {
-    final picked = await FilePicker.platform.pickFiles();
-    final path = picked?.files.single.path;
-    if (path == null) return;
-    final title = TextEditingController(text: picked!.files.single.name);
+    final picked = await FilePicker.platform.pickFiles(withData: kIsWeb);
+    final file = picked?.files.single;
+    if (file == null) return;
+    if (kIsWeb && file.bytes == null) {
+      if (mounted) showMessage(context, 'Could not read this file in the browser. Try a smaller video or use MP4.');
+      return;
+    }
+    final path = kIsWeb ? '' : (file.path ?? '');
+    if (!kIsWeb && path.isEmpty) return;
+    final title = TextEditingController(text: file.name);
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(recording ? 'Class recording' : 'Subject material'),
-        content: TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
+        content: AppTextField(label: 'Title', controller: title, prefixIconData: Icons.title),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Upload')),
@@ -82,9 +89,21 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
     try {
       final api = ref.read(apiProvider);
       if (recording) {
-        await api.uploadRecording(widget.id, title.text.trim(), path);
+        await api.uploadRecording(
+          widget.id,
+          title.text.trim(),
+          path,
+          bytes: kIsWeb ? file.bytes : null,
+          filename: file.name,
+        );
       } else {
-        await api.uploadMaterial(widget.id, title.text.trim(), path);
+        await api.uploadMaterial(
+          widget.id,
+          title.text.trim(),
+          path,
+          bytes: kIsWeb ? file.bytes : null,
+          filename: file.name,
+        );
       }
       await load();
     } catch (err) {
@@ -104,7 +123,7 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
+              AppTextField(label: 'Title', controller: title, prefixIconData: Icons.title),
               ListTile(title: const Text('Starts'), subtitle: Text(formatWhen(start.toUtc().toIso8601String())), onTap: () async {
                 final picked = await _pick(context, start);
                 if (picked != null) setLocal(() => start = picked);
@@ -182,10 +201,10 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
     final role = ref.watch(sessionProvider).role;
     final canManage = isAdmin(role) || role == 'TEACHER';
     if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (error != null) return Scaffold(appBar: AppBar(), body: EmptyView(title: error!));
+    if (error != null) return Scaffold(appBar: fairylandAppBar(context, title: 'Subject'), body: EmptyView(title: error!));
     final locked = subject?['locked'] == true;
     return Scaffold(
-      appBar: AppBar(title: Text(subject?['title']?.toString() ?? 'Subject')),
+      appBar: fairylandAppBar(context, title: subject?['title']?.toString() ?? 'Subject'),
       body: RefreshIndicator(
         onRefresh: load,
         child: ListView(

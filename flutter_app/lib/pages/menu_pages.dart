@@ -16,7 +16,7 @@ class MenuScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(appBar: AppBar(title: Text(title)), body: body);
+    return FairylandPageScaffold(title: title, body: body);
   }
 }
 
@@ -230,17 +230,18 @@ class _AskDoubtPageState extends ConsumerState<AskDoubtPage> {
                     if (courses.isEmpty)
                       const Text('Join a course before asking a doubt.')
                     else
-                      DropdownButtonFormField<String>(
-                        initialValue: courseId,
-                        decoration: const InputDecoration(labelText: 'Course'),
+                      AppDropdownField<String>(
+                        label: 'Course',
+                        value: courseId,
+                        prefixIconData: Icons.menu_book_outlined,
                         items: [
                           for (final course in courses)
                             DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course')),
                         ],
                         onChanged: (value) => setState(() => courseId = value),
                       ),
-                    const SizedBox(height: 12),
-                    TextField(controller: text, minLines: 3, maxLines: 6, decoration: const InputDecoration(labelText: 'Your doubt')),
+                    const AppFormFieldGap(),
+                    AppTextField(label: 'Your doubt', controller: text, minLines: 3, maxLines: 6, prefixIconData: Icons.help_outline),
                     const SizedBox(height: 12),
                     FilledButton(onPressed: sending ? null : send, child: const Text('Send')),
                   ],
@@ -407,7 +408,7 @@ class _ScanQrPageState extends State<ScanQrPage> {
           const SizedBox(height: 12),
           const Text('Point a course QR at this screen later, or type the course code printed with it.'),
           const SizedBox(height: 12),
-          TextField(controller: code, decoration: const InputDecoration(labelText: 'Course code')),
+          AppTextField(label: 'Course code', controller: code, prefixIconData: Icons.qr_code_2),
           const SizedBox(height: 12),
           FilledButton(onPressed: open, child: const Text('Open course')),
         ],
@@ -445,7 +446,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: server, decoration: const InputDecoration(labelText: 'Server address')),
+          AppTextField(label: 'Server address', controller: server, prefixIconData: Icons.dns_outlined, helperText: 'API base URL for this device'),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: () async {

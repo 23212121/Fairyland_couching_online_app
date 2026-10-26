@@ -152,7 +152,7 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
         'key': order['keyId'],
         'amount': order['amountPaise'],
         'order_id': order['orderId'],
-        'name': 'Fairyland',
+        'name': 'FAIRYLAND',
         'description': course['title'],
         'currency': 'INR',
         'prefill': {'email': ref.read(sessionProvider).email ?? ''},
@@ -169,14 +169,15 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
       future: future,
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
-          return Scaffold(appBar: AppBar(), body: snapshot.hasError ? EmptyView(title: errorText(snapshot.error!)) : const Center(child: CircularProgressIndicator()));
+          return Scaffold(appBar: fairylandAppBar(context, title: 'Course'), body: snapshot.hasError ? EmptyView(title: errorText(snapshot.error!)) : const Center(child: CircularProgressIndicator()));
         }
         final course = snapshot.data!;
         final subjects = (course['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
         final enrolled = course['enrolled'] == true;
         return Scaffold(
-          appBar: AppBar(
-            title: Text(course['title']?.toString() ?? 'Course'),
+          appBar: fairylandAppBar(
+            context,
+            title: course['title']?.toString() ?? 'Course',
             actions: [
               if (isAdmin(role))
                 IconButton(
@@ -241,9 +242,9 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: title, decoration: const InputDecoration(labelText: 'Subject')),
-            const SizedBox(height: 8),
-            TextField(controller: description, decoration: const InputDecoration(labelText: 'Description')),
+            AppTextField(label: 'Subject', controller: title, prefixIconData: Icons.subject_outlined),
+            const AppFormFieldGap(height: 12),
+            AppTextField(label: 'Description', controller: description, prefixIconData: Icons.notes_outlined),
           ],
         ),
         actions: [
@@ -279,18 +280,20 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<String>(
+                AppDropdownField<String>(
+                  label: 'Teacher',
                   value: teacherId,
+                  prefixIconData: Icons.person_outline,
                   items: [for (final teacher in teachers) DropdownMenuItem(value: teacher['id'].toString(), child: Text(teacher['fullName']?.toString() ?? 'Teacher'))],
                   onChanged: (value) => setLocal(() => teacherId = value),
-                  decoration: const InputDecoration(labelText: 'Teacher'),
                 ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
+                const AppFormFieldGap(height: 12),
+                AppDropdownField<String>(
+                  label: 'Subject',
                   value: subjectId,
+                  prefixIconData: Icons.folder_outlined,
                   items: [for (final subject in subjects) DropdownMenuItem(value: subject['id'].toString(), child: Text(subject['title']?.toString() ?? 'Subject'))],
                   onChanged: (value) => setLocal(() => subjectId = value),
-                  decoration: const InputDecoration(labelText: 'Subject'),
                 ),
               ],
             ),
@@ -366,15 +369,15 @@ class _CourseFormPageState extends ConsumerState<CourseFormPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.existing == null ? 'New course' : 'Edit course')),
+      appBar: fairylandAppBar(context, title: widget.existing == null ? 'New course' : 'Edit course'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: title, decoration: const InputDecoration(labelText: 'Title')),
-          const SizedBox(height: 12),
-          TextField(controller: description, maxLines: 4, decoration: const InputDecoration(labelText: 'Description')),
-          const SizedBox(height: 12),
-          TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price in INR')),
+          AppTextField(label: 'Title', controller: title, isRequired: true, prefixIconData: Icons.title),
+          const AppFormFieldGap(),
+          AppTextField(label: 'Description', controller: description, maxLines: 4, minLines: 2, prefixIconData: Icons.description_outlined),
+          const AppFormFieldGap(),
+          AppTextField(label: 'Price in INR', controller: price, keyboardType: TextInputType.number, prefixIconData: Icons.currency_rupee),
           const SizedBox(height: 12),
           ListTile(title: const Text('Starts'), subtitle: Text(formatWhen(start.toUtc().toIso8601String())), onTap: () => pick(true)),
           ListTile(title: const Text('Ends'), subtitle: Text(formatWhen(end.toUtc().toIso8601String())), onTap: () => pick(false)),
