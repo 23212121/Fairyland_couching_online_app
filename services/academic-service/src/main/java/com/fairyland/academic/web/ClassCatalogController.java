@@ -5,6 +5,10 @@ import com.fairyland.academic.dto.ClassCatalogDtos.CopyClassRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.DashboardView;
 import com.fairyland.academic.dto.ClassCatalogDtos.EnrollStudentRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.EnrollmentView;
+import com.fairyland.academic.dto.ClassCatalogDtos.ExtraClassAttendanceMark;
+import com.fairyland.academic.dto.ClassCatalogDtos.ExtraClassRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.ExtraClassRescheduleRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.ExtraClassView;
 import com.fairyland.academic.dto.ClassCatalogDtos.GradeClassRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.GradeClassView;
 import com.fairyland.academic.dto.ClassCatalogDtos.PagedClassEnrollments;
@@ -19,6 +23,7 @@ import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
 import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
 import com.fairyland.academic.service.ClassCatalogService;
+import com.fairyland.academic.service.ExtraClassService;
 import com.fairyland.web.CurrentUsers;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -26,6 +31,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,11 +47,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClassCatalogController {
   private final ClassCatalogService catalog;
   private final ClassTeacherRosterService teacherRoster;
+  private final ExtraClassService extraClasses;
 
   @Autowired
-  public ClassCatalogController(ClassCatalogService catalog, ClassTeacherRosterService teacherRoster) {
+  public ClassCatalogController(
+      ClassCatalogService catalog, ClassTeacherRosterService teacherRoster, ExtraClassService extraClasses) {
     this.catalog = catalog;
     this.teacherRoster = teacherRoster;
+    this.extraClasses = extraClasses;
   }
 
   @GetMapping("/dashboard")
@@ -171,10 +180,52 @@ public class ClassCatalogController {
     return catalog.createSubject(CurrentUsers.require(request), id, body);
   }
 
+  @GetMapping("/subjects")
+  public List<SubjectView> allSubjects(HttpServletRequest request) {
+    return catalog.listAllSubjects(CurrentUsers.require(request));
+  }
+
   @PutMapping("/subjects/{id}")
   public SubjectView updateSubject(
       @PathVariable UUID id, @Valid @RequestBody SubjectRequest body, HttpServletRequest request) {
     return catalog.updateSubject(CurrentUsers.require(request), id, body);
+  }
+
+  @DeleteMapping("/subjects/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteSubject(@PathVariable UUID id, HttpServletRequest request) {
+    catalog.deleteSubject(CurrentUsers.require(request), id);
+  }
+
+  @GetMapping("/extra-classes")
+  public List<ExtraClassView> extraClasses(
+      @RequestParam(required = false) UUID classId, HttpServletRequest request) {
+    return extraClasses.list(CurrentUsers.require(request), classId);
+  }
+
+  @PostMapping("/extra-classes")
+  @ResponseStatus(HttpStatus.CREATED)
+  public ExtraClassView scheduleExtraClass(
+      @Valid @RequestBody ExtraClassRequest body, HttpServletRequest request) {
+    return extraClasses.schedule(CurrentUsers.require(request), body);
+  }
+
+  @PostMapping("/extra-classes/{id}/status")
+  public ExtraClassView extraClassStatus(
+      @PathVariable UUID id, @RequestParam String value, HttpServletRequest request) {
+    return extraClasses.updateStatus(CurrentUsers.require(request), id, value);
+  }
+
+  @PostMapping("/extra-classes/{id}/reschedule")
+  public ExtraClassView rescheduleExtraClass(
+      @PathVariable UUID id, @Valid @RequestBody ExtraClassRescheduleRequest body, HttpServletRequest request) {
+    return extraClasses.reschedule(CurrentUsers.require(request), id, body);
+  }
+
+  @PutMapping("/extra-classes/{id}/attendance")
+  public ExtraClassView extraClassAttendance(
+      @PathVariable UUID id, @RequestBody List<ExtraClassAttendanceMark> marks, HttpServletRequest request) {
+    return extraClasses.markAttendance(CurrentUsers.require(request), id, marks);
   }
 
   @PostMapping("/sections/{id}/subject-teachers")

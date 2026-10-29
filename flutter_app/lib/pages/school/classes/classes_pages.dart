@@ -28,19 +28,25 @@ mixin ClassCatalogLoader<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   Widget catalogGate(Widget child) {
     if (catalogLoading && catalogClasses.isEmpty) {
-      return const SizedBox.expand(child: Center(child: CircularProgressIndicator()));
+      return const ColoredBox(
+        color: Color(0xFFF4F6F9),
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
     if (catalogError != null && catalogClasses.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              EmptyView(title: 'Could not load classes', detail: catalogError!),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: loadCatalogBase, child: const Text('Retry')),
-            ],
+      return ColoredBox(
+        color: const Color(0xFFF4F6F9),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                EmptyView(title: 'Could not load classes', detail: catalogError!),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: loadCatalogBase, child: const Text('Retry')),
+              ],
+            ),
           ),
         ),
       );
@@ -87,6 +93,7 @@ mixin ClassCatalogLoader<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
 Widget classesPageHeader(BuildContext context, String title, String subtitle, {List<Widget>? actions}) {
   final heading = Column(
+    mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text('Classes â€º $title', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: SchoolTheme.slate)),
@@ -609,158 +616,173 @@ class _ManageClassesPageState extends ConsumerState<ManageClassesPage> with Clas
   Widget build(BuildContext context) {
     final rows = catalogClasses;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        classesPageHeader(
-          context,
-          'Manage Classes',
-          'Search and filter classes. Create Nursery through Class 12, copy structures across years, and archive safely.',
-          actions: [
-            FilledButton.icon(onPressed: () => _openCreate(), icon: const Icon(Icons.add), label: const Text('Create class')),
+    return catalogGate(
+      RefreshIndicator(
+        onRefresh: _reloadClasses,
+        child: ListView(
+          primary: false,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            classesPageHeader(
+              context,
+              'Manage Classes',
+              'Search and filter classes. Create Nursery through Class 12, copy structures across years, and archive safely.',
+              actions: [
+                FilledButton.icon(onPressed: () => _openCreate(), icon: const Icon(Icons.add), label: const Text('Create class')),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 280,
+                    child: AppTextField(
+                      label: 'Search class or code',
+                      controller: searchCtrl,
+                      prefixIconData: Icons.search,
+                      onSubmitted: (_) => _reloadClasses(),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 160,
+                    child: AppDropdownField<String?>(
+                      label: 'Academic year',
+                      value: filterYear,
+                      hint: const Text('All years'),
+                      items: const [
+                        DropdownMenuItem(value: null, child: Text('All years')),
+                        DropdownMenuItem(value: '2025-26', child: Text('2025-26')),
+                        DropdownMenuItem(value: '2026-27', child: Text('2026-27')),
+                        DropdownMenuItem(value: '2027-28', child: Text('2027-28')),
+                      ],
+                      onChanged: (v) {
+                        setState(() => filterYear = v);
+                        _reloadClasses();
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 140,
+                    child: AppDropdownField<String?>(
+                      label: 'Status',
+                      value: filterStatus,
+                      hint: const Text('All'),
+                      items: const [
+                        DropdownMenuItem(value: null, child: Text('All')),
+                        DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
+                        DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
+                        DropdownMenuItem(value: 'ARCHIVED', child: Text('Archived')),
+                      ],
+                      onChanged: (v) {
+                        setState(() => filterStatus = v);
+                        _reloadClasses();
+                      },
+                    ),
+                  ),
+                  FilterChip(
+                    label: const Text('Include archived'),
+                    selected: includeArchived,
+                    onSelected: (v) {
+                      setState(() => includeArchived = v);
+                      _reloadClasses();
+                    },
+                  ),
+                  OutlinedButton(onPressed: _reloadClasses, child: const Text('Apply')),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (catalogError != null)
+              Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(catalogError!, style: const TextStyle(color: AppColors.error))),
+            if (catalogLoading)
+              const Padding(
+                padding: EdgeInsets.all(40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (rows.isEmpty)
+              const EmptyView(title: 'No classes yet', detail: 'Tap Create class to add Nursery through Class 12.')
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('${rows.length} classes', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    const SizedBox(height: 12),
+                    for (final row in rows) ...[
+                      _classCard(row),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ),
+              ),
           ],
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
+      ),
+    );
+  }
+
+  Widget _classCard(Map<String, dynamic> row) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 280,
-                child: AppTextField(
-                  label: 'Search class or code',
-                  controller: searchCtrl,
-                  prefixIconData: Icons.search,
-                  onSubmitted: (_) => _reloadClasses(),
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: AppDropdownField<String?>(
-                  label: 'Academic year',
-                  value: filterYear,
-                  hint: const Text('All years'),
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All years')),
-                    DropdownMenuItem(value: '2025-26', child: Text('2025-26')),
-                    DropdownMenuItem(value: '2026-27', child: Text('2026-27')),
-                    DropdownMenuItem(value: '2027-28', child: Text('2027-28')),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(row['name']?.toString() ?? 'Class', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    const SizedBox(height: 4),
+                    Text('${row['code'] ?? '—'} · ${row['academicYear'] ?? '—'}', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
                   ],
-                  onChanged: (v) {
-                    setState(() => filterYear = v);
-                    _reloadClasses();
-                  },
                 ),
               ),
-              SizedBox(
-                width: 140,
-                child: AppDropdownField<String?>(
-                  label: 'Status',
-                  value: filterStatus,
-                  hint: const Text('All'),
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All')),
-                    DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                    DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
-                    DropdownMenuItem(value: 'ARCHIVED', child: Text('Archived')),
-                  ],
-                  onChanged: (v) {
-                    setState(() => filterStatus = v);
-                    _reloadClasses();
-                  },
-                ),
-              ),
-              FilterChip(
-                label: const Text('Include archived'),
-                selected: includeArchived,
-                onSelected: (v) {
-                  setState(() => includeArchived = v);
-                  _reloadClasses();
-                },
-              ),
-              OutlinedButton(onPressed: _reloadClasses, child: const Text('Apply')),
+              _statusChip(row['status']?.toString() ?? 'ACTIVE'),
             ],
           ),
-        ),
-        const SizedBox(height: 12),
-        if (catalogError != null) Padding(padding: const EdgeInsets.all(20), child: Text(catalogError!, style: const TextStyle(color: AppColors.error))),
-        if (catalogLoading) const Expanded(child: Center(child: CircularProgressIndicator())),
-        if (!catalogLoading)
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _reloadClasses,
-              child: rows.isEmpty
-                  ? ListView(children: const [EmptyView(title: 'No classes yet', detail: 'Tap Create class to add Nursery through Class 12.')])
-                  : ListView(
-                      padding: const EdgeInsets.all(20),
-                      children: [
-                        SchoolDashCard(
-                          title: '${rows.length} classes',
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: DataTable(
-                              headingRowColor: WidgetStateProperty.all(SchoolTheme.teal.withValues(alpha: 0.1)),
-                              columnSpacing: 20,
-                              columns: const [
-                                DataColumn(label: Text('Class')),
-                                DataColumn(label: Text('Sections')),
-                                DataColumn(label: Text('Students')),
-                                DataColumn(label: Text('Class teachers')),
-                                DataColumn(label: Text('Status')),
-                                DataColumn(label: Text('')),
-                              ],
-                              rows: [
-                                for (final row in rows)
-                                  DataRow(cells: [
-                                    DataCell(
-                                      Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Text(row['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                          Text('${row['code']} Â· ${row['academicYear']}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                                        ],
-                                      ),
-                                    ),
-                                    DataCell(Text(row['sectionLabels']?.toString() ?? '${row['sectionCount'] ?? 0}')),
-                                    DataCell(Text('${row['studentCount'] ?? 0}')),
-                                    DataCell(Text('${row['classTeacherCount'] ?? 0} teachers')),
-                                    DataCell(_statusChip(row['status']?.toString() ?? 'ACTIVE')),
-                                    DataCell(
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          TextButton(onPressed: () => _onRowAction('view', row), child: const Text('View')),
-                                          TextButton(onPressed: () => _onRowAction('edit', row), child: const Text('Edit')),
-                                          TextButton(onPressed: () => _onRowAction('sections', row), child: const Text('Sections')),
-                                          PopupMenuButton<String>(
-                                            tooltip: 'More',
-                                            onSelected: (v) => _onRowAction(v, row),
-                                            itemBuilder: (_) => const [
-                                              PopupMenuItem(value: 'subjects', child: Text('Subjects')),
-                                              PopupMenuItem(value: 'students', child: Text('Class students')),
-                                              PopupMenuItem(value: 'teachers', child: Text('Class teachers')),
-                                              PopupMenuDivider(),
-                                              PopupMenuItem(value: 'copy', child: Text('Copy to new year')),
-                                              PopupMenuItem(value: 'archive', child: Text('Archive class')),
-                                            ],
-                                            icon: const Icon(Icons.more_vert),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ]),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
+          const SizedBox(height: 12),
+          Text(
+            'Sections ${row['sectionLabels'] ?? row['sectionCount'] ?? 0}  ·  Students ${row['studentCount'] ?? 0}  ·  Class teachers ${row['classTeacherCount'] ?? 0}',
+            style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
           ),
-      ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              TextButton(onPressed: () => _onRowAction('view', row), child: const Text('View')),
+              TextButton(onPressed: () => _onRowAction('edit', row), child: const Text('Edit')),
+              TextButton(onPressed: () => _onRowAction('sections', row), child: const Text('Sections')),
+              PopupMenuButton<String>(
+                tooltip: 'More',
+                onSelected: (v) => _onRowAction(v, row),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'subjects', child: Text('Subjects')),
+                  PopupMenuItem(value: 'students', child: Text('Class students')),
+                  PopupMenuItem(value: 'teachers', child: Text('Class teachers')),
+                  PopupMenuDivider(),
+                  PopupMenuItem(value: 'copy', child: Text('Copy to new year')),
+                  PopupMenuItem(value: 'archive', child: Text('Archive class')),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -966,537 +988,6 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
             'status': status,
           });
         },
-      ),
-    );
-  }
-}
-
-class ClassesSubjectsPage extends ConsumerStatefulWidget {
-  const ClassesSubjectsPage({super.key});
-
-  @override
-  ConsumerState<ClassesSubjectsPage> createState() => _ClassesSubjectsPageState();
-}
-
-class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with ClassCatalogLoader {
-  String? classId;
-  List<Map<String, dynamic>> subjectRows = [];
-
-  @override
-  void initState() {
-    super.initState();
-    loadCatalogBase().then((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _applyInitialFromRoute();
-      });
-    });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!catalogLoading) _syncFromRoute();
-  }
-
-  void _applyInitialFromRoute() {
-    final qp = GoRouterState.of(context).uri.queryParameters;
-    setState(() => classId = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null));
-    loadSubjects();
-  }
-
-  void _syncFromRoute() {
-    if (!consumeRouteChange()) return;
-    final next = GoRouterState.of(context).uri.queryParameters['classId'] ??
-        (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
-    if (next == classId) return;
-    setState(() => classId = next);
-    loadSubjects();
-  }
-
-  Future<void> loadSubjects() async {
-    final id = classId;
-    if (id == null) return;
-    try {
-      final rows = await ref.read(apiProvider).classCatalogSubjects(id);
-      if (mounted) setState(() => subjectRows = rows);
-    } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
-    }
-  }
-
-  Future<void> _addSubject() async {
-    final id = classId;
-    if (id == null) return;
-    final saved = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => const _SubjectDialog());
-    if (saved == null) return;
-    try {
-      await ref.read(apiProvider).createClassCatalogSubject(id, saved);
-      await loadSubjects();
-    } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
-    }
-  }
-
-  Future<void> _editSubject(Map<String, dynamic> row) async {
-    final saved = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => _SubjectDialog(existing: row));
-    if (saved == null) return;
-    try {
-      await ref.read(apiProvider).updateClassCatalogSubject(row['id'].toString(), saved);
-      await loadSubjects();
-    } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return catalogGate(
-      Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        classesPageHeader(
-          context,
-          'Subjects',
-          'Define subjects, weekly periods, exam marks, and compulsory vs optional. Assign teachers under Class Teachers.',
-          actions: [
-            FilledButton.icon(onPressed: _addSubject, icon: const Icon(Icons.add), label: const Text('Add subject')),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: AppDropdownField<String>(
-            label: 'Class',
-            value: classId,
-            isRequired: catalogClasses.isNotEmpty,
-            items: [for (final c in catalogClasses) DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? ''))],
-            onChanged: (v) {
-              setState(() => classId = v);
-              loadSubjects();
-            },
-          ),
-        ),
-        if (classId == null && !catalogLoading)
-          const Expanded(
-            child: Center(
-              child: EmptyView(
-                title: 'No classes yet',
-                detail: 'Create a class under Classes → Manage, then add subjects here.',
-              ),
-            ),
-          )
-        else
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              for (final s in subjectRows)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    title: Text(s['subjectName']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text('${s['weeklyPeriods']} periods/week Â· max ${s['maxMarks']} Â· pass ${s['passMarks']}'),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        s['compulsory'] == true ? const Chip(label: Text('Compulsory')) : const Chip(label: Text('Optional')),
-                        IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editSubject(s)),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-      ),
-    );
-  }
-}
-
-class _SubjectDialog extends StatefulWidget {
-  const _SubjectDialog({this.existing});
-  final Map<String, dynamic>? existing;
-
-  @override
-  State<_SubjectDialog> createState() => _SubjectDialogState();
-}
-
-class _SubjectDialogState extends State<_SubjectDialog> {
-  late final TextEditingController nameCtrl;
-  late final TextEditingController periodsCtrl;
-  late final TextEditingController maxCtrl;
-  late final TextEditingController passCtrl;
-  late bool compulsory;
-
-  @override
-  void initState() {
-    super.initState();
-    final e = widget.existing;
-    nameCtrl = TextEditingController(text: e?['subjectName']?.toString() ?? '');
-    periodsCtrl = TextEditingController(text: '${e?['weeklyPeriods'] ?? 5}');
-    maxCtrl = TextEditingController(text: '${e?['maxMarks'] ?? 100}');
-    passCtrl = TextEditingController(text: '${e?['passMarks'] ?? 33}');
-    compulsory = e?['compulsory'] != false;
-  }
-
-  @override
-  void dispose() {
-    nameCtrl.dispose();
-    periodsCtrl.dispose();
-    maxCtrl.dispose();
-    passCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.existing == null ? 'Add subject' : 'Edit subject'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppTextField(label: 'Subject name', controller: nameCtrl),
-            const AppFormFieldGap(height: 12),
-            AppTextField(label: 'Weekly periods', controller: periodsCtrl, keyboardType: TextInputType.number),
-            const AppFormFieldGap(height: 12),
-            AppTextField(label: 'Max marks', controller: maxCtrl, keyboardType: TextInputType.number),
-            const AppFormFieldGap(height: 12),
-            AppTextField(label: 'Pass marks', controller: passCtrl, keyboardType: TextInputType.number),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compulsory'), value: compulsory, onChanged: (v) => setState(() => compulsory = v)),
-          ],
-        ),
-      ),
-      actions: classesDialogActions(
-        context: context,
-        onCancel: () => Navigator.pop(context),
-        onConfirm: () => Navigator.pop(context, {
-          'subjectName': nameCtrl.text.trim(),
-          'weeklyPeriods': int.tryParse(periodsCtrl.text.trim()) ?? 5,
-          'maxMarks': int.tryParse(maxCtrl.text.trim()) ?? 100,
-          'passMarks': int.tryParse(passCtrl.text.trim()) ?? 33,
-          'compulsory': compulsory,
-        }),
-      ),
-    );
-  }
-}
-
-class ClassesStudentsPage extends ConsumerStatefulWidget {
-  const ClassesStudentsPage({super.key});
-
-  @override
-  ConsumerState<ClassesStudentsPage> createState() => _ClassesStudentsPageState();
-}
-
-class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with ClassCatalogLoader {
-  String? classId;
-  String? sectionId;
-  String? statusFilter;
-  final searchCtrl = TextEditingController();
-  List<Map<String, dynamic>> sections = [];
-  List<Map<String, dynamic>> enrollments = [];
-  List<Map<String, dynamic>> studentUsers = [];
-  int page = 0;
-  int totalPages = 0;
-  int totalElements = 0;
-  bool loadingRows = false;
-  static const _pageSize = 25;
-
-  @override
-  void initState() {
-    super.initState();
-    loadCatalogBase().then((_) async {
-      try {
-        studentUsers = await ref.read(apiProvider).users(role: 'STUDENT');
-      } catch (_) {}
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
-        final uri = GoRouterState.of(context).uri;
-        classId = uri.queryParameters['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
-        sectionId = uri.queryParameters['sectionId'];
-        await reloadSections();
-        if (mounted) setState(() {});
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    searchCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!catalogLoading) _syncFromRoute();
-  }
-
-  void _syncFromRoute() {
-    if (!consumeRouteChange()) return;
-    final qp = GoRouterState.of(context).uri.queryParameters;
-    final nextClass = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
-    final nextSection = qp['sectionId'];
-    if (nextClass == classId && nextSection == sectionId) return;
-    setState(() {
-      classId = nextClass;
-      sectionId = nextSection;
-    });
-    reloadSections();
-  }
-
-  Future<void> reloadSections() async {
-    final id = classId;
-    if (id == null) return;
-    final secs = await ref.read(apiProvider).classCatalogSections(id);
-    if (!mounted) return;
-    setState(() {
-      sections = secs;
-      if (sectionId == null && secs.isNotEmpty) {
-        sectionId = secs.first['id']?.toString();
-      }
-    });
-    await loadEnrollments(resetPage: true);
-  }
-
-  Future<void> loadEnrollments({bool resetPage = false}) async {
-    final id = classId;
-    if (id == null) return;
-    if (resetPage) page = 0;
-    setState(() => loadingRows = true);
-    try {
-      final data = await ref.read(apiProvider).classCatalogStudentsPage(
-            id,
-            sectionId: sectionId,
-            status: statusFilter,
-            q: searchCtrl.text.trim(),
-            page: page,
-            size: _pageSize,
-          );
-      if (!mounted) return;
-      setState(() {
-        enrollments = List<Map<String, dynamic>>.from(data['content'] as List? ?? []);
-        totalPages = (data['totalPages'] as num?)?.toInt() ?? 0;
-        totalElements = (data['totalElements'] as num?)?.toInt() ?? 0;
-        loadingRows = false;
-      });
-    } catch (err) {
-      if (mounted) {
-        setState(() => loadingRows = false);
-        showMessage(context, errorText(err));
-      }
-    }
-  }
-
-  Future<void> _enroll() async {
-    final sid = sectionId;
-    if (sid == null) {
-      showMessage(context, 'Choose a section first.');
-      return;
-    }
-    final sectionName = sections.where((s) => s['id']?.toString() == sid).map((s) => s['name']?.toString()).firstOrNull;
-    final ok = await showSectionEnrollStudentDialog(
-      context: context,
-      ref: ref,
-      sectionId: sid,
-      studentUsers: studentUsers,
-      sectionLabel: sectionName == null ? null : 'Section $sectionName',
-    );
-    if (ok && mounted) await loadEnrollments(resetPage: true);
-  }
-
-  Future<void> _transfer(Map<String, dynamic> row) async {
-    if (sections.length < 2) {
-      showMessage(context, 'Need at least two sections to transfer.');
-      return;
-    }
-    final fromSection = row['sectionId']?.toString();
-    String? toSection = sections.firstWhere((s) => s['id']?.toString() != fromSection, orElse: () => sections.first)['id']?.toString();
-    await showDialog<void>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Transfer section'),
-          content: AppDropdownField<String>(
-            label: 'Target section',
-            value: toSection,
-            isRequired: true,
-            items: [
-              for (final s in sections)
-                if (s['id']?.toString() != fromSection)
-                  DropdownMenuItem(value: s['id'].toString(), child: Text('Section ${s['name']}')),
-            ],
-            onChanged: (v) => setLocal(() => toSection = v),
-          ),
-          actions: classesDialogActions(
-            context: context,
-            onCancel: () => Navigator.pop(context),
-            confirmLabel: 'Transfer',
-            onConfirm: () async {
-              if (toSection == null) return;
-              Navigator.pop(context);
-              try {
-                await ref.read(apiProvider).transferClassCatalogEnrollment(row['id'].toString(), toSection!);
-                await loadEnrollments();
-              } catch (err) {
-                if (mounted) showMessage(context, errorText(err));
-              }
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return catalogGate(
-      Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        classesPageHeader(
-          context,
-          'Class Students',
-          'Server-paged roster linked to Student Management â€” search, filter, enroll and transfer without duplicating records.',
-          actions: [
-            OutlinedButton(onPressed: () => context.go('${SchoolTheme.managePrefix}/students'), child: const Text('Student management')),
-            OutlinedButton(onPressed: () => showMessage(context, 'Bulk CSV import â€” coming soon.'), child: const Text('Bulk import')),
-            FilledButton.icon(onPressed: _enroll, icon: const Icon(Icons.person_add_alt_1), label: const Text('Enroll')),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              SizedBox(
-                width: 220,
-                child: AppDropdownField<String>(
-                  label: 'Class',
-                  value: classId,
-                  isRequired: catalogClasses.isNotEmpty,
-                  items: [for (final c in catalogClasses) DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? ''))],
-                  onChanged: (v) {
-                    setState(() {
-                      classId = v;
-                      sectionId = null;
-                    });
-                    reloadSections();
-                  },
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: AppDropdownField<String?>(
-                  label: 'Section',
-                  value: sectionId,
-                  hint: const Text('All sections'),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('All sections')),
-                    for (final s in sections) DropdownMenuItem(value: s['id'].toString(), child: Text('Section ${s['name']}')),
-                  ],
-                  onChanged: (v) {
-                    setState(() => sectionId = v);
-                    loadEnrollments(resetPage: true);
-                  },
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: AppDropdownField<String?>(
-                  label: 'Status',
-                  value: statusFilter,
-                  hint: const Text('All'),
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All')),
-                    DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                    DropdownMenuItem(value: 'TRANSFERRED', child: Text('Transferred')),
-                    DropdownMenuItem(value: 'GRADUATED', child: Text('Graduated')),
-                    DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
-                  ],
-                  onChanged: (v) {
-                    setState(() => statusFilter = v);
-                    loadEnrollments(resetPage: true);
-                  },
-                ),
-              ),
-              SizedBox(
-                width: 260,
-                child: AppTextField(
-                  label: 'Search name, admission no., ID',
-                  controller: searchCtrl,
-                  prefixIconData: Icons.search,
-                  onSubmitted: (_) => loadEnrollments(resetPage: true),
-                ),
-              ),
-              OutlinedButton(onPressed: () => loadEnrollments(resetPage: true), child: const Text('Search')),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-          child: Text('$totalElements students Â· page ${page + 1} of ${totalPages == 0 ? 1 : totalPages}', style: TextStyle(color: Colors.grey.shade700)),
-        ),
-        Expanded(
-          child: loadingRows
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    if (enrollments.isEmpty) const EmptyView(title: 'No students', detail: 'Enroll existing students from Student Management.'),
-                    for (final e in enrollments)
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          title: Text(e['studentName']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text(
-                            '${e['studentCode'] ?? 'â€”'} Â· Section ${e['sectionName']} Â· ${e['status']}',
-                          ),
-                          trailing: PopupMenuButton<String>(
-                            onSelected: (v) {
-                              if (v == 'transfer') _transfer(e);
-                              if (v == 'profile') context.go('${SchoolTheme.managePrefix}/students');
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'profile', child: Text('Open student profile')),
-                              PopupMenuItem(value: 'transfer', child: Text('Transfer section')),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (totalPages > 1)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            onPressed: page > 0
-                                ? () {
-                                    page--;
-                                    loadEnrollments();
-                                  }
-                                : null,
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          Text('Page ${page + 1} / $totalPages'),
-                          IconButton(
-                            onPressed: page + 1 < totalPages
-                                ? () {
-                                    page++;
-                                    loadEnrollments();
-                                  }
-                                : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-        ),
-      ],
       ),
     );
   }

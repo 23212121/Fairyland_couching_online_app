@@ -26,9 +26,22 @@ public interface SectionEnrollmentRepository extends JpaRepository<SectionEnroll
       WHERE e.sectionId IN :sectionIds
         AND (:sectionId IS NULL OR e.sectionId = :sectionId)
         AND (:status IS NULL OR e.status = :status)
-        AND (:userIds IS NULL OR e.studentUserId IN :userIds)
       """)
   Page<SectionEnrollment> searchForClass(
+      @Param("sectionIds") Collection<UUID> sectionIds,
+      @Param("sectionId") UUID sectionId,
+      @Param("status") String status,
+      Pageable pageable);
+
+  @Query(
+      """
+      SELECT e FROM SectionEnrollment e
+      WHERE e.sectionId IN :sectionIds
+        AND (:sectionId IS NULL OR e.sectionId = :sectionId)
+        AND (:status IS NULL OR e.status = :status)
+        AND e.studentUserId IN :userIds
+      """)
+  Page<SectionEnrollment> searchForClassAndUsers(
       @Param("sectionIds") Collection<UUID> sectionIds,
       @Param("sectionId") UUID sectionId,
       @Param("status") String status,

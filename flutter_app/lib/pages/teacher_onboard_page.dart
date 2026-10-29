@@ -422,11 +422,9 @@ class _TeacherBoardTable extends StatelessWidget {
             ),
           ),
           const Divider(height: 1, color: _border),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: 1300,
-              child: Column(
+          AppTableScroll(
+            minWidth: 1300,
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
@@ -463,7 +461,6 @@ class _TeacherBoardTable extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
           ),
         ],
       ),

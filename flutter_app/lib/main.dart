@@ -21,6 +21,8 @@ import 'pages/school/school_management_shell.dart';
 import 'pages/school/class_timetable_page.dart';
 import 'pages/school/classes/classes_pages.dart';
 import 'pages/school/classes/classes_sections_page.dart';
+import 'pages/school/classes/classes_students_page.dart';
+import 'pages/school/classes/classes_subjects_page.dart';
 import 'pages/school/school_navigation_menus_page.dart';
 import 'pages/school/school_module_pages.dart';
 import 'pages/school/teacher_attendance_clock_page.dart';
@@ -252,7 +254,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/hrm/:section',
         builder: (_, state) => HrmPage(section: state.pathParameters['section'] ?? 'home'),
       ),
-      GoRoute(path: '/hrm', redirect: (_, __) => '/hrm/home'),
+      GoRoute(path: '/hrm', redirect: (_, __) => '/hrm/attendance'),
       GoRoute(path: '/course/:id', builder: (_, state) => CourseDetailPage(id: state.pathParameters['id']!)),
       GoRoute(
         path: '/course-form',
@@ -299,6 +301,7 @@ class FairylandApp extends ConsumerWidget {
       title: 'FAIRYLAND',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
+      scrollBehavior: const AppScrollBehavior(),
       routerConfig: router,
     );
   }

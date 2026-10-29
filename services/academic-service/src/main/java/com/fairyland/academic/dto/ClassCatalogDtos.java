@@ -81,7 +81,12 @@ public final class ClassCatalogDtos {
 
   public record SubjectRequest(
       @NotBlank String subjectName,
+      String subjectCode,
+      String subjectType,
       @NotNull @Min(1) @Max(40) Integer weeklyPeriods,
+      @Min(10) @Max(180) Integer durationMinutes,
+      UUID defaultTeacherId,
+      String description,
       @NotNull @Min(1) @Max(1000) Integer maxMarks,
       @NotNull @Min(0) @Max(1000) Integer passMarks,
       boolean compulsory) {}
@@ -90,11 +95,67 @@ public final class ClassCatalogDtos {
       UUID id,
       UUID classId,
       String className,
+      String academicYear,
       String subjectName,
+      String subjectCode,
+      String subjectType,
       int weeklyPeriods,
+      int durationMinutes,
+      int weeklyMinutes,
+      UUID defaultTeacherId,
+      String teacherName,
+      String description,
       int maxMarks,
       int passMarks,
       boolean compulsory) {}
+
+  public record ExtraClassRequest(
+      @NotNull UUID classId,
+      UUID subjectId,
+      @NotNull UUID teacherId,
+      @NotBlank String purpose,
+      @NotBlank String sessionDate,
+      @NotBlank String startTime,
+      @NotBlank String endTime,
+      String room,
+      boolean selectAllStudents,
+      List<UUID> studentUserIds,
+      boolean notifyStudents,
+      boolean notifyParents,
+      String notes) {}
+
+  public record ExtraClassRescheduleRequest(
+      @NotBlank String sessionDate,
+      @NotBlank String startTime,
+      @NotBlank String endTime,
+      String room) {}
+
+  public record ExtraClassAttendanceMark(UUID studentUserId, boolean present) {}
+
+  public record ExtraClassStudentView(UUID studentUserId, String studentName, String studentCode, boolean present) {}
+
+  public record ExtraClassView(
+      UUID id,
+      UUID classId,
+      String className,
+      UUID subjectId,
+      String subjectName,
+      UUID teacherId,
+      String teacherName,
+      String purpose,
+      String sessionDate,
+      String startTime,
+      String endTime,
+      String room,
+      String status,
+      boolean selectAllStudents,
+      boolean notifyStudents,
+      boolean notifyParents,
+      String notes,
+      boolean conflict,
+      String conflictDetail,
+      int studentCount,
+      List<ExtraClassStudentView> students) {}
 
   public record AssignSubjectTeacherRequest(@NotNull UUID subjectId, @NotNull UUID teacherId) {}
 

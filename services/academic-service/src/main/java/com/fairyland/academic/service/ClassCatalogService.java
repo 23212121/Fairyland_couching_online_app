@@ -3,6 +3,7 @@ package com.fairyland.academic.service;
 import com.fairyland.academic.domain.SchoolGradeClass;
 import com.fairyland.academic.domain.SchoolGradeSection;
 import com.fairyland.academic.domain.SchoolGradeSubject;
+import com.fairyland.academic.domain.SchoolSubjectMaster;
 import com.fairyland.academic.domain.SectionEnrollment;
 import com.fairyland.academic.domain.SectionSubjectTeacher;
 import com.fairyland.academic.domain.StudentRecord;
@@ -25,14 +26,17 @@ import com.fairyland.academic.dto.ClassCatalogDtos.SubjectTeacherLine;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
 import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
+import com.fairyland.academic.repo.SchoolExtraClassRepository;
 import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
 import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
+import com.fairyland.academic.repo.SchoolSubjectMasterRepository;
 import com.fairyland.academic.repo.SectionEnrollmentRepository;
 import com.fairyland.academic.repo.SectionSubjectTeacherRepository;
 import com.fairyland.academic.repo.StudentRecordRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
@@ -58,9 +62,11 @@ public class ClassCatalogService {
   private final SchoolGradeClassRepository classes;
   private final SchoolGradeSectionRepository sections;
   private final SchoolGradeSubjectRepository subjects;
+  private final SchoolSubjectMasterRepository subjectMasters;
   private final SectionEnrollmentRepository enrollments;
   private final SectionSubjectTeacherRepository subjectTeachers;
   private final StudentRecordRepository studentRecords;
+  private final SchoolExtraClassRepository extraClasses;
   private final IdentityClient identity;
 
   @Autowired
@@ -68,16 +74,20 @@ public class ClassCatalogService {
       SchoolGradeClassRepository classes,
       SchoolGradeSectionRepository sections,
       SchoolGradeSubjectRepository subjects,
+      SchoolSubjectMasterRepository subjectMasters,
       SectionEnrollmentRepository enrollments,
       SectionSubjectTeacherRepository subjectTeachers,
       StudentRecordRepository studentRecords,
+      SchoolExtraClassRepository extraClasses,
       IdentityClient identity) {
     this.classes = classes;
     this.sections = sections;
     this.subjects = subjects;
+    this.subjectMasters = subjectMasters;
     this.enrollments = enrollments;
     this.subjectTeachers = subjectTeachers;
     this.studentRecords = studentRecords;
+    this.extraClasses = extraClasses;
     this.identity = identity;
   }
 
@@ -211,7 +221,13 @@ public class ClassCatalogService {
       SchoolGradeSubject newSub = new SchoolGradeSubject();
       newSub.setClassId(copy.getId());
       newSub.setSubjectName(sub.getSubjectName());
+      newSub.setSubjectMasterId(sub.getSubjectMasterId());
+      newSub.setSubjectCode(sub.getSubjectCode());
+      newSub.setSubjectType(sub.getSubjectType() == null ? "REGULAR" : sub.getSubjectType());
       newSub.setWeeklyPeriods(sub.getWeeklyPeriods());
+      newSub.setDurationMinutes(sub.getDurationMinutes() <= 0 ? 40 : sub.getDurationMinutes());
+      newSub.setDefaultTeacherId(sub.getDefaultTeacherId());
+      newSub.setDescription(sub.getDescription());
       newSub.setMaxMarks(sub.getMaxMarks());
       newSub.setPassMarks(sub.getPassMarks());
       newSub.setCompulsory(sub.isCompulsory());
@@ -296,8 +312,30 @@ public class ClassCatalogService {
   public List<SubjectView> listSubjects(AuthenticatedUser user, UUID classId) {
     AccessGuard.requireTeacherOrAdmin(user);
     SchoolGradeClass grade = requireClass(classId);
+    Map<UUID, String> names = teacherNames();
+    Map<UUID, UUID> teacherBySubject = teacherBySubject();
     return subjects.findByClassIdOrderBySubjectNameAsc(classId).stream()
-        .map(s -> subjectView(grade, s))
+        .map(s -> subjectView(grade, s, names, teacherBySubject))
+        .toList();
+  }
+
+  public List<SubjectView> listAllSubjects(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    Map<UUID, SchoolGradeClass> grades = classes.findAll().stream()
+        .collect(Collectors.toMap(SchoolGradeClass::getId, g -> g));
+    Map<UUID, String> names = teacherNames();
+    Map<UUID, UUID> teacherBySubject = teacherBySubject();
+    return subjects.findAll().stream()
+        .sorted(Comparator.comparing(SchoolGradeSubject::getSubjectName, String.CASE_INSENSITIVE_ORDER))
+        .map(s -> {
+          SchoolGradeClass grade = grades.get(s.getClassId());
+          if (grade == null) {
+            grade = new SchoolGradeClass();
+            grade.setName("—");
+            grade.setAcademicYear("");
+          }
+          return subjectView(grade, s, names, teacherBySubject);
+        })
         .toList();
   }
 
@@ -306,13 +344,10 @@ public class ClassCatalogService {
     AccessGuard.requireAdmin(user);
     SchoolGradeClass grade = requireClass(classId);
     SchoolGradeSubject row = new SchoolGradeSubject();
-    row.setClassId(classId);
-    row.setSubjectName(clean(body.subjectName(), 120));
-    row.setWeeklyPeriods(body.weeklyPeriods());
-    row.setMaxMarks(body.maxMarks());
-    row.setPassMarks(body.passMarks());
-    row.setCompulsory(body.compulsory());
-    return subjectView(grade, subjects.save(row));
+    applySubject(row, classId, body);
+    SchoolGradeSubject saved = subjects.save(row);
+    assignDefaultTeacherToSections(saved);
+    return subjectView(grade, saved, teacherNames(), teacherBySubject());
   }
 
   @Transactional
@@ -321,12 +356,22 @@ public class ClassCatalogService {
     SchoolGradeSubject row = subjects.findById(subjectId)
         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
     SchoolGradeClass grade = requireClass(row.getClassId());
-    row.setSubjectName(clean(body.subjectName(), 120));
-    row.setWeeklyPeriods(body.weeklyPeriods());
-    row.setMaxMarks(body.maxMarks());
-    row.setPassMarks(body.passMarks());
-    row.setCompulsory(body.compulsory());
-    return subjectView(grade, subjects.save(row));
+    applySubject(row, row.getClassId(), body);
+    SchoolGradeSubject saved = subjects.save(row);
+    assignDefaultTeacherToSections(saved);
+    return subjectView(grade, saved, teacherNames(), teacherBySubject());
+  }
+
+  @Transactional
+  public void deleteSubject(AuthenticatedUser user, UUID subjectId) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeSubject row = subjects.findById(subjectId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    if (extraClasses.countBySubjectId(subjectId) > 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Remove extra classes for this subject first");
+    }
+    subjectTeachers.deleteBySubjectId(subjectId);
+    subjects.delete(row);
   }
 
   public PagedClassEnrollments searchClassStudents(
@@ -362,12 +407,10 @@ public class ClassCatalogService {
     }
     int safeSize = Math.min(Math.max(size, 1), 100);
     int safePage = Math.max(page, 0);
-    Page<SectionEnrollment> result = enrollments.searchForClass(
-        sectionIds,
-        sectionId,
-        statusFilter,
-        userIds,
-        PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "enrolledAt")));
+    Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "enrolledAt"));
+    Page<SectionEnrollment> result = userIds == null
+        ? enrollments.searchForClass(sectionIds, sectionId, statusFilter, pageable)
+        : enrollments.searchForClassAndUsers(sectionIds, sectionId, statusFilter, userIds, pageable);
     Map<UUID, SchoolGradeSection> sectionById = classSections.stream()
         .collect(Collectors.toMap(SchoolGradeSection::getId, s -> s));
     Map<UUID, String> names = studentNames();
@@ -563,16 +606,112 @@ public class ClassCatalogService {
         lines);
   }
 
-  private SubjectView subjectView(SchoolGradeClass grade, SchoolGradeSubject row) {
+  private void applySubject(SchoolGradeSubject row, UUID classId, SubjectRequest body) {
+    String name = clean(body.subjectName(), 120);
+    String code = subjectCode(name, body.subjectCode());
+    String type = normalizeSubjectType(body.subjectType());
+    int duration = body.durationMinutes() == null ? 40 : body.durationMinutes();
+    SchoolSubjectMaster master = upsertSubjectMaster(name, code, body.description());
+    row.setClassId(classId);
+    row.setSubjectMasterId(master.getId());
+    row.setSubjectName(name);
+    row.setSubjectCode(code);
+    row.setSubjectType(type);
+    row.setWeeklyPeriods(body.weeklyPeriods());
+    row.setDurationMinutes(duration);
+    row.setDefaultTeacherId(body.defaultTeacherId());
+    row.setDescription(blankToNull(body.description()));
+    row.setMaxMarks(body.maxMarks());
+    row.setPassMarks(body.passMarks());
+    row.setCompulsory(body.compulsory());
+    if (body.defaultTeacherId() != null) {
+      requireTeacher(body.defaultTeacherId());
+    }
+  }
+
+  private SchoolSubjectMaster upsertSubjectMaster(String name, String code, String description) {
+    SchoolSubjectMaster master = subjectMasters.findByCodeIgnoreCase(code)
+        .or(() -> subjectMasters.findByNameIgnoreCase(name))
+        .orElseGet(SchoolSubjectMaster::new);
+    master.setName(name);
+    master.setCode(code);
+    if (description != null && !description.isBlank()) {
+      master.setDescription(description.trim());
+    }
+    return subjectMasters.save(master);
+  }
+
+  private void assignDefaultTeacherToSections(SchoolGradeSubject subject) {
+    UUID teacherId = subject.getDefaultTeacherId();
+    if (teacherId == null) {
+      return;
+    }
+    for (SchoolGradeSection section : sections.findByClassIdOrderByNameAsc(subject.getClassId())) {
+      SectionSubjectTeacher link = subjectTeachers.findBySectionId(section.getId()).stream()
+          .filter(row -> row.getSubjectId().equals(subject.getId()))
+          .findFirst()
+          .orElseGet(SectionSubjectTeacher::new);
+      link.setSectionId(section.getId());
+      link.setSubjectId(subject.getId());
+      link.setTeacherId(teacherId);
+      subjectTeachers.save(link);
+    }
+  }
+
+  private Map<UUID, UUID> teacherBySubject() {
+    Map<UUID, UUID> map = new java.util.HashMap<>();
+    for (SectionSubjectTeacher link : subjectTeachers.findAll()) {
+      map.putIfAbsent(link.getSubjectId(), link.getTeacherId());
+    }
+    return map;
+  }
+
+  private SubjectView subjectView(
+      SchoolGradeClass grade, SchoolGradeSubject row, Map<UUID, String> names, Map<UUID, UUID> teacherBySubject) {
+    UUID teacherId = row.getDefaultTeacherId() != null
+        ? row.getDefaultTeacherId()
+        : teacherBySubject.get(row.getId());
+    String type = row.getSubjectType() == null || row.getSubjectType().isBlank() ? "REGULAR" : row.getSubjectType();
+    int duration = row.getDurationMinutes() <= 0 ? 40 : row.getDurationMinutes();
+    String code = row.getSubjectCode() == null || row.getSubjectCode().isBlank()
+        ? subjectCode(row.getSubjectName(), null)
+        : row.getSubjectCode();
     return new SubjectView(
         row.getId(),
         row.getClassId(),
         grade.getName(),
+        grade.getAcademicYear(),
         row.getSubjectName(),
+        code,
+        type,
         row.getWeeklyPeriods(),
+        duration,
+        row.getWeeklyPeriods() * duration,
+        teacherId,
+        teacherId == null ? null : names.get(teacherId),
+        row.getDescription(),
         row.getMaxMarks(),
         row.getPassMarks(),
         row.isCompulsory());
+  }
+
+  private static String subjectCode(String name, String provided) {
+    if (provided != null && !provided.isBlank()) {
+      return provided.trim().toUpperCase();
+    }
+    String compact = name.replaceAll("[^A-Za-z]", "").toUpperCase();
+    if (compact.length() <= 4) {
+      return compact.isEmpty() ? "SUBJ" : compact;
+    }
+    return compact.substring(0, 4);
+  }
+
+  private static String normalizeSubjectType(String type) {
+    String value = type == null || type.isBlank() ? "REGULAR" : type.trim().toUpperCase();
+    if (!Set.of("REGULAR", "EXTRA").contains(value)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Subject type must be Regular or Extra");
+    }
+    return value;
   }
 
   private EnrollmentView enrollmentViewFixed(SchoolGradeClass grade, SchoolGradeSection section, SectionEnrollment row) {

@@ -39,6 +39,66 @@ String formatDurationMinutes(int minutes) {
   return '${h}h ${m}m';
 }
 
+String formatHoursMinutes(int minutes) {
+  final safe = minutes < 0 ? 0 : minutes;
+  return '${safe ~/ 60}h ${safe % 60}m';
+}
+
+String leaveTypeLabel(String? type) {
+  final raw = (type ?? 'Leave').trim();
+  if (raw.isEmpty) return 'Leave';
+  switch (raw.toLowerCase()) {
+    case 'casual':
+      return 'Casual Leave';
+    case 'sick':
+      return 'Sick Leave';
+    case 'earned':
+      return 'Earned Leave';
+    case 'compensatory':
+    case 'comp offs':
+    case 'comp off':
+      return 'Comp Offs';
+    case 'paternity':
+      return 'Paternity Leave';
+    case 'maternity':
+      return 'Maternity Leave';
+    default:
+      return raw;
+  }
+}
+
+String formatLeaveLongDate(dynamic value) {
+  if (value == null) return '';
+  final parsed = DateTime.tryParse(value.toString());
+  if (parsed == null) return value.toString();
+  final local = parsed.toLocal();
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+  return '${local.day.toString().padLeft(2, '0')} ${months[local.month - 1]} ${local.year}';
+}
+
+String formatLeaveRange(dynamic fromRaw, dynamic toRaw) {
+  final from = DateTime.tryParse(fromRaw?.toString() ?? '');
+  if (from == null) return '';
+  final to = DateTime.tryParse(toRaw?.toString() ?? '') ?? from;
+  final days = to.difference(from).inDays.abs() + 1;
+  final dayLabel = days == 1 ? '1 day' : '$days days';
+  if (from.year == to.year && from.month == to.month && from.day == to.day) {
+    return '${formatLeaveLongDate(from)} ($dayLabel)';
+  }
+  if (from.year == to.year) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+    return '${from.day.toString().padLeft(2, '0')} ${months[from.month - 1]} - ${to.day.toString().padLeft(2, '0')} ${months[to.month - 1]} ${to.year} ($dayLabel)';
+  }
+  return '${formatLeaveLongDate(from)} - ${formatLeaveLongDate(to)} ($dayLabel)';
+}
+
+int leaveDayCount(dynamic fromRaw, dynamic toRaw) {
+  final from = DateTime.tryParse(fromRaw?.toString() ?? '');
+  final to = DateTime.tryParse(toRaw?.toString() ?? '') ?? from;
+  if (from == null || to == null) return 0;
+  return to.difference(from).inDays.abs() + 1;
+}
+
 String formatWhen(dynamic value) {
   if (value == null) return '';
   final parsed = DateTime.tryParse(value.toString());

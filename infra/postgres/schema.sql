@@ -722,10 +722,69 @@ CREATE TABLE IF NOT EXISTS hrm_leave_requests (
   reason varchar(500),
   status varchar(20) NOT NULL,
   approver_remarks varchar(500),
-  created_at timestamptz NOT NULL
+  public_code varchar(20),
+  department varchar(80),
+  original_from_date date,
+  original_to_date date,
+  approved_from_date date,
+  approved_to_date date,
+  manager_status varchar(20),
+  manager_remarks varchar(500),
+  manager_id uuid,
+  manager_name varchar(160),
+  manager_acted_at timestamptz,
+  admin_override boolean NOT NULL DEFAULT false,
+  last_actor_id uuid,
+  last_actor_name varchar(160),
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz
 );
 
 CREATE INDEX IF NOT EXISTS hrm_leave_person_idx ON hrm_leave_requests (person_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS hrm_leave_days (
+  id uuid PRIMARY KEY,
+  request_id uuid NOT NULL,
+  person_id uuid NOT NULL,
+  day date NOT NULL,
+  day_status varchar(20) NOT NULL,
+  CONSTRAINT hrm_leave_days_request_day_uk UNIQUE (request_id, day)
+);
+
+CREATE INDEX IF NOT EXISTS hrm_leave_days_person_idx ON hrm_leave_days (person_id, day);
+
+CREATE TABLE IF NOT EXISTS hrm_leave_audit (
+  id uuid PRIMARY KEY,
+  request_id uuid NOT NULL,
+  action varchar(40) NOT NULL,
+  actor_id uuid NOT NULL,
+  actor_name varchar(160) NOT NULL,
+  actor_role varchar(40) NOT NULL,
+  admin_override boolean NOT NULL DEFAULT false,
+  previous_status varchar(20),
+  new_status varchar(20),
+  previous_from_date date,
+  previous_to_date date,
+  new_from_date date,
+  new_to_date date,
+  reason varchar(800),
+  notified_employee boolean NOT NULL DEFAULT false,
+  notified_manager boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS hrm_leave_audit_request_idx ON hrm_leave_audit (request_id, created_at);
+
+CREATE TABLE IF NOT EXISTS hrm_leave_balance_tx (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  leave_type varchar(40) NOT NULL,
+  year integer NOT NULL,
+  delta_days integer NOT NULL,
+  request_id uuid,
+  reason varchar(200),
+  created_at timestamptz NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS hrm_wfh_requests (
   id uuid PRIMARY KEY,
@@ -816,18 +875,41 @@ CREATE TABLE IF NOT EXISTS school_grade_sections (
 
 CREATE INDEX IF NOT EXISTS school_grade_sections_class_idx ON school_grade_sections (class_id);
 
+CREATE TABLE IF NOT EXISTS school_subject_master (
+  id uuid PRIMARY KEY,
+  name varchar(120) NOT NULL,
+  code varchar(32) NOT NULL,
+  description varchar(500),
+  CONSTRAINT school_subject_master_code_uk UNIQUE (code),
+  CONSTRAINT school_subject_master_name_uk UNIQUE (name)
+);
+
 CREATE TABLE IF NOT EXISTS school_grade_subjects (
   id uuid PRIMARY KEY,
   class_id uuid NOT NULL,
+  subject_master_id uuid,
   subject_name varchar(120) NOT NULL,
+  subject_code varchar(32),
+  subject_type varchar(16) NOT NULL DEFAULT 'REGULAR',
   weekly_periods int NOT NULL DEFAULT 5,
+  duration_minutes int NOT NULL DEFAULT 40,
+  default_teacher_id uuid,
+  description varchar(500),
   max_marks int NOT NULL DEFAULT 100,
   pass_marks int NOT NULL DEFAULT 33,
   compulsory boolean NOT NULL DEFAULT true,
-  CONSTRAINT school_grade_subjects_class_name_uk UNIQUE (class_id, subject_name)
+  CONSTRAINT school_grade_subjects_class_name_uk UNIQUE (class_id, subject_name),
+  CONSTRAINT school_grade_subjects_type_check CHECK (subject_type IN ('REGULAR', 'EXTRA'))
 );
 
 CREATE INDEX IF NOT EXISTS school_grade_subjects_class_idx ON school_grade_subjects (class_id);
+
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS subject_master_id uuid;
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS subject_code varchar(32);
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS subject_type varchar(16) NOT NULL DEFAULT 'REGULAR';
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS duration_minutes int NOT NULL DEFAULT 40;
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS default_teacher_id uuid;
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS description varchar(500);
 
 CREATE TABLE IF NOT EXISTS school_section_subject_teachers (
   id uuid PRIMARY KEY,
@@ -848,6 +930,48 @@ CREATE TABLE IF NOT EXISTS school_section_enrollments (
 );
 
 CREATE INDEX IF NOT EXISTS school_section_enrollments_student_idx ON school_section_enrollments (student_user_id);
+
+CREATE TABLE IF NOT EXISTS school_extra_classes (
+  id uuid PRIMARY KEY,
+  class_id uuid NOT NULL,
+  subject_id uuid,
+  teacher_id uuid NOT NULL,
+  purpose varchar(40) NOT NULL,
+  session_date date NOT NULL,
+  start_time varchar(5) NOT NULL,
+  end_time varchar(5) NOT NULL,
+  room varchar(64),
+  status varchar(20) NOT NULL DEFAULT 'SCHEDULED',
+  select_all_students boolean NOT NULL DEFAULT true,
+  notify_students boolean NOT NULL DEFAULT true,
+  notify_parents boolean NOT NULL DEFAULT true,
+  notes varchar(1000),
+  notified_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT school_extra_classes_purpose_check CHECK (purpose IN ('REVISION', 'REMEDIAL', 'DOUBT', 'EXAM_PREP')),
+  CONSTRAINT school_extra_classes_status_check CHECK (status IN ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'RESCHEDULED'))
+);
+
+CREATE INDEX IF NOT EXISTS school_extra_classes_class_idx ON school_extra_classes (class_id, session_date);
+CREATE INDEX IF NOT EXISTS school_extra_classes_teacher_idx ON school_extra_classes (teacher_id, session_date);
+
+CREATE TABLE IF NOT EXISTS school_extra_class_students (
+  id uuid PRIMARY KEY,
+  extra_class_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  CONSTRAINT school_extra_class_students_uk UNIQUE (extra_class_id, student_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS school_extra_class_students_class_idx ON school_extra_class_students (extra_class_id);
+
+CREATE TABLE IF NOT EXISTS school_extra_class_attendance (
+  id uuid PRIMARY KEY,
+  extra_class_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  present boolean NOT NULL DEFAULT false,
+  marked_at timestamptz,
+  CONSTRAINT school_extra_class_attendance_uk UNIQUE (extra_class_id, student_user_id)
+);
 
 SELECT refresh_schema_columns();
 

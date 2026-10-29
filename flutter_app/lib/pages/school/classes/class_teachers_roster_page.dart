@@ -157,9 +157,12 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
     final wide = MediaQuery.sizeOf(context).width >= 1100;
     return ColoredBox(
       color: const Color(0xFFF4F6F9),
-      child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
         _rosterPageHeader(
           context,
           'Class Teachers',
@@ -339,79 +342,77 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
               ],
             ),
           ),
-        Expanded(
-          child: loading
-              ? const Center(child: CircularProgressIndicator())
-              : CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.all(20),
-                      sliver: SliverToBoxAdapter(
-                        child: _RosterTable(
-                          rows: rows,
-                          wide: wide,
-                          selected: selected,
-                          onToggle: (id, on) => setState(() {
-                            if (on) {
-                              selected.add(id);
-                            } else {
-                              selected.remove(id);
+              ],
+            ),
+          ),
+          if (loading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            SliverPadding(
+              padding: const EdgeInsets.all(20),
+              sliver: SliverToBoxAdapter(
+                child: _RosterTable(
+                  rows: rows,
+                  wide: wide,
+                  selected: selected,
+                  onToggle: (id, on) => setState(() {
+                    if (on) {
+                      selected.add(id);
+                    } else {
+                      selected.remove(id);
+                    }
+                  }),
+                  onSort: (field) {
+                    setState(() {
+                      if (sort == field) {
+                        sortDir = sortDir == 'asc' ? 'desc' : 'asc';
+                      } else {
+                        sort = field;
+                        sortDir = 'asc';
+                      }
+                      page = 0;
+                    });
+                    _loadRoster();
+                  },
+                  onView: (row) => _showTeacherDetail(row),
+                  onAssign: (row) => _openAssignWizard(teacherUserId: row['teacherUserId']?.toString()),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      onPressed: page > 0
+                          ? () {
+                              page--;
+                              _loadRoster();
                             }
-                          }),
-                          onSort: (field) {
-                            setState(() {
-                              if (sort == field) {
-                                sortDir = sortDir == 'asc' ? 'desc' : 'asc';
-                              } else {
-                                sort = field;
-                                sortDir = 'asc';
-                              }
-                              page = 0;
-                            });
-                            _loadRoster();
-                          },
-                          onView: (row) => _showTeacherDetail(row),
-                          onAssign: (row) => _openAssignWizard(teacherUserId: row['teacherUserId']?.toString()),
-                        ),
-                      ),
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
                     ),
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                onPressed: page > 0
-                                    ? () {
-                                        page--;
-                                        _loadRoster();
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.chevron_left),
-                              ),
-                              Text('$totalElements teachers · page ${page + 1} / ${totalPages == 0 ? 1 : totalPages}'),
-                              IconButton(
-                                onPressed: page + 1 < totalPages
-                                    ? () {
-                                        page++;
-                                        _loadRoster();
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.chevron_right),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    Text('$totalElements teachers · page ${page + 1} / ${totalPages == 0 ? 1 : totalPages}'),
+                    IconButton(
+                      onPressed: page + 1 < totalPages
+                          ? () {
+                              page++;
+                              _loadRoster();
+                            }
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
                     ),
                   ],
                 ),
-        ),
-      ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -502,8 +503,7 @@ class _RosterTable extends StatelessWidget {
     if (rows.isEmpty) {
       return const EmptyView(title: 'No teachers match filters', detail: 'Adjust search or tiles above.');
     }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return AppTableScroll(
       child: DataTable(
         headingRowColor: WidgetStateProperty.all(SchoolTheme.teal.withValues(alpha: 0.08)),
         columns: [

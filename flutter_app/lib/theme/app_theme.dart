@@ -1,7 +1,91 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'sidebar_colors.dart';
+
+/// Always show a vertical scrollbar when content is taller than the tab.
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
+
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    final axis = axisDirectionToAxis(details.direction);
+    return Scrollbar(
+      controller: details.controller,
+      thumbVisibility: true,
+      trackVisibility: true,
+      interactive: true,
+      thickness: 8,
+      radius: const Radius.circular(8),
+      scrollbarOrientation: axis == Axis.horizontal ? ScrollbarOrientation.bottom : ScrollbarOrientation.right,
+      child: child,
+    );
+  }
+}
+
+/// Horizontal scrollbar for wide tables. Shows only when columns overflow the screen.
+class AppTableScroll extends StatefulWidget {
+  const AppTableScroll({super.key, required this.child, this.minWidth});
+
+  final Widget child;
+  final double? minWidth;
+
+  @override
+  State<AppTableScroll> createState() => _AppTableScrollState();
+}
+
+class _AppTableScrollState extends State<AppTableScroll> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minW = widget.minWidth ?? (constraints.maxWidth.isFinite ? constraints.maxWidth : 0);
+        Widget table = widget.child;
+        if (minW > 0) {
+          table = ConstrainedBox(
+            constraints: BoxConstraints(minWidth: minW),
+            child: widget.child,
+          );
+        }
+        return ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: Scrollbar(
+            controller: _controller,
+            thumbVisibility: true,
+            trackVisibility: true,
+            interactive: true,
+            thickness: 8,
+            radius: const Radius.circular(8),
+            scrollbarOrientation: ScrollbarOrientation.bottom,
+            notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
+            child: SingleChildScrollView(
+              controller: _controller,
+              scrollDirection: Axis.horizontal,
+              child: table,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 /// Central colors for forms and UI — avoid hardcoding in screens.
 abstract final class AppColors {
@@ -96,6 +180,14 @@ ThemeData buildAppTheme() {
         side: const BorderSide(color: AppColors.border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thumbVisibility: WidgetStateProperty.all(true),
+      trackVisibility: WidgetStateProperty.all(true),
+      thickness: WidgetStateProperty.all(8),
+      radius: const Radius.circular(8),
+      thumbColor: WidgetStateProperty.all(const Color(0xFF94A3B8)),
+      trackColor: WidgetStateProperty.all(const Color(0xFFE2E8F0)),
     ),
   );
 }

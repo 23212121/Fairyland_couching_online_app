@@ -20,11 +20,27 @@ public class SchoolGradeSubject {
   @Column(nullable = false)
   private UUID classId;
 
+  private UUID subjectMasterId;
+
   @Column(nullable = false, length = 120)
   private String subjectName;
 
+  @Column(length = 32)
+  private String subjectCode;
+
+  @Column(nullable = false, length = 16)
+  private String subjectType = "REGULAR";
+
   @Column(nullable = false)
   private int weeklyPeriods = 5;
+
+  @Column(nullable = false)
+  private int durationMinutes = 40;
+
+  private UUID defaultTeacherId;
+
+  @Column(length = 500)
+  private String description;
 
   @Column(nullable = false)
   private int maxMarks = 100;

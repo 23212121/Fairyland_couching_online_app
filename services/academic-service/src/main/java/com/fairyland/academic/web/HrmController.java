@@ -30,6 +30,13 @@ import com.fairyland.academic.dto.HrmDtos.ReviewRequest;
 import com.fairyland.academic.dto.HrmDtos.ReviewView;
 import com.fairyland.academic.dto.HrmDtos.WfhRequest;
 import com.fairyland.academic.dto.HrmDtos.WfhView;
+import com.fairyland.academic.dto.HrmDtos.CancelApprovedLeaveRequest;
+import com.fairyland.academic.dto.HrmDtos.EditLeaveRequest;
+import com.fairyland.academic.dto.HrmDtos.LeaveAdminBoard;
+import com.fairyland.academic.dto.HrmDtos.PartialApproveRequest;
+import com.fairyland.academic.dto.HrmDtos.RejectLeaveRequest;
+import com.fairyland.academic.dto.HrmDtos.ReopenLeaveRequest;
+import com.fairyland.academic.service.HrmLeaveAdminService;
 import com.fairyland.academic.service.HrmService;
 import com.fairyland.web.CurrentUsers;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,10 +54,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/school/hrm")
 public class HrmController {
   private final HrmService hrm;
+  private final HrmLeaveAdminService leaveAdminService;
 
   @Autowired
-  public HrmController(HrmService hrm) {
+  public HrmController(HrmService hrm, HrmLeaveAdminService leaveAdminService) {
     this.hrm = hrm;
+    this.leaveAdminService = leaveAdminService;
   }
 
   @GetMapping
@@ -167,6 +176,11 @@ public class HrmController {
     return hrm.addAnnouncement(CurrentUsers.require(request), body);
   }
 
+  @PostMapping("/leave/{id}/cancel")
+  public LeaveView cancelLeave(@PathVariable UUID id, HttpServletRequest request) {
+    return hrm.cancelLeave(CurrentUsers.require(request), id);
+  }
+
   @PostMapping("/leave/{id}/decision")
   public LeaveView decideLeave(@PathVariable UUID id, @RequestBody DecisionRequest body, HttpServletRequest request) {
     return hrm.decideLeave(CurrentUsers.require(request), id, body);
@@ -175,5 +189,45 @@ public class HrmController {
   @PostMapping("/wfh/{id}/decision")
   public WfhView decideWfh(@PathVariable UUID id, @RequestBody DecisionRequest body, HttpServletRequest request) {
     return hrm.decideWfh(CurrentUsers.require(request), id, body);
+  }
+
+  @GetMapping("/leave-admin")
+  public LeaveAdminBoard leaveAdmin(HttpServletRequest request) {
+    return leaveAdminService.board(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/leave-admin/{id}")
+  public LeaveView leaveAdminDetail(@PathVariable UUID id, HttpServletRequest request) {
+    return leaveAdminService.detail(CurrentUsers.require(request), id);
+  }
+
+  @PostMapping("/leave-admin/{id}/approve")
+  public LeaveView leaveAdminApprove(@PathVariable UUID id, @RequestBody(required = false) DecisionRequest body, HttpServletRequest request) {
+    return leaveAdminService.approve(CurrentUsers.require(request), id, body == null ? null : body.remarks());
+  }
+
+  @PostMapping("/leave-admin/{id}/partial")
+  public LeaveView leaveAdminPartial(@PathVariable UUID id, @RequestBody PartialApproveRequest body, HttpServletRequest request) {
+    return leaveAdminService.partial(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/leave-admin/{id}/reject")
+  public LeaveView leaveAdminReject(@PathVariable UUID id, @RequestBody RejectLeaveRequest body, HttpServletRequest request) {
+    return leaveAdminService.reject(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/leave-admin/{id}/cancel")
+  public LeaveView leaveAdminCancel(@PathVariable UUID id, @RequestBody CancelApprovedLeaveRequest body, HttpServletRequest request) {
+    return leaveAdminService.cancelApproved(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/leave-admin/{id}/edit")
+  public LeaveView leaveAdminEdit(@PathVariable UUID id, @RequestBody EditLeaveRequest body, HttpServletRequest request) {
+    return leaveAdminService.edit(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/leave-admin/{id}/reopen")
+  public LeaveView leaveAdminReopen(@PathVariable UUID id, @RequestBody ReopenLeaveRequest body, HttpServletRequest request) {
+    return leaveAdminService.reopen(CurrentUsers.require(request), id, body);
   }
 }

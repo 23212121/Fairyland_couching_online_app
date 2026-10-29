@@ -191,10 +191,10 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 selected: location.startsWith('/hrm') && !location.startsWith('/hrm/manage'),
                 onTap: () {
                   _afterNavigate(context);
-                  context.push('/hrm');
+                  context.push('/hrm/attendance');
                 },
               ),
-            if (isAdmin(session.role) && (isAdmin(session.role) || on('hrm_manage')))
+            if (isAdmin(session.role) && (isAdmin(session.role) || on('hrm_manage') || on('leave_admin_override')))
               SidebarNavTile(
                 icon: Icons.admin_panel_settings_outlined,
                 label: 'HRM manage',

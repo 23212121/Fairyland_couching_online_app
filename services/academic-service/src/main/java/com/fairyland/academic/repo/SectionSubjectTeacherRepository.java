@@ -9,4 +9,8 @@ public interface SectionSubjectTeacherRepository extends JpaRepository<SectionSu
   List<SectionSubjectTeacher> findBySectionId(UUID sectionId);
 
   List<SectionSubjectTeacher> findByTeacherId(UUID teacherId);
+
+  List<SectionSubjectTeacher> findBySubjectId(UUID subjectId);
+
+  void deleteBySubjectId(UUID subjectId);
 }

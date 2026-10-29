@@ -50,6 +50,8 @@ import com.fairyland.academic.repo.HrmPostRepository;
 import com.fairyland.academic.repo.HrmReviewRepository;
 import com.fairyland.academic.repo.HrmWifiChallengeRepository;
 import com.fairyland.academic.repo.HrmWfhRepository;
+import com.fairyland.academic.repo.HrmLeaveDayRepository;
+import com.fairyland.academic.domain.HrmLeaveDay;
 import com.fairyland.academic.util.ClientIpUtils;
 import com.fairyland.academic.util.GeoUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -95,6 +97,8 @@ public class HrmService {
   private final HrmAnnouncementRepository announcements;
   private final HrmObjectiveRepository objectives;
   private final HrmWifiChallengeRepository wifiChallenges;
+  private final HrmLeaveDayRepository leaveDays;
+  private final HrmLeaveAdminService leaveAdmin;
   private final FairylandProperties properties;
 
   @Autowired
@@ -109,6 +113,8 @@ public class HrmService {
       HrmAnnouncementRepository announcements,
       HrmObjectiveRepository objectives,
       HrmWifiChallengeRepository wifiChallenges,
+      HrmLeaveDayRepository leaveDays,
+      HrmLeaveAdminService leaveAdmin,
       FairylandProperties properties) {
     this.attendance = attendance;
     this.leave = leave;
@@ -120,6 +126,8 @@ public class HrmService {
     this.announcements = announcements;
     this.objectives = objectives;
     this.wifiChallenges = wifiChallenges;
+    this.leaveDays = leaveDays;
+    this.leaveAdmin = leaveAdmin;
     this.properties = properties;
   }
 
@@ -144,12 +152,15 @@ public class HrmService {
   public BoardView board(AuthenticatedUser user) {
     staff(user);
     HrmAttendance today = attendance.findByPersonIdAndDay(user.id(), LocalDate.now()).orElse(null);
+    TeamStats team = teamStats(LocalDate.now().minusDays(7), user.id());
     return new BoardView(
         name(user),
         today == null ? null : today.getInTime(),
         today == null ? null : today.getOutTime(),
         attendance.findByPersonIdOrderByDayDesc(user.id()).stream().map(this::attendanceView).toList(),
-        wfh.findByPersonIdOrderByCreatedAtDesc(user.id()).stream().map(this::wfhView).toList());
+        wfh.findByPersonIdOrderByCreatedAtDesc(user.id()).stream().map(this::wfhView).toList(),
+        team.avgHours(),
+        team.onTimePercent());
   }
 
   public AttendanceSiteView attendanceSite(AuthenticatedUser user) {
@@ -320,9 +331,15 @@ public class HrmService {
     row.setLeaveType(type);
     row.setFromDate(from);
     row.setToDate(to);
+    row.setOriginalFromDate(from);
+    row.setOriginalToDate(to);
+    row.setDepartment(HrmLeaveAdminService.departmentFor(user.role()));
+    row.setPublicCode(leaveAdmin.nextCode());
     row.setReason(clean(body.reason(), 500));
     row.setStatus("Pending");
-    return leaveView(leave.save(row));
+    HrmLeaveRequest saved = leave.save(row);
+    leaveAdmin.onSubmitted(user, saved);
+    return leaveView(saved);
   }
 
   @Transactional
@@ -514,12 +531,33 @@ public class HrmService {
   }
 
   @Transactional
+  public LeaveView cancelLeave(AuthenticatedUser user, UUID id) {
+    staff(user);
+    HrmLeaveRequest row = leave.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Leave request not found"));
+    boolean owner = row.getPersonId().equals(user.id());
+    if (!owner && !user.role().isAdmin()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "You can only cancel your own leave");
+    }
+    if (!"Pending".equals(row.getStatus()) && !"Approved".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending or approved leave can be cancelled");
+    }
+    LocalDate start = row.getApprovedFromDate() != null ? row.getApprovedFromDate() : row.getFromDate();
+    if (("Approved".equals(row.getStatus()) || "PartiallyApproved".equals(row.getStatus()))
+        && start != null
+        && start.isBefore(LocalDate.now())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Past leave cannot be cancelled");
+    }
+    leaveAdmin.onEmployeeCancel(user, row);
+    row.setStatus("Cancelled");
+    row.setApproverRemarks(owner ? "Cancelled by employee" : "Cancelled by administrator");
+    return leaveView(leave.save(row));
+  }
+
+  @Transactional
   public LeaveView decideLeave(AuthenticatedUser user, UUID id, DecisionRequest body) {
     AccessGuard.requireAdmin(user);
     HrmLeaveRequest row = leave.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Leave request not found"));
-    row.setStatus(decision(body.status()));
-    row.setApproverRemarks(clean(body.remarks(), 500));
-    return leaveView(leave.save(row));
+    return leaveAdmin.managerDecide(user, id, decision(body.status()), body.remarks());
   }
 
   @Transactional
@@ -536,7 +574,8 @@ public class HrmService {
     return new ManageView(
         policyRows().stream().map(this::policyView).toList(),
         announcementList(),
-        leave.findAllByOrderByCreatedAtDesc().stream().map(this::leaveView).toList());
+        leave.findAllByOrderByCreatedAtDesc().stream().map(this::leaveView).toList(),
+        leaveAdmin.canOverride(user));
   }
 
   @Transactional
@@ -575,13 +614,23 @@ public class HrmService {
   private List<BalanceView> balances(AuthenticatedUser user) {
     int year = LocalDate.now().getYear();
     List<HrmLeaveRequest> counted = mine(user).stream()
-        .filter(row -> "Approved".equals(row.getStatus()) || "Pending".equals(row.getStatus()))
+        .filter(row -> "Approved".equals(row.getStatus()) || "Pending".equals(row.getStatus()) || "PartiallyApproved".equals(row.getStatus()))
         .toList();
     return policyRows().stream().map(policy -> {
-      int used = counted.stream()
-          .filter(row -> policy.getName().equals(row.getLeaveType()) && row.getFromDate() != null && row.getFromDate().getYear() == year)
-          .mapToInt(row -> (int) ChronoUnit.DAYS.between(row.getFromDate(), row.getToDate()) + 1)
-          .sum();
+      int used = 0;
+      for (HrmLeaveRequest row : counted) {
+        if (!policy.getName().equals(row.getLeaveType()) || row.getFromDate() == null || row.getFromDate().getYear() != year) {
+          continue;
+        }
+        List<HrmLeaveDay> dayRows = leaveDays.findByRequestIdOrderByDayAsc(row.getId());
+        if (dayRows.isEmpty()) {
+          used += (int) ChronoUnit.DAYS.between(row.getFromDate(), row.getToDate()) + 1;
+          continue;
+        }
+        used += (int) dayRows.stream()
+            .filter(item -> "Approved".equals(item.getDayStatus()) || ("Requested".equals(item.getDayStatus()) && "Pending".equals(row.getStatus())))
+            .count();
+      }
       int quota = policy.getDays();
       return new BalanceView(policy.getName(), quota, used, Math.max(0, quota - used));
     }).toList();
@@ -616,6 +665,27 @@ public class HrmService {
 
   private int pendingCount(AuthenticatedUser user) {
     return (int) mine(user).stream().filter(row -> "Pending".equals(row.getStatus())).count() + pendingWfh(user).size();
+  }
+
+  private record TeamStats(String avgHours, Integer onTimePercent) {}
+
+  private TeamStats teamStats(LocalDate from, UUID excludePersonId) {
+    List<HrmAttendance> rows = attendance.findByDayGreaterThanEqual(from).stream()
+        .filter(row -> row.getInTime() != null && (excludePersonId == null || !excludePersonId.equals(row.getPersonId())))
+        .toList();
+    if (rows.isEmpty()) {
+      return new TeamStats(null, null);
+    }
+    int totalMin = rows.stream().mapToInt(this::workedMinutes).sum();
+    int onTime = (int) rows.stream()
+        .filter(row -> row.getInTime() != null && row.getInTime().toSecondOfDay() / 60 <= 10 * 60)
+        .count();
+    return new TeamStats(hoursLabel(totalMin / rows.size()), (int) Math.round(onTime * 100.0 / rows.size()));
+  }
+
+  private static String hoursLabel(int minutes) {
+    int safe = Math.max(0, minutes);
+    return (safe / 60) + "h " + (safe % 60) + "m";
   }
 
   private HrmAttendance today(AuthenticatedUser user) {
@@ -748,7 +818,7 @@ public class HrmService {
   }
 
   private LeaveView leaveView(HrmLeaveRequest row) {
-    return new LeaveView(row.getId(), row.getPersonId(), row.getPersonName(), row.getLeaveType(), row.getFromDate(), row.getToDate(), row.getReason(), row.getStatus(), row.getApproverRemarks(), row.getCreatedAt());
+    return leaveAdmin.toView(row, false);
   }
 
   private WfhView wfhView(HrmWfhRequest row) {

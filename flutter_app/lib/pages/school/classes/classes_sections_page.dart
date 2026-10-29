@@ -23,6 +23,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   List<Map<String, dynamic>> studentUsers = [];
   bool loadingSections = false;
   bool loadingStudents = false;
+  String? sectionsError;
 
   final _sectionSearchCtrl = TextEditingController();
   String _statusFilter = 'ALL';
@@ -33,12 +34,12 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   @override
   void initState() {
     super.initState();
-    loadCatalogBase().then((_) async {
-      try {
-        studentUsers = await ref.read(apiProvider).users(role: 'STUDENT');
-      } catch (_) {}
+    loadCatalogBase().then((_) {
       if (!mounted) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _pickInitial());
+      _pickInitial();
+      ref.read(apiProvider).users(role: 'STUDENT').then((users) {
+        if (mounted) setState(() => studentUsers = users);
+      }).catchError((_) {});
     });
   }
 
@@ -137,14 +138,27 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
 
   Future<void> loadSections() async {
     final id = classId;
-    if (id == null) return;
-    setState(() => loadingSections = true);
+    if (id == null) {
+      if (mounted) {
+        setState(() {
+          sections = [];
+          loadingSections = false;
+          sectionsError = null;
+        });
+      }
+      return;
+    }
+    setState(() {
+      loadingSections = true;
+      sectionsError = null;
+    });
     try {
       final rows = await ref.read(apiProvider).classCatalogSections(id);
       if (!mounted) return;
       setState(() {
         sections = rows;
         loadingSections = false;
+        sectionsError = null;
         if (selectedSectionId != null && !rows.any((s) => s['id']?.toString() == selectedSectionId)) {
           selectedSectionId = rows.isNotEmpty ? rows.first['id']?.toString() : null;
         } else if (selectedSectionId == null && rows.isNotEmpty) {
@@ -154,8 +168,10 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
       await _loadSidebarStudents();
     } catch (err) {
       if (!mounted) return;
-      setState(() => loadingSections = false);
-      showMessage(context, errorText(err));
+      setState(() {
+        loadingSections = false;
+        sectionsError = errorText(err);
+      });
     }
   }
 
@@ -254,75 +270,100 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
 
   @override
   Widget build(BuildContext context) {
-    return catalogGate(_buildPage(context));
+    if (catalogLoading && catalogClasses.isEmpty) {
+      return const ColoredBox(
+        color: Color(0xFFF4F6F9),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (catalogError != null && catalogClasses.isEmpty) {
+      return _pageCrashFallback(catalogError!);
+    }
+    try {
+      return _buildPage(context);
+    } catch (err) {
+      return _pageCrashFallback(err);
+    }
+  }
+
+  Widget _pageCrashFallback(Object err) {
+    return ColoredBox(
+      color: const Color(0xFFF4F6F9),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const EmptyView(title: 'Sections could not be shown', detail: 'A layout error stopped this page. Retry to load it again.'),
+              const SizedBox(height: 8),
+              Text('$err', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () {
+                  loadCatalogBase().then((_) {
+                    if (mounted) _pickInitial();
+                  });
+                },
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildPage(BuildContext context) {
     final cls = _selectedClass;
-    final wide = MediaQuery.sizeOf(context).width >= 1100;
-    final showSidebar = wide && selectedSectionId != null;
-
-    return SizedBox.expand(
-      child: ColoredBox(
+    return ColoredBox(
       color: const Color(0xFFF4F6F9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ListView(
+        primary: false,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: [
           _topBar(context, cls),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (classId == null && !catalogLoading)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 24),
-                            child: EmptyView(
-                              title: 'No classes yet',
-                              detail: 'Create a class under Classes → Manage, then manage sections here.',
-                            ),
-                          )
-                        else ...[
-                        if (catalogError != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                EmptyView(title: 'Could not load class catalog', detail: catalogError!),
-                                const SizedBox(height: 8),
-                                FilledButton(onPressed: loadCatalogBase, child: const Text('Retry')),
-                              ],
-                            ),
-                          ),
-                        _summaryGrid(context, cls),
-                        const SizedBox(height: 16),
-                        _sectionDirectory(context, cls),
-                        const SizedBox(height: 12),
-                        _sectionsList(context, cls),
-                        if (!wide && selectedSectionId != null) ...[
-                          const SizedBox(height: 16),
-                          _sectionStudentsPanel(context),
-                        ],
-                        const SizedBox(height: 16),
-                        _footerRow(context),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                if (showSidebar) _detailSidebar(context),
-              ],
-            ),
-          ),
+          if (catalogClasses.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 24),
+              child: EmptyView(
+                title: 'No classes yet',
+                detail: 'Create a class under Classes → Manage, then manage sections here.',
+              ),
+            )
+          else ...[
+            if (catalogError != null) ...[
+              EmptyView(title: 'Could not load class catalog', detail: catalogError!),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton(onPressed: loadCatalogBase, child: const Text('Retry')),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (sectionsError != null) ...[
+              EmptyView(title: 'Could not load sections', detail: sectionsError!),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton(onPressed: loadSections, child: const Text('Retry')),
+              ),
+              const SizedBox(height: 12),
+            ],
+            _summaryGrid(context, cls),
+            const SizedBox(height: 16),
+            _sectionDirectory(context, cls),
+            const SizedBox(height: 12),
+            _sectionsList(context, cls),
+            if (selectedSectionId != null) ...[
+              const SizedBox(height: 16),
+              _sectionStudentsPanel(context),
+            ],
+            const SizedBox(height: 16),
+            _footerRow(context),
+          ],
         ],
       ),
-    ),
     );
   }
 
@@ -334,6 +375,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
         builder: (context, c) {
           final narrow = c.maxWidth < 720;
           final title = Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -429,8 +471,8 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
           const SizedBox(width: 12),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color)),
                 Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
@@ -470,12 +512,18 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
           LayoutBuilder(
             builder: (context, c) {
               final stacked = c.maxWidth < 640;
+              final classIds = {for (final item in catalogClasses) item['id']?.toString()};
+              final classValue = classIds.contains(classId) ? classId : (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
               final classField = AppDropdownField<String?>(
                 label: 'Class',
-                value: classId,
+                value: classValue,
+                isExpanded: true,
                 isRequired: catalogClasses.isNotEmpty,
                 hint: const Text('All classes'),
-                items: [for (final item in catalogClasses) DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? ''))],
+                items: [
+                  for (final item in catalogClasses)
+                    if (item['id'] != null) DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? '')),
+                ],
                 onChanged: (v) {
                   setState(() => classId = v);
                   loadSections();
@@ -593,13 +641,17 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Radio<String>(
-                    value: s['id']?.toString() ?? '',
-                    groupValue: selectedSectionId,
-                    onChanged: (_) => _selectSection(s['id']?.toString()),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2, right: 8),
+                    child: Icon(
+                      selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                      size: 22,
+                      color: selected ? SchoolTheme.primaryBlue : Colors.grey.shade400,
+                    ),
                   ),
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Wrap(
@@ -701,6 +753,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
         const SizedBox(width: 8),
         Expanded(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(label, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
@@ -786,6 +839,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
           Flexible(
             flex: 2,
             child: ListView(
+              primary: false,
               padding: const EdgeInsets.symmetric(horizontal: 8),
               shrinkWrap: true,
               children: [

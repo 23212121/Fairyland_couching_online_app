@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../api.dart';
 import '../format.dart';
 import '../widgets.dart';
+import 'hrm_leave_pane.dart';
 import 'hrm_performance_pane.dart';
 
 class HrmPage extends ConsumerStatefulWidget {
@@ -20,6 +21,7 @@ class HrmPage extends ConsumerStatefulWidget {
     'leave': 'Leave',
     'inbox': 'Inbox',
     'performance': 'Performance',
+    'expenses': 'Expenses & Travel',
     'apps': 'Apps',
     'holiday': 'Holiday',
     'approver': 'Approver',
@@ -56,6 +58,7 @@ class _HrmPageState extends ConsumerState<HrmPage> {
         'Leave',
         'Inbox',
         'Performance',
+        'Expenses & Travel',
         'Apps',
         'Holiday',
         if (approver) 'Approver',
@@ -152,11 +155,19 @@ class _HrmPageState extends ConsumerState<HrmPage> {
   Widget build(BuildContext context) {
     final sectionTitle = tab < tabs.length ? tabs[tab] : 'Home';
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F6F8),
       appBar: fairylandAppBar(context, title: 'HRM · $sectionTitle'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
+                _HrmTopNav(
+                  current: sectionTitle,
+                  onSelect: (label) {
+                    final slug = HrmPage.slugForTab(label);
+                    context.go('/hrm/$slug');
+                  },
+                ),
                 if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!)),
                 Expanded(child: _body()),
               ],
@@ -167,9 +178,10 @@ class _HrmPageState extends ConsumerState<HrmPage> {
   Widget _body() {
     return switch (tabs[tab]) {
       'Attendance' => _AttendancePane(board: board, leave: leave, onRefresh: () => openTab(tab), onDate: pickDate),
-      'Leave' => _LeavePane(leave: leave, onRefresh: () => openTab(tab), onDate: pickDate),
+      'Leave' => HrmLeavePane(leave: leave, onRefresh: () => openTab(tab), onDate: pickDate),
       'Inbox' => _InboxPane(inbox: inbox),
       'Performance' => HrmPerformancePane(board: objectivesBoard, reviews: reviews, onRefresh: () => openTab(tab), onDate: pickDate),
+      'Expenses & Travel' => const _ExpensesPane(),
       'Apps' => _AppsPane(onOpen: (name) {
           final slug = HrmPage.slugForTab(name);
           context.go('/hrm/$slug');
@@ -178,6 +190,71 @@ class _HrmPageState extends ConsumerState<HrmPage> {
       'Approver' => _ApproverPane(approvals: approvals, onRefresh: () => openTab(tab)),
       _ => _HomePane(home: home, onRefresh: () => openTab(0), onDate: pickDate),
     };
+  }
+}
+
+class _HrmTopNav extends StatelessWidget {
+  const _HrmTopNav({required this.current, required this.onSelect});
+
+  final String current;
+  final ValueChanged<String> onSelect;
+
+  static const items = ['Attendance', 'Leave', 'Performance', 'Expenses & Travel', 'Apps'];
+
+  @override
+  Widget build(BuildContext context) {
+    final highlighted = items.contains(current) ? current : 'Apps';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFE5E7EB))),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final label in items)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: InkWell(
+                  onTap: () => onSelect(label),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+                    child: Column(
+                      children: [
+                        Text(
+                          label.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 12,
+                            letterSpacing: 0.6,
+                            fontWeight: highlighted == label ? FontWeight.w700 : FontWeight.w500,
+                            color: highlighted == label ? const Color(0xFF2E7D5B) : const Color(0xFF6B7280),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(height: 2, width: 28, color: highlighted == label ? const Color(0xFF2E7D5B) : Colors.transparent),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExpensesPane extends StatelessWidget {
+  const _ExpensesPane();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Text('Expenses & Travel will be added here.'),
+    );
   }
 }
 
@@ -361,7 +438,7 @@ class _AttendancePane extends ConsumerStatefulWidget {
 class _AttendancePaneState extends ConsumerState<_AttendancePane> {
   int logSectionTab = 0;
   String statsRange = 'Last Week';
-  String? monthFilter;
+  DateTime? monthFilter;
   bool use24Hour = false;
 
   @override
@@ -371,6 +448,7 @@ class _AttendancePaneState extends ConsumerState<_AttendancePane> {
     final logByDay = {for (final row in logs) _dayKeyFromRow(row): row};
     final leaveDays = _leaveDaysByDate(widget.leave);
     final days = _buildDayList(logByDay, leaveDays, monthFilter);
+    final clockedIn = widget.board['inTime'] != null && widget.board['outTime'] == null;
 
     return _Frame(
       children: [
@@ -378,9 +456,16 @@ class _AttendancePaneState extends ConsumerState<_AttendancePane> {
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 900;
             final cards = [
-              _KekaStatsCard(range: statsRange, onRange: (v) => setState(() => statsRange = v), logs: logs),
+              _KekaStatsCard(
+                range: statsRange,
+                onRange: (v) => setState(() => statsRange = v),
+                logs: logs,
+                teamHours: widget.board['teamAvgHours']?.toString(),
+                teamOnTime: widget.board['teamOnTimePercent'] is num ? (widget.board['teamOnTimePercent'] as num).round() : null,
+              ),
               _KekaTimingsCard(todayRow: _todayAttendance(logs)),
               _KekaActionsCard(
+                clockedIn: clockedIn,
                 onClockIn: () => context.push('/hrm/clock-in'),
                 onClockOut: () => _clock(ref, clockIn: false),
                 onWfh: () async {
@@ -423,12 +508,7 @@ class _AttendancePaneState extends ConsumerState<_AttendancePane> {
                 : _KekaAttendanceLogTable(days: days, use24Hour: use24Hour),
           ),
         ] else if (logSectionTab == 1)
-          _Panel(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text('Calendar view — open Leave tab for a full calendar.', style: Theme.of(context).textTheme.bodyMedium),
-            ),
-          )
+          _Panel(child: _KekaCalendar(logByDay: logByDay, leaveDays: leaveDays, month: monthFilter ?? DateTime(DateTime.now().year, DateTime.now().month, 1)))
         else
           _Panel(
             child: requests.isEmpty
@@ -523,12 +603,22 @@ Map<String, String> _leaveDaysByDate(Map<String, dynamic> leave) {
   return map;
 }
 
-List<_KekaDayEntry> _buildDayList(Map<String, Map<String, dynamic>> logByDay, Map<String, String> leaveDays, String? monthFilter) {
+List<_KekaDayEntry> _buildDayList(Map<String, Map<String, dynamic>> logByDay, Map<String, String> leaveDays, DateTime? monthFilter) {
   final now = DateTime.now();
   final list = <_KekaDayEntry>[];
-  for (var i = 0; i < 30; i++) {
-    final date = DateTime(now.year, now.month, now.day).subtract(Duration(days: i));
-    if (monthFilter != null && formatMonthChip(date) != monthFilter) continue;
+  DateTime start;
+  DateTime end;
+  if (monthFilter == null) {
+    end = DateTime(now.year, now.month, now.day);
+    start = end.subtract(const Duration(days: 29));
+  } else {
+    start = DateTime(monthFilter.year, monthFilter.month, 1);
+    end = DateTime(monthFilter.year, monthFilter.month + 1, 0);
+    if (end.isAfter(DateTime(now.year, now.month, now.day))) {
+      end = DateTime(now.year, now.month, now.day);
+    }
+  }
+  for (var date = end; !date.isBefore(start); date = date.subtract(const Duration(days: 1))) {
     final key = _dayKey(date);
     final leaveLabel = leaveDays[key];
     final weeklyOff = date.weekday == DateTime.sunday;
@@ -572,11 +662,19 @@ List<Map<String, dynamic>> _logsInRange(List<Map<String, dynamic>> logs, int day
 }
 
 class _KekaStatsCard extends StatelessWidget {
-  const _KekaStatsCard({required this.range, required this.onRange, required this.logs});
+  const _KekaStatsCard({
+    required this.range,
+    required this.onRange,
+    required this.logs,
+    required this.teamHours,
+    required this.teamOnTime,
+  });
 
   final String range;
   final ValueChanged<String> onRange;
   final List<Map<String, dynamic>> logs;
+  final String? teamHours;
+  final int? teamOnTime;
 
   @override
   Widget build(BuildContext context) {
@@ -584,7 +682,7 @@ class _KekaStatsCard extends StatelessWidget {
     final slice = _logsInRange(logs, days);
     final totalMin = slice.fold<int>(0, (s, r) => s + _rowWorkedMinutes(r));
     final dayCount = slice.isEmpty ? 1 : slice.length;
-    final avg = formatDurationMinutes(totalMin ~/ dayCount);
+    final avg = formatHoursMinutes(totalMin ~/ dayCount);
     var onTime = 0;
     for (final row in slice) {
       final inMin = _parseTimeMinutes(row['inTime']?.toString());
@@ -612,10 +710,18 @@ class _KekaStatsCard extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(height: 12),
-          _KekaStatRow(icon: Icons.person, iconColor: const Color(0xFFF59E0B), label: 'Me', hours: avg, onTimePct: onTimePct),
           const SizedBox(height: 8),
-          _KekaStatRow(icon: Icons.groups, iconColor: const Color(0xFF3B82F6), label: 'My Team', hours: '—', onTimePct: null),
+          const Row(
+            children: [
+              Expanded(child: SizedBox()),
+              SizedBox(width: 88, child: Text('AVG HRS / DAY', textAlign: TextAlign.right, style: TextStyle(fontSize: 10, color: Color(0xFF9CA3AF), letterSpacing: 0.4))),
+              SizedBox(width: 88, child: Text('ON TIME ARRIVAL', textAlign: TextAlign.right, style: TextStyle(fontSize: 10, color: Color(0xFF9CA3AF), letterSpacing: 0.4))),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _KekaStatRow(icon: Icons.person, iconColor: const Color(0xFFF59E0B), label: 'Me', hours: avg, onTimePct: onTimePct),
+          const Divider(height: 16),
+          _KekaStatRow(icon: Icons.groups, iconColor: const Color(0xFF3B82F6), label: 'My Team', hours: teamHours, onTimePct: teamOnTime),
         ],
       ),
     );
@@ -628,7 +734,7 @@ class _KekaStatRow extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
   final String label;
-  final String hours;
+  final String? hours;
   final int? onTimePct;
 
   @override
@@ -638,15 +744,14 @@ class _KekaStatRow extends StatelessWidget {
         CircleAvatar(radius: 16, backgroundColor: iconColor.withValues(alpha: 0.15), child: Icon(icon, size: 18, color: iconColor)),
         const SizedBox(width: 10),
         Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(hours, style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text(
-              onTimePct == null ? 'Team stats N/A' : '$onTimePct% on-time arrival',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+        SizedBox(width: 88, child: Text(hours == null || hours!.isEmpty ? '—' : hours!, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))),
+        SizedBox(
+          width: 88,
+          child: Text(
+            onTimePct == null ? '—' : '$onTimePct%',
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     );
@@ -674,32 +779,29 @@ class _KekaTimingsCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (var i = 0; i < 7; i++)
-                Text(
-                  weekdays[i],
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: i == now.weekday - 1 ? const Color(0xFF0E6B56) : Colors.grey,
+                CircleAvatar(
+                  radius: 14,
+                  backgroundColor: i == now.weekday - 1 ? const Color(0xFF2DD4BF) : const Color(0xFFF3F4F6),
+                  child: Text(
+                    weekdays[i],
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: i == now.weekday - 1 ? Colors.white : const Color(0xFF6B7280),
+                    ),
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          const Text('Today (10:00 AM – 7:00 PM)', style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: progress, minHeight: 6, backgroundColor: const Color(0xFFE5E7EB), color: const Color(0xFF67E8F9)),
-              ),
-              if (worked > 0)
-                Positioned(
-                  right: 0,
-                  child: Tooltip(message: 'Break (not tracked)', child: Icon(Icons.free_breakfast_outlined, size: 16, color: Colors.grey.shade600)),
-                ),
-            ],
+          const SizedBox(height: 12),
+          const Text('Today (10:00 AM - 7:00 PM)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(value: progress, minHeight: 10, backgroundColor: const Color(0xFFE5E7EB), color: const Color(0xFF67E8F9)),
           ),
+          const SizedBox(height: 8),
+          Text('Duration: ${formatHoursMinutes(worked)}', style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
         ],
       ),
     );
@@ -707,8 +809,9 @@ class _KekaTimingsCard extends StatelessWidget {
 }
 
 class _KekaActionsCard extends StatefulWidget {
-  const _KekaActionsCard({required this.onClockIn, required this.onClockOut, required this.onWfh});
+  const _KekaActionsCard({required this.clockedIn, required this.onClockIn, required this.onClockOut, required this.onWfh});
 
+  final bool clockedIn;
   final VoidCallback onClockIn;
   final VoidCallback onClockOut;
   final VoidCallback onWfh;
@@ -747,14 +850,17 @@ class _KekaActionsCardState extends State<_KekaActionsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(clock, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-          Text('${weekdays[now.weekday - 1]}, ${now.day} ${_monthsShort(now.month)} ${now.year}'),
+          Text('${weekdays[now.weekday - 1]}, ${now.day} ${_monthsShort(now.month)} ${now.year}', style: const TextStyle(color: Color(0xFF6B7280))),
           const SizedBox(height: 12),
-          _KekaActionLink(label: 'Clock-In', onTap: widget.onClockIn),
-          _KekaActionLink(label: 'Clock-Out', onTap: widget.onClockOut),
-          _KekaActionLink(label: 'Work From Home', onTap: widget.onWfh),
-          _KekaActionLink(label: 'On Duty', onTap: () => showMessage(context, 'On Duty requests coming soon')),
-          _KekaActionLink(label: 'Partial Day Request', onTap: () => showMessage(context, 'Use the Leave tab for partial-day leave')),
-          _KekaActionLink(label: 'Attendance Policy', onTap: () => showMessage(context, 'Shift: 10:00 AM – 7:00 PM (9 hours).')),
+          _KekaActionLink(
+            icon: Icons.language,
+            label: widget.clockedIn ? 'Web Clock-Out' : 'Web Clock-In',
+            onTap: widget.clockedIn ? widget.onClockOut : widget.onClockIn,
+          ),
+          _KekaActionLink(icon: Icons.home_outlined, label: 'Work From Home', onTap: widget.onWfh),
+          _KekaActionLink(icon: Icons.location_on_outlined, label: 'On Duty', onTap: () => showMessage(context, 'On Duty requests coming soon')),
+          _KekaActionLink(icon: Icons.timelapse, label: 'Partial Day Request', onTap: () => context.go('/hrm/leave')),
+          _KekaActionLink(icon: Icons.policy_outlined, label: 'Attendance Policy', onTap: () => showMessage(context, 'Shift: 10:00 AM - 7:00 PM (9 hours).')),
         ],
       ),
     );
@@ -767,8 +873,9 @@ class _KekaActionsCardState extends State<_KekaActionsCard> {
 }
 
 class _KekaActionLink extends StatelessWidget {
-  const _KekaActionLink({required this.label, required this.onTap});
+  const _KekaActionLink({required this.icon, required this.label, required this.onTap});
 
+  final IconData icon;
   final String label;
   final VoidCallback onTap;
 
@@ -777,8 +884,14 @@ class _KekaActionLink extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Text(label, style: const TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.w500)),
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: const Color(0xFF2E7D5B)),
+            const SizedBox(width: 8),
+            Text(label, style: const TextStyle(color: Color(0xFF2E7D5B), fontWeight: FontWeight.w500)),
+          ],
+        ),
       ),
     );
   }
@@ -822,28 +935,34 @@ class _KekaLogSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const labels = ['Attendance Log', 'Calendar', 'Attendance Requests'];
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < labels.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: InkWell(
-              onTap: () => onTab(i),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(labels[i], style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, color: tab == i ? const Color(0xFF0E6B56) : null)),
-                  const SizedBox(height: 4),
-                  Container(height: 2, width: 80, color: tab == i ? const Color(0xFF0E6B56) : Colors.transparent),
-                ],
-              ),
-            ),
-          ),
-        const Spacer(),
         Row(
           children: [
+            const Expanded(child: Text('Logs & Requests', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
             Text('24 hour format', style: Theme.of(context).textTheme.bodySmall),
             Switch(value: use24Hour, onChanged: (_) => onToggle24()),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: InkWell(
+                  onTap: () => onTab(i),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(labels[i], style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, color: tab == i ? const Color(0xFF2E7D5B) : const Color(0xFF6B7280))),
+                      const SizedBox(height: 4),
+                      Container(height: 2, width: 80, color: tab == i ? const Color(0xFF2E7D5B) : Colors.transparent),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
       ],
@@ -854,27 +973,35 @@ class _KekaLogSectionHeader extends StatelessWidget {
 class _KekaPeriodFilters extends StatelessWidget {
   const _KekaPeriodFilters({required this.monthFilter, required this.onDays30, required this.onMonth});
 
-  final String? monthFilter;
+  final DateTime? monthFilter;
   final VoidCallback onDays30;
-  final ValueChanged<String> onMonth;
+  final ValueChanged<DateTime> onMonth;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final months = <String>{};
-    for (var i = 0; i < 30; i++) {
-      months.add(formatMonthChip(now.subtract(Duration(days: i))));
-    }
-    final ordered = months.toList();
+    final months = [for (var i = 0; i < 6; i++) DateTime(now.year, now.month - i, 1)];
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Row(
       children: [
         const Text('Last 30 Days', style: TextStyle(fontWeight: FontWeight.w600)),
-        _KekaChip(label: '30 DAYS', selected: monthFilter == null, onTap: onDays30),
-        for (final m in ordered) _KekaChip(label: m, selected: monthFilter == m, onTap: () => onMonth(m)),
+        const Spacer(),
+        Flexible(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _KekaChip(label: '30 DAYS', selected: monthFilter == null, onTap: onDays30),
+              for (final m in months)
+                _KekaChip(
+                  label: formatMonthChip(m),
+                  selected: monthFilter != null && monthFilter!.year == m.year && monthFilter!.month == m.month,
+                  onTap: () => onMonth(m),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -890,13 +1017,13 @@ class _KekaChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? const Color(0xFF0E6B56) : Colors.white,
+      color: selected ? const Color(0xFF2E7D5B) : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4), side: BorderSide(color: Colors.grey.shade300)),
       child: InkWell(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? Colors.white : const Color(0xFF0E6B56))),
+          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? Colors.white : const Color(0xFF2E7D5B))),
         ),
       ),
     );
@@ -912,11 +1039,9 @@ class _KekaAttendanceLogTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final header = Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700, color: Colors.grey.shade700, letterSpacing: 0.5);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SizedBox(
-        width: 920,
-        child: Column(
+    return AppTableScroll(
+      minWidth: 920,
+      child: Column(
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -935,7 +1060,6 @@ class _KekaAttendanceLogTable extends StatelessWidget {
             for (final day in days) _KekaLogRow(entry: day, use24Hour: use24Hour),
           ],
         ),
-      ),
     );
   }
 }
@@ -983,13 +1107,13 @@ class _KekaLogRow extends StatelessWidget {
         children: [
           SizedBox(width: 110, child: Text(formatKekaDate(entry.date), style: const TextStyle(fontWeight: FontWeight.w600))),
           SizedBox(width: 220, child: _KekaTimelineVisual(inTime: inTime, outTime: row?['outTime']?.toString(), workedMinutes: worked)),
-          SizedBox(width: 90, child: Text('0h 0m')),
-          SizedBox(width: 100, child: Text(row == null ? '—' : formatDurationMinutes(worked))),
+          const SizedBox(width: 90, child: Text('0h 0m')),
+          SizedBox(width: 100, child: Text(row == null ? '—' : formatHoursMinutes(worked))),
           SizedBox(
             width: 120,
             child: Row(
               children: [
-                if (showTurtle) const Padding(padding: EdgeInsets.only(right: 4), child: Text('🐢', style: TextStyle(fontSize: 14))),
+                if (showTurtle) const Padding(padding: EdgeInsets.only(right: 4), child: Text('ðŸ¢', style: TextStyle(fontSize: 14))),
                 if (!showTurtle && row != null) const Icon(Icons.check_circle, size: 16, color: Color(0xFF16A34A)),
                 const SizedBox(width: 4),
                 Expanded(child: Text(lateText, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis)),
@@ -1096,216 +1220,66 @@ class _KekaTimelineVisual extends StatelessWidget {
   }
 }
 
-class _LeavePane extends ConsumerStatefulWidget {
-  const _LeavePane({required this.leave, required this.onRefresh, required this.onDate});
+class _KekaCalendar extends StatelessWidget {
+  const _KekaCalendar({required this.logByDay, required this.leaveDays, required this.month});
 
-  final Map<String, dynamic> leave;
-  final Future<void> Function() onRefresh;
-  final Future<String?> Function(String current) onDate;
-
-  @override
-  ConsumerState<_LeavePane> createState() => _LeavePaneState();
-}
-
-class _LeavePaneState extends ConsumerState<_LeavePane> {
-  String leaveType = '';
-  String fromDate = '';
-  String toDate = '';
-  final reason = TextEditingController();
-  bool saving = false;
-  bool applying = false;
-
-  List<Map<String, dynamic>> get _balances =>
-      (widget.leave['balances'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-
-  void _syncType() {
-    final names = [for (final item in _balances) item['leaveType']?.toString() ?? ''].where((name) => name.isNotEmpty).toList();
-    if (names.isNotEmpty && !names.contains(leaveType)) leaveType = names.first;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncType();
-  }
-
-  @override
-  void didUpdateWidget(covariant _LeavePane oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncType();
-  }
-
-  @override
-  void dispose() {
-    reason.dispose();
-    super.dispose();
-  }
+  final Map<String, Map<String, dynamic>> logByDay;
+  final Map<String, String> leaveDays;
+  final DateTime month;
 
   @override
   Widget build(BuildContext context) {
-    final pending = (widget.leave['pending'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    final history = (widget.leave['history'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    final balances = _balances;
-    final types = [for (final item in balances) item['leaveType']?.toString() ?? ''].where((name) => name.isNotEmpty).toList();
-    return _Frame(
+    final first = DateTime(month.year, month.month, 1);
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    final leading = first.weekday - 1;
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            const Expanded(child: _Heading('Leave balances')),
-            PopupMenuButton<String>(
-              tooltip: 'Leave options',
-              icon: const Icon(Icons.more_vert),
-              onSelected: (value) {
-                if (value == 'apply') setState(() => applying = true);
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'apply', child: Text('Apply leave')),
+        Text('${_monthsShortStatic(month.month)} ${month.year}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+        const SizedBox(height: 12),
+        Row(children: [for (final name in names) Expanded(child: Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))))]),
+        const SizedBox(height: 8),
+        for (var row = 0; row < 6; row++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                for (var col = 0; col < 7; col++)
+                  Expanded(child: _cell(row * 7 + col - leading + 1, daysInMonth)),
               ],
             ),
-          ],
-        ),
-        _BalanceRings(balances: balances),
-        const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final chart = _Panel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Leave type requests', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 12),
-                  _RequestDonut(balances: balances),
-                ],
-              ),
-            );
-            if (!applying) return chart;
-            final form = _Panel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text('Apply leave', style: Theme.of(context).textTheme.titleMedium)),
-                      IconButton(
-                        tooltip: 'Close',
-                        onPressed: saving ? null : () => setState(() => applying = false),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (types.isEmpty)
-                    const Text('Leave types appear after an administrator sets the day counts.')
-                  else
-                    AppDropdownField<String>(
-                      label: 'Leave type',
-                      value: types.contains(leaveType) ? leaveType : types.first,
-                      prefixIconData: Icons.beach_access_outlined,
-                      items: [
-                        for (final item in balances)
-                          DropdownMenuItem(
-                            value: item['leaveType'].toString(),
-                            child: Text('${item['leaveType']} · ${item['quota']} days'),
-                          ),
-                      ],
-                      onChanged: saving ? null : (value) => setState(() => leaveType = value ?? leaveType),
-                    ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(child: _DateField(label: 'From', value: fromDate, onPick: () async {
-                        final value = await widget.onDate(fromDate);
-                        if (value != null) setState(() => fromDate = value);
-                      })),
-                      const SizedBox(width: 12),
-                      Expanded(child: _DateField(label: 'To', value: toDate, onPick: () async {
-                        final value = await widget.onDate(toDate);
-                        if (value != null) setState(() => toDate = value);
-                      })),
-                    ],
-                  ),
-                  AppTextField(label: 'Reason', controller: reason, hintText: 'Optional', prefixIconData: Icons.notes_outlined),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(minimumSize: const Size(160, 44)),
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              if (fromDate.isEmpty || toDate.isEmpty) {
-                                showMessage(context, 'Leave type and dates are required');
-                                return;
-                              }
-                              setState(() => saving = true);
-                              try {
-                                await ref.read(apiProvider).requestLeave(leaveType, fromDate, toDate, reason.text.trim());
-                                reason.clear();
-                                fromDate = '';
-                                toDate = '';
-                                applying = false;
-                                if (context.mounted) showMessage(context, 'Leave submitted for approval');
-                                await widget.onRefresh();
-                              } catch (err) {
-                                if (context.mounted) showMessage(context, errorText(err));
-                              } finally {
-                                if (mounted) setState(() => saving = false);
-                              }
-                            },
-                      child: Text(saving ? 'Submitting...' : 'Submit leave'),
-                    ),
-                  ),
-                ],
-              ),
-            );
-            if (constraints.maxWidth < 760) {
-              return Column(children: [chart, const SizedBox(height: 12), form]);
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: chart),
-                const SizedBox(width: 12),
-                Expanded(flex: 2, child: form),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        const _Heading('Pending'),
-        _Panel(
-          child: pending.isEmpty
-              ? const Text('No pending leave requests.')
-              : Column(
-                  children: [
-                    for (final row in pending)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${row['leaveType']} · ${row['fromDate']} to ${row['toDate']}'),
-                        subtitle: Text(row['reason']?.toString() ?? ''),
-                      ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 16),
-        const _Heading('History'),
-        _Panel(
-          child: history.isEmpty
-              ? const Text('No leave recorded yet.')
-              : Column(
-                  children: [
-                    for (final row in history)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${row['leaveType']} · ${row['status']}'),
-                        subtitle: Text('${row['fromDate']} to ${row['toDate']}\n${row['approverRemarks'] ?? ''}'),
-                      ),
-                  ],
-                ),
-        ),
+          ),
       ],
     );
   }
+
+  Widget _cell(int day, int daysInMonth) {
+    if (day < 1 || day > daysInMonth) return const SizedBox(height: 44);
+    final date = DateTime(month.year, month.month, day);
+    final key = _dayKey(date);
+    final leave = leaveDays[key];
+    final log = logByDay[key];
+    Color bg = Colors.transparent;
+    if (leave != null) {
+      bg = const Color(0xFFF3E8FF);
+    } else if (date.weekday == DateTime.sunday) {
+      bg = const Color(0xFFF5F0E6);
+    } else if (log != null) {
+      bg = const Color(0xFFE7F3EE);
+    }
+    return Container(
+      height: 44,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+      child: Center(child: Text('$day', style: const TextStyle(fontWeight: FontWeight.w600))),
+    );
+  }
+}
+
+String _monthsShortStatic(int m) {
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return names[m - 1];
 }
 
 class _InboxPane extends StatelessWidget {
@@ -1429,9 +1403,12 @@ class _AppsPane extends StatelessWidget {
       children: [
         const Text('HR apps'),
         const SizedBox(height: 12),
+        ListTile(title: const Text('Home'), subtitle: const Text('Announcements, posts, and today\'s clock times.'), onTap: () => onOpen('Home')),
         ListTile(title: const Text('Request leave'), subtitle: const Text('Leave type, from date, and to date are required.'), onTap: () => onOpen('Leave')),
         ListTile(title: const Text('Work from home'), subtitle: const Text('From date and to date are required. Note and who to notify are optional.'), onTap: () => onOpen('Attendance')),
+        ListTile(title: const Text('Inbox'), subtitle: const Text('Documents, performance items, and letters waiting for you.'), onTap: () => onOpen('Inbox')),
         ListTile(title: const Text('Holiday calendar'), subtitle: const Text('Date and reason are required when an administrator adds a holiday.'), onTap: () => onOpen('Holiday')),
+        ListTile(title: const Text('Approver'), subtitle: const Text('Approve or reject leave and work-from-home requests.'), onTap: () => onOpen('Approver')),
         const Padding(
           padding: EdgeInsets.only(top: 12),
           child: Text('Leave day counts are set in HRM manage and shown on the Leave tab.'),
@@ -1576,7 +1553,7 @@ class _Frame extends StatelessWidget {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1080),
+        constraints: const BoxConstraints(maxWidth: 1240),
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
           children: children,
@@ -1632,26 +1609,6 @@ class _StatCard extends StatelessWidget {
             Text(value, style: Theme.of(context).textTheme.titleMedium),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _DateField extends StatelessWidget {
-  const _DateField({required this.label, required this.value, required this.onPick});
-
-  final String label;
-  final String value;
-  final VoidCallback onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onPick,
-      borderRadius: BorderRadius.circular(14),
-      child: InputDecorator(
-        decoration: appInputDecoration(label: label).applyDefaults(Theme.of(context).inputDecorationTheme),
-        child: Text(value.isEmpty ? 'Required' : value),
       ),
     );
   }

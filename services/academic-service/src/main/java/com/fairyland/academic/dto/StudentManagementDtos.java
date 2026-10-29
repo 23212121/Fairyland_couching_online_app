@@ -11,7 +11,9 @@ public final class StudentManagementDtos {
       long totalStudents,
       long activeStudents,
       BigDecimal pendingFees,
-      int feesCollectedPercent) {}
+      int feesCollectedPercent,
+      long pendingAdmission,
+      long feeDueStudents) {}
 
   public record StudentRow(
       UUID id,

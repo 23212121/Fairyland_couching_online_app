@@ -72,8 +72,7 @@ class _MenuRightsPageState extends ConsumerState<MenuRightsPage> {
                   children: [
                     Text('1 means the right is assigned. 0 means it is off.', style: Theme.of(context).textTheme.bodyMedium),
                     const SizedBox(height: 12),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                    AppTableScroll(
                       child: DataTable(
                         columns: const [
                           DataColumn(label: Text('Menu')),

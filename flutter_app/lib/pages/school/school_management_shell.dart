@@ -34,14 +34,14 @@ class SchoolManagementShell extends ConsumerWidget {
   }
 
   static SchoolTopTab _topTabForPath(String path, Map<String, String> query) {
+    if (path.contains('/classes') || path.contains('/exams')) {
+      return SchoolTopTab.classes;
+    }
     if (path.contains('/students') || path.contains('/admission') || path.contains('/records/student')) {
       return SchoolTopTab.students;
     }
     if (path.contains('/teachers') || path.contains('/onboard') || path.contains('/records/teacher')) {
       return SchoolTopTab.teachers;
-    }
-    if (path.contains('/classes') || path.contains('/exams')) {
-      return SchoolTopTab.classes;
     }
     if (path.contains('/modules') || path.contains('/finance') || path.contains('/reports')) {
       return SchoolTopTab.reports;

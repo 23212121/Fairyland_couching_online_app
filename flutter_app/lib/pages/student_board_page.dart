@@ -157,10 +157,8 @@ class _StudentBoardPageState extends ConsumerState<StudentBoardPage> {
                         ),
                       ),
                     )
-                  : SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SingleChildScrollView(
-                        child: DataTable(
+                  : AppTableScroll(
+                      child: DataTable(
                           columns: const [
                             DataColumn(label: Text('System student ID')),
                             DataColumn(label: Text('Name')),
@@ -209,7 +207,6 @@ class _StudentBoardPageState extends ConsumerState<StudentBoardPage> {
                               ]),
                           ],
                         ),
-                      ),
                     );
 
     if (widget.embeddedInSchoolManage) {

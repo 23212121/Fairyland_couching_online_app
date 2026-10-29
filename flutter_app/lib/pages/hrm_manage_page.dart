@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'hrm_leave_admin_page.dart';
 
 class HrmManagePage extends ConsumerStatefulWidget {
   const HrmManagePage({super.key});
@@ -16,10 +17,9 @@ class HrmManagePage extends ConsumerStatefulWidget {
 class _HrmManagePageState extends ConsumerState<HrmManagePage> {
   bool loading = true;
   String? error;
-  String filter = 'All';
+  int tab = 0;
   List<Map<String, dynamic>> policies = [];
   List<Map<String, dynamic>> announcements = [];
-  List<Map<String, dynamic>> leave = [];
 
   @override
   void initState() {
@@ -41,7 +41,6 @@ class _HrmManagePageState extends ConsumerState<HrmManagePage> {
       setState(() {
         policies = _rows(data['policies']);
         announcements = _rows(data['announcements']);
-        leave = _rows(data['leave']);
         loading = false;
         error = null;
       });
@@ -66,44 +65,39 @@ class _HrmManagePageState extends ConsumerState<HrmManagePage> {
         body: const Center(child: Text('Only an administrator can manage HRM')),
       );
     }
-    final shown = leave.where((row) => filter == 'All' || row['status'] == filter).toList();
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F6F8),
       appBar: fairylandAppBar(context, title: 'HRM manage'),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1180),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                  children: [
-                    if (error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(error!)),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final manage = _ManageFields(policies: policies, announcements: announcements, onSaved: load);
-                        final queue = _LeaveQueue(
-                          rows: shown,
-                          filter: filter,
-                          onFilter: (value) => setState(() => filter = value),
-                          onRefresh: load,
-                        );
-                        if (constraints.maxWidth < 860) {
-                          return Column(children: [manage, const SizedBox(height: 16), queue]);
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 5, child: manage),
-                            const SizedBox(width: 16),
-                            Expanded(flex: 6, child: queue),
-                          ],
-                        );
-                      },
-                    ),
-                  ],
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: Row(
+                    children: [
+                      ChoiceChip(label: const Text('Leave administration'), selected: tab == 0, onSelected: (_) => setState(() => tab = 0)),
+                      const SizedBox(width: 8),
+                      ChoiceChip(label: const Text('Policies'), selected: tab == 1, onSelected: (_) => setState(() => tab = 1)),
+                    ],
+                  ),
                 ),
-              ),
+                if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!)),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 880),
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                        children: [
+                          if (tab == 0) const HrmLeaveAdminPane() else _ManageFields(policies: policies, announcements: announcements, onSaved: load),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
     );
   }
@@ -295,131 +289,3 @@ class _ManageFieldsState extends ConsumerState<_ManageFields> {
   }
 }
 
-class _LeaveQueue extends StatelessWidget {
-  const _LeaveQueue({required this.rows, required this.filter, required this.onFilter, required this.onRefresh});
-
-  final List<Map<String, dynamic>> rows;
-  final String filter;
-  final ValueChanged<String> onFilter;
-  final Future<void> Function() onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    const filters = ['All', 'Pending', 'Approved', 'Rejected'];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Employee leave', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final name in filters)
-              ChoiceChip(
-                label: Text(name),
-                selected: filter == name,
-                onSelected: (_) => onFilter(name),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: rows.isEmpty
-                ? const Text('No employee leave for this view.')
-                : Column(
-                    children: [
-                      for (final row in rows) _LeaveRow(row: row, onRefresh: onRefresh),
-                    ],
-                  ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _LeaveRow extends StatelessWidget {
-  const _LeaveRow({required this.row, required this.onRefresh});
-
-  final Map<String, dynamic> row;
-  final Future<void> Function() onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final pending = row['status'] == 'Pending';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${row['personName']} · ${row['leaveType']}', style: Theme.of(context).textTheme.titleSmall),
-                Text('${row['fromDate']} to ${row['toDate']}'),
-                if ((row['reason']?.toString() ?? '').isNotEmpty) Text(row['reason'].toString()),
-                Text(row['status']?.toString() ?? ''),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          if (pending)
-            _LeaveActions(id: row['id'].toString(), onRefresh: onRefresh)
-          else
-            Text(row['approverRemarks']?.toString() ?? ''),
-        ],
-      ),
-    );
-  }
-}
-
-class _LeaveActions extends ConsumerStatefulWidget {
-  const _LeaveActions({required this.id, required this.onRefresh});
-
-  final String id;
-  final Future<void> Function() onRefresh;
-
-  @override
-  ConsumerState<_LeaveActions> createState() => _LeaveActionsState();
-}
-
-class _LeaveActionsState extends ConsumerState<_LeaveActions> {
-  final remarks = TextEditingController();
-  bool saving = false;
-
-  @override
-  void dispose() {
-    remarks.dispose();
-    super.dispose();
-  }
-
-  Future<void> decide(String status) async {
-    setState(() => saving = true);
-    try {
-      await ref.read(apiProvider).decideLeave(widget.id, status, remarks.text.trim());
-      await widget.onRefresh();
-    } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 168,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(label: 'Remarks', controller: remarks, compact: true, prefixIconData: Icons.comment_outlined),
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: saving ? null : () => decide('Approved'), child: const Text('Approve'))),
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: saving ? null : () => decide('Rejected'), child: const Text('Reject'))),
-        ],
-      ),
-    );
-  }
-}

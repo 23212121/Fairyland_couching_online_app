@@ -120,8 +120,7 @@ class _TestResultsPageState extends ConsumerState<TestResultsPage> {
           Text('Percentage ${result['percentage']}%'),
           Text('Correct ${result['correct']} · Wrong ${result['wrong']} · Unanswered ${result['unanswered']}'),
           const SizedBox(height: 12),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          AppTableScroll(
             child: DataTable(
               columns: const [
                 DataColumn(label: Text('Question')),

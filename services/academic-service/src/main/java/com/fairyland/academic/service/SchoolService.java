@@ -107,6 +107,7 @@ public class SchoolService {
       new MenuSeed("settings", "Settings", 150),
       new MenuSeed("hrm", "HRM", 155),
       new MenuSeed("hrm_manage", "HRM manage", 156),
+      new MenuSeed("leave_admin_override", "LEAVE_ADMIN_OVERRIDE", 157),
       new MenuSeed("school_manage", "School manage", 160),
       new MenuSeed("school_dashboard", "School manage dashboard", 161),
       new MenuSeed("school_attendance", "School attendance", 162),

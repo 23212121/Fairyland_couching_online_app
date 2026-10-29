@@ -66,7 +66,9 @@ public class StudentManagementService {
     long active = countActiveEnrollments();
     BigDecimal pending = sumOutstanding();
     int collectedPct = feeCollectionPercent();
-    return new Summary(total, active, pending, collectedPct);
+    long pendingAdmission = countPendingAdmission();
+    long feeDueStudents = countFeeDueStudents();
+    return new Summary(total, active, pending, collectedPct, pendingAdmission, feeDueStudents);
   }
 
   public FilterOptions filterOptions(AuthenticatedUser user) {
@@ -214,6 +216,22 @@ public class StudentManagementService {
   private long countActiveEnrollments() {
     Query query = entityManager.createQuery(
         "select count(e) from StudentEnrollment e where upper(e.enrollmentStatus) = 'ACTIVE'");
+    return (long) query.getSingleResult();
+  }
+
+  private long countPendingAdmission() {
+    Query query = entityManager.createQuery(
+        """
+        select count(s) from StudentRecord s
+        where upper(coalesce(s.accountStatus, 'ACTIVE')) <> 'ACTIVE'
+           or not exists (select 1 from StudentEnrollment e where e.studentId = s.id)
+        """);
+    return (long) query.getSingleResult();
+  }
+
+  private long countFeeDueStudents() {
+    Query query = entityManager.createQuery(
+        "select count(f) from StudentFeeAccount f where f.outstanding > 0");
     return (long) query.getSingleResult();
   }
 

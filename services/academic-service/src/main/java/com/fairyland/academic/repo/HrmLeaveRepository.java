@@ -11,4 +11,6 @@ public interface HrmLeaveRepository extends JpaRepository<HrmLeaveRequest, UUID>
   List<HrmLeaveRequest> findByStatusOrderByCreatedAtDesc(String status);
 
   List<HrmLeaveRequest> findAllByOrderByCreatedAtDesc();
+
+  boolean existsByPublicCode(String publicCode);
 }

@@ -258,7 +258,12 @@ Widget _homeBody({
               : const SizedBox.shrink(),
         ),
       ),
-      Expanded(child: content),
+      Expanded(
+        child: ScrollConfiguration(
+          behavior: const AppScrollBehavior(),
+          child: content,
+        ),
+      ),
     ],
   );
 }

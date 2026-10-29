@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../format.dart';
 import '../../session.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/sidebar_colors.dart';
 import '../../widgets/sidebar_nav_tile.dart';
 import '../../widgets/sidebar_toggle_button.dart';
@@ -106,7 +107,12 @@ class _SchoolShellState extends State<SchoolShell> {
                           : const SizedBox.shrink(),
                     ),
                   ),
-                  Expanded(child: widget.child),
+                  Expanded(
+                    child: ScrollConfiguration(
+                      behavior: const AppScrollBehavior(),
+                      child: widget.child,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -415,6 +421,7 @@ class _SchoolSideNavState extends ConsumerState<_SchoolSideNav> {
     }
 
     final list = ListView(
+      primary: false,
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
       children: [
         const Padding(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../format.dart';
+import '../../theme/app_theme.dart';
 import 'school_theme.dart';
 
 class SchoolDashCard extends StatelessWidget {
@@ -339,8 +340,7 @@ Widget classTimetableCard(BuildContext context, Map<String, dynamic>? data) {
             child: const Text('Manage timetable'),
           ),
         ),
-        SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+        AppTableScroll(
       child: DataTable(
         headingRowColor: WidgetStateProperty.all(SchoolTheme.teal.withValues(alpha: 0.12)),
         columns: const [

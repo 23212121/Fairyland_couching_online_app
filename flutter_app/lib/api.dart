@@ -635,6 +635,30 @@ class Api {
   Future<Map<String, dynamic>> createClassCatalogSubject(String classId, Map<String, dynamic> body) async =>
       asMap((await dio.post('/api/school/class-catalog/classes/$classId/subjects', data: body)).data);
 
+  Future<List<Map<String, dynamic>>> classCatalogAllSubjects() async =>
+      asList((await dio.get('/api/school/class-catalog/subjects')).data);
+
+  Future<void> deleteClassCatalogSubject(String subjectId) async {
+    await dio.delete('/api/school/class-catalog/subjects/$subjectId');
+  }
+
+  Future<List<Map<String, dynamic>>> extraClasses({String? classId}) async =>
+      asList((await dio.get('/api/school/class-catalog/extra-classes', queryParameters: {
+        if (classId != null && classId.isNotEmpty) 'classId': classId,
+      })).data);
+
+  Future<Map<String, dynamic>> scheduleExtraClass(Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/class-catalog/extra-classes', data: body)).data);
+
+  Future<Map<String, dynamic>> extraClassStatus(String id, String value) async =>
+      asMap((await dio.post('/api/school/class-catalog/extra-classes/$id/status', queryParameters: {'value': value})).data);
+
+  Future<Map<String, dynamic>> rescheduleExtraClass(String id, Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/class-catalog/extra-classes/$id/reschedule', data: body)).data);
+
+  Future<Map<String, dynamic>> extraClassAttendance(String id, List<Map<String, dynamic>> marks) async =>
+      asMap((await dio.put('/api/school/class-catalog/extra-classes/$id/attendance', data: marks)).data);
+
   Future<void> assignClassCatalogSubjectTeacher(String sectionId, String subjectId, String teacherId) async {
     await dio.post('/api/school/class-catalog/sections/$sectionId/subject-teachers', data: {
       'subjectId': subjectId,
@@ -885,6 +909,56 @@ class Api {
 
   Future<void> decideLeave(String id, String status, String remarks) async {
     await dio.post('/api/school/hrm/leave/$id/decision', data: {'status': status, if (remarks.isNotEmpty) 'remarks': remarks});
+  }
+
+  Future<void> cancelLeave(String id) async {
+    await dio.post('/api/school/hrm/leave/$id/cancel');
+  }
+
+  Future<Map<String, dynamic>> hrmLeaveAdmin() async => asMap((await dio.get('/api/school/hrm/leave-admin')).data);
+
+  Future<Map<String, dynamic>> hrmLeaveAdminDetail(String id) async =>
+      asMap((await dio.get('/api/school/hrm/leave-admin/$id')).data);
+
+  Future<void> hrmLeaveAdminApprove(String id, {String remarks = ''}) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/approve', data: {if (remarks.isNotEmpty) 'remarks': remarks});
+  }
+
+  Future<void> hrmLeaveAdminPartial(String id, String approvedFrom, String approvedTo, String remarks) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/partial', data: {
+      'approvedFrom': approvedFrom,
+      'approvedTo': approvedTo,
+      'remarks': remarks,
+    });
+  }
+
+  Future<void> hrmLeaveAdminReject(String id, String remarks) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/reject', data: {'remarks': remarks});
+  }
+
+  Future<void> hrmLeaveAdminCancelApproved(String id, String remarks) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/cancel', data: {'remarks': remarks});
+  }
+
+  Future<void> hrmLeaveAdminEdit(
+    String id, {
+    required String fromDate,
+    required String toDate,
+    String? leaveType,
+    String? reason,
+    required String remarks,
+  }) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/edit', data: {
+      'fromDate': fromDate,
+      'toDate': toDate,
+      if (leaveType != null && leaveType.isNotEmpty) 'leaveType': leaveType,
+      if (reason != null && reason.isNotEmpty) 'reason': reason,
+      'remarks': remarks,
+    });
+  }
+
+  Future<void> hrmLeaveAdminReopen(String id, String remarks) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/reopen', data: {'remarks': remarks});
   }
 
   Future<Map<String, dynamic>> hrmManage() async => asMap((await dio.get('/api/school/hrm/manage')).data);

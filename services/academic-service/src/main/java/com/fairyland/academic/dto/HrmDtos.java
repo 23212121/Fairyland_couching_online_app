@@ -72,6 +72,35 @@ public final class HrmDtos {
 
   public record DecisionRequest(String status, String remarks) {}
 
+  public record PartialApproveRequest(LocalDate approvedFrom, LocalDate approvedTo, String remarks) {}
+
+  public record RejectLeaveRequest(String remarks) {}
+
+  public record CancelApprovedLeaveRequest(String remarks) {}
+
+  public record EditLeaveRequest(LocalDate fromDate, LocalDate toDate, String leaveType, String reason, String remarks) {}
+
+  public record ReopenLeaveRequest(String remarks) {}
+
+  public record LeaveDayView(LocalDate day, String dayStatus) {}
+
+  public record LeaveAuditView(
+      UUID id,
+      String action,
+      String actorName,
+      String actorRole,
+      boolean adminOverride,
+      String previousStatus,
+      String newStatus,
+      LocalDate previousFromDate,
+      LocalDate previousToDate,
+      LocalDate newFromDate,
+      LocalDate newToDate,
+      String reason,
+      boolean notifiedEmployee,
+      boolean notifiedManager,
+      Instant createdAt) {}
+
   public record BalanceView(String leaveType, int quota, int used, int available) {}
 
   public record AttendanceView(
@@ -114,7 +143,30 @@ public final class HrmDtos {
       String reason,
       String status,
       String approverRemarks,
-      Instant createdAt) {}
+      Instant createdAt,
+      String publicCode,
+      String department,
+      LocalDate originalFromDate,
+      LocalDate originalToDate,
+      LocalDate approvedFromDate,
+      LocalDate approvedToDate,
+      int requestedDays,
+      int approvedDays,
+      String managerStatus,
+      String managerRemarks,
+      String managerName,
+      boolean adminOverride,
+      List<LeaveDayView> days,
+      List<LeaveAuditView> history) {}
+
+  public record LeaveAdminBoard(
+      boolean canOverride,
+      int pendingCount,
+      int approvedCount,
+      int partiallyApprovedCount,
+      int cancelledCount,
+      int rejectedCount,
+      List<LeaveView> requests) {}
 
   public record WfhView(
       UUID id,
@@ -157,9 +209,17 @@ public final class HrmDtos {
 
   public record AnnouncementView(UUID id, String title, String body, String authorName, Instant createdAt) {}
 
-  public record ManageView(List<PolicyView> policies, List<AnnouncementView> announcements, List<LeaveView> leave) {}
+  public record ManageView(
+      List<PolicyView> policies, List<AnnouncementView> announcements, List<LeaveView> leave, boolean canOverride) {}
 
-  public record BoardView(String employeeName, LocalTime inTime, LocalTime outTime, List<AttendanceView> logs, List<WfhView> requests) {}
+  public record BoardView(
+      String employeeName,
+      LocalTime inTime,
+      LocalTime outTime,
+      List<AttendanceView> logs,
+      List<WfhView> requests,
+      String teamAvgHours,
+      Integer teamOnTimePercent) {}
 
   public record LeaveBoard(List<BalanceView> balances, List<LeaveView> pending, List<LeaveView> history) {}
 
