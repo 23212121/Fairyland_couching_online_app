@@ -108,29 +108,29 @@ class _EnterpriseDonutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2;
     const stroke = 22.0;
+    final ring = Rect.fromCircle(center: center, radius: radius - stroke / 2);
+    final track = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawArc(ring, 0, 2 * math.pi, false, track);
     var start = -math.pi / 2;
     final total = segments.fold<int>(0, (sum, s) => sum + s.percent);
-    final scale = total > 0 ? 1.0 : 0.0;
+    if (total <= 0) return;
     for (final segment in segments) {
       if (segment.percent <= 0) continue;
-      final sweep = (segment.percent / 100) * scale * 2 * math.pi;
+      final sweep = (segment.percent / total) * 2 * math.pi;
       final paint = Paint()
         ..color = segment.color
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.butt;
-      canvas.drawArc(Rect.fromCircle(center: center, radius: radius - stroke / 2), start, sweep, false, paint);
+      canvas.drawArc(ring, start, sweep, false, paint);
       start += sweep;
-    }
-    if (total == 0) {
-      final paint = Paint()
-        ..color = Colors.grey.shade300
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke;
-      canvas.drawArc(Rect.fromCircle(center: center, radius: radius - stroke / 2), 0, 2 * math.pi, false, paint);
     }
   }
 
@@ -176,16 +176,24 @@ class _InteractiveDonut extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = Size(constraints.maxWidth, constraints.maxHeight);
+        final w = constraints.maxWidth.isFinite && constraints.maxWidth > 0 ? constraints.maxWidth : 200.0;
+        final h = constraints.maxHeight.isFinite && constraints.maxHeight > 0 ? constraints.maxHeight : 200.0;
+        final size = Size(w, h);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (details) {
             final hit = _segmentAt(details.localPosition, size);
             hit?.onTap?.call();
           },
-          child: CustomPaint(
-            painter: _EnterpriseDonutPainter(segments: segments),
-            child: Center(child: centerChild),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CustomPaint(
+                size: size,
+                painter: _EnterpriseDonutPainter(segments: segments),
+              ),
+              centerChild,
+            ],
           ),
         );
       },

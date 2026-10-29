@@ -6,6 +6,7 @@ import '../../../api.dart';
 import '../../../widgets.dart';
 import '../class_timetable_page.dart';
 import '../school_dashboard_widgets.dart';
+import '../school_enterprise_charts.dart';
 import '../school_theme.dart';
 import 'class_teachers_roster_page.dart';
 import 'classes_menu.dart';
@@ -15,6 +16,37 @@ mixin ClassCatalogLoader<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   List<Map<String, dynamic>> teachers = [];
   bool catalogLoading = true;
   String? catalogError;
+  Uri? _cachedRouteUri;
+
+  /// Returns true when [GoRouterState] path or query changed since last call.
+  bool consumeRouteChange() {
+    final uri = GoRouterState.of(context).uri;
+    if (_cachedRouteUri == uri) return false;
+    _cachedRouteUri = uri;
+    return true;
+  }
+
+  Widget catalogGate(Widget child) {
+    if (catalogLoading && catalogClasses.isEmpty) {
+      return const SizedBox.expand(child: Center(child: CircularProgressIndicator()));
+    }
+    if (catalogError != null && catalogClasses.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EmptyView(title: 'Could not load classes', detail: catalogError!),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: loadCatalogBase, child: const Text('Retry')),
+            ],
+          ),
+        ),
+      );
+    }
+    return child;
+  }
 
   Future<void> loadCatalogBase({
     String? academicYear,
@@ -272,32 +304,7 @@ class _ClassesDashboardPageState extends ConsumerState<ClassesDashboardPage> {
           const SizedBox(height: 20),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: SchoolDashCard(
-              title: 'Class-wise student count',
-              child: Column(
-                children: [
-                  for (final bar in (d['classStudentCounts'] as List? ?? []))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          SizedBox(width: 100, child: Text(bar['className']?.toString() ?? '')),
-                          Expanded(
-                            child: LinearProgressIndicator(
-                              value: ((bar['students'] as num?)?.toInt() ?? 0) / 150,
-                              minHeight: 8,
-                              borderRadius: BorderRadius.circular(4),
-                              color: SchoolTheme.teal,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text('${bar['students'] ?? 0}'),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            child: _dashboardCharts(context, d),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -319,6 +326,89 @@ class _ClassesDashboardPageState extends ConsumerState<ClassesDashboardPage> {
           ),
         ],
       ),
+    );
+  }
+
+  static const _chartColors = [
+    SchoolTheme.primaryBlue,
+    SchoolTheme.teal,
+    SchoolTheme.emerald,
+    SchoolTheme.orange,
+    SchoolTheme.amber,
+    Color(0xFF8B5CF6),
+    Color(0xFFEC4899),
+    Color(0xFF0EA5E9),
+  ];
+
+  Widget _dashboardCharts(BuildContext context, Map<String, dynamic> d) {
+    final bars = (d['classStudentCounts'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final incomplete = (d['incompleteAssignments'] as List? ?? []).length;
+    final assigned = (d['classTeachers'] as num?)?.toInt() ?? 0;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final stack = c.maxWidth < 800;
+        final students = _studentsByClassChart(bars);
+        final teachers = _teacherAssignmentChart(assigned, incomplete);
+        if (stack) {
+          return Column(
+            children: [
+              students,
+              const SizedBox(height: 12),
+              teachers,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: students),
+            const SizedBox(width: 12),
+            Expanded(child: teachers),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _studentsByClassChart(List<Map<String, dynamic>> bars) {
+    final total = bars.fold<int>(0, (sum, bar) => sum + ((bar['students'] as num?)?.toInt() ?? 0));
+    final segments = <DonutSegmentData>[];
+    for (var i = 0; i < bars.length; i++) {
+      final count = (bars[i]['students'] as num?)?.toInt() ?? 0;
+      if (count <= 0) continue;
+      final percent = total == 0 ? 0 : ((count / total) * 100).round();
+      segments.add(
+        DonutSegmentData(
+          label: bars[i]['className']?.toString() ?? 'Class',
+          count: count,
+          percent: percent == 0 && count > 0 ? 1 : percent,
+          color: _chartColors[i % _chartColors.length],
+        ),
+      );
+    }
+    if (segments.isEmpty) {
+      segments.add(DonutSegmentData(label: 'No students yet', count: 0, percent: 0, color: Colors.grey.shade300));
+    }
+    return EnterpriseDonutCard(
+      title: 'Class-wise student count',
+      centerValue: '$total',
+      centerLabel: 'Students',
+      segments: segments,
+    );
+  }
+
+  Widget _teacherAssignmentChart(int assigned, int incomplete) {
+    final total = assigned + incomplete;
+    final assignedPct = total == 0 ? 0 : ((assigned / total) * 100).round();
+    final incompletePct = total == 0 ? 0 : 100 - assignedPct;
+    return EnterpriseDonutCard(
+      title: 'Teacher assignments',
+      centerValue: '$assigned',
+      centerLabel: 'Assigned',
+      segments: [
+        DonutSegmentData(label: 'Assigned', count: assigned, percent: assignedPct, color: SchoolTheme.presentGreen),
+        DonutSegmentData(label: 'Incomplete', count: incomplete, percent: incompletePct, color: SchoolTheme.orange),
+      ],
     );
   }
 
@@ -898,11 +988,30 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
     loadCatalogBase().then((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final qp = GoRouterState.of(context).uri.queryParameters['classId'];
-        setState(() => classId = qp ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null));
-        loadSubjects();
+        _applyInitialFromRoute();
       });
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!catalogLoading) _syncFromRoute();
+  }
+
+  void _applyInitialFromRoute() {
+    final qp = GoRouterState.of(context).uri.queryParameters;
+    setState(() => classId = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null));
+    loadSubjects();
+  }
+
+  void _syncFromRoute() {
+    if (!consumeRouteChange()) return;
+    final next = GoRouterState.of(context).uri.queryParameters['classId'] ??
+        (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    if (next == classId) return;
+    setState(() => classId = next);
+    loadSubjects();
   }
 
   Future<void> loadSubjects() async {
@@ -942,7 +1051,8 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return catalogGate(
+      Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         classesPageHeader(
@@ -958,6 +1068,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
           child: AppDropdownField<String>(
             label: 'Class',
             value: classId,
+            isRequired: catalogClasses.isNotEmpty,
             items: [for (final c in catalogClasses) DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? ''))],
             onChanged: (v) {
               setState(() => classId = v);
@@ -965,6 +1076,16 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
             },
           ),
         ),
+        if (classId == null && !catalogLoading)
+          const Expanded(
+            child: Center(
+              child: EmptyView(
+                title: 'No classes yet',
+                detail: 'Create a class under Classes → Manage, then add subjects here.',
+              ),
+            ),
+          )
+        else
         Expanded(
           child: ListView(
             padding: const EdgeInsets.all(20),
@@ -988,6 +1109,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
           ),
         ),
       ],
+      ),
     );
   }
 }
@@ -1107,6 +1229,25 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!catalogLoading) _syncFromRoute();
+  }
+
+  void _syncFromRoute() {
+    if (!consumeRouteChange()) return;
+    final qp = GoRouterState.of(context).uri.queryParameters;
+    final nextClass = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    final nextSection = qp['sectionId'];
+    if (nextClass == classId && nextSection == sectionId) return;
+    setState(() {
+      classId = nextClass;
+      sectionId = nextSection;
+    });
+    reloadSections();
+  }
+
   Future<void> reloadSections() async {
     final id = classId;
     if (id == null) return;
@@ -1212,7 +1353,8 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return catalogGate(
+      Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         classesPageHeader(
@@ -1236,7 +1378,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
                 child: AppDropdownField<String>(
                   label: 'Class',
                   value: classId,
-                  isRequired: true,
+                  isRequired: catalogClasses.isNotEmpty,
                   items: [for (final c in catalogClasses) DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? ''))],
                   onChanged: (v) {
                     setState(() {
@@ -1355,6 +1497,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
                 ),
         ),
       ],
+      ),
     );
   }
 }

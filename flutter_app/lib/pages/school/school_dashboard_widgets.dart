@@ -55,17 +55,21 @@ class SchoolDonut extends StatelessWidget {
     return SizedBox(
       height: size,
       width: size,
-      child: CustomPaint(
-        painter: _DonutPainter(segments: segments),
-        child: Center(
-          child: Column(
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          CustomPaint(
+            size: Size(size, size),
+            painter: _DonutPainter(segments: segments),
+          ),
+          Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(center, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
               if (subtitle != null) Text(subtitle!, style: Theme.of(context).textTheme.labelSmall),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -440,20 +444,33 @@ class _DonutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2;
     const stroke = 18.0;
+    final ring = Rect.fromCircle(center: center, radius: radius - stroke / 2);
+    final track = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawArc(ring, 0, 2 * math.pi, false, track);
     var start = -math.pi / 2;
+    var drew = false;
     for (final segment in segments) {
       if (segment.fraction <= 0) continue;
       final sweep = segment.fraction * 2 * math.pi;
+      if (sweep <= 0) continue;
       final paint = Paint()
         ..color = segment.color
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.butt;
-      canvas.drawArc(Rect.fromCircle(center: center, radius: radius - stroke / 2), start, sweep, false, paint);
+      canvas.drawArc(ring, start, sweep, false, paint);
       start += sweep;
+      drew = true;
+    }
+    if (!drew) {
+      canvas.drawArc(ring, 0, 2 * math.pi, false, track);
     }
   }
 

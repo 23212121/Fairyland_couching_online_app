@@ -280,12 +280,23 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
             );
 
     if (widget.embeddedInSchoolManage) {
-      return Scaffold(
-        backgroundColor: Colors.transparent,
-        floatingActionButton: _canAdd
-            ? FloatingActionButton.extended(onPressed: add, icon: const Icon(Icons.add), label: Text(section == 'class' ? 'Set class' : 'Add'))
-            : null,
-        body: content,
+      // School shell already has a Scaffold; nested scaffolds render blank on Flutter web.
+      final fab = _canAdd
+          ? FloatingActionButton.extended(
+              onPressed: add,
+              icon: const Icon(Icons.add),
+              label: Text(section == 'class' ? 'Set class' : 'Add'),
+            )
+          : null;
+      return ColoredBox(
+        color: const Color(0xFFF5F7FB),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            if (fab != null) Positioned(right: 20, bottom: 20, child: fab),
+          ],
+        ),
       );
     }
 

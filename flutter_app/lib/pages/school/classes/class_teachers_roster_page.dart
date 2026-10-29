@@ -65,6 +65,10 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
   }
 
   Future<void> _bootstrap() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
     try {
       catalogClasses = await ref.read(apiProvider).classCatalogClasses();
       if (catalogClasses.isNotEmpty) {
@@ -73,7 +77,12 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
       }
       await _loadRoster();
     } catch (err) {
-      if (mounted) setState(() => error = errorText(err));
+      if (!mounted) return;
+      setState(() {
+        error = errorText(err);
+        loading = false;
+        rows = [];
+      });
     }
   }
 
@@ -146,7 +155,9 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 1100;
-    return Column(
+    return ColoredBox(
+      color: const Color(0xFFF4F6F9),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _rosterPageHeader(
@@ -315,17 +326,27 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
         ),
         if (error != null)
           Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                EmptyView(
+                  title: 'Could not load class teachers',
+                  detail: error!,
+                ),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _bootstrap, child: const Text('Retry')),
+              ],
+            ),
           ),
         Expanded(
           child: loading
               ? const Center(child: CircularProgressIndicator())
-              : Column(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(20),
+              : CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.all(20),
+                      sliver: SliverToBoxAdapter(
                         child: _RosterTable(
                           rows: rows,
                           wide: wide,
@@ -354,37 +375,44 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            onPressed: page > 0
-                                ? () {
-                                    page--;
-                                    _loadRoster();
-                                  }
-                                : null,
-                            icon: const Icon(Icons.chevron_left),
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                onPressed: page > 0
+                                    ? () {
+                                        page--;
+                                        _loadRoster();
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.chevron_left),
+                              ),
+                              Text('$totalElements teachers · page ${page + 1} / ${totalPages == 0 ? 1 : totalPages}'),
+                              IconButton(
+                                onPressed: page + 1 < totalPages
+                                    ? () {
+                                        page++;
+                                        _loadRoster();
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.chevron_right),
+                              ),
+                            ],
                           ),
-                          Text('$totalElements teachers · page ${page + 1} / ${totalPages == 0 ? 1 : totalPages}'),
-                          IconButton(
-                            onPressed: page + 1 < totalPages
-                                ? () {
-                                    page++;
-                                    _loadRoster();
-                                  }
-                                : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
                 ),
         ),
       ],
+      ),
     );
   }
 

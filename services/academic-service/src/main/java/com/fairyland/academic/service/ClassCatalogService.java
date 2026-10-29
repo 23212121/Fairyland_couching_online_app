@@ -174,7 +174,6 @@ public class ClassCatalogService {
   }
 
   @Transactional
-  @Transactional
   public GradeClassView copyClass(AuthenticatedUser user, UUID sourceId, CopyClassRequest body) {
     AccessGuard.requireAdmin(user);
     SchoolGradeClass source = requireClass(sourceId);

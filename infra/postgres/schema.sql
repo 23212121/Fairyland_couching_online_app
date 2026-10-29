@@ -850,3 +850,5 @@ CREATE TABLE IF NOT EXISTS school_section_enrollments (
 CREATE INDEX IF NOT EXISTS school_section_enrollments_student_idx ON school_section_enrollments (student_user_id);
 
 SELECT refresh_schema_columns();
+
+-- Optional demo INSERTs: run infra/postgres/dataSchema.sql (also loaded on fresh Docker via 03-dataSchema.sql).

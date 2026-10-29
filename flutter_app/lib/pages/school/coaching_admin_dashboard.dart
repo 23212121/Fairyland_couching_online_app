@@ -339,19 +339,32 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
   }
 
   Widget _recentActivitiesCard(BuildContext context, List<Map<String, dynamic>> notes, List<Map<String, dynamic>> classes) {
+    final manage = SchoolTheme.managePrefix;
     final items = <_Activity>[];
     for (final n in notes.take(3)) {
-      items.add(_Activity(Icons.campaign_outlined, n['title']?.toString() ?? 'Announcement', 'New message', const Color(0xFFEC4899)));
+      items.add(_Activity(
+        Icons.campaign_outlined,
+        n['title']?.toString() ?? 'Announcement',
+        'New message',
+        const Color(0xFFEC4899),
+        route: '$manage/notifications',
+      ));
     }
     for (final c in classes.take(3)) {
-      items.add(_Activity(Icons.video_camera_front_outlined, c['title']?.toString() ?? 'Live class', 'Live class scheduled', const Color(0xFF6366F1)));
+      items.add(_Activity(
+        Icons.video_camera_front_outlined,
+        c['title']?.toString() ?? 'Live class',
+        'Live class scheduled',
+        const Color(0xFF6366F1),
+        route: '/admin/schedule-class',
+      ));
     }
     if (items.isEmpty) {
       items.addAll([
-        _Activity(Icons.person_add_alt_1_outlined, 'New student registered', '2 min ago', const Color(0xFF3B82F6)),
-        _Activity(Icons.badge_outlined, 'Teacher joined', '15 min ago', const Color(0xFF22C55E)),
-        _Activity(Icons.assignment_outlined, 'New assignment submitted', '1 hour ago', const Color(0xFF8B5CF6)),
-        _Activity(Icons.payments_outlined, 'Payment received', '2 hours ago', const Color(0xFF14B8A6)),
+        _Activity(Icons.person_add_alt_1_outlined, 'New student registered', '2 min ago', const Color(0xFF3B82F6), route: '$manage/students'),
+        _Activity(Icons.badge_outlined, 'Teacher joined', '15 min ago', const Color(0xFF22C55E), route: '$manage/teachers'),
+        _Activity(Icons.assignment_outlined, 'New assignment submitted', '1 hour ago', const Color(0xFF8B5CF6), route: '/tests'),
+        _Activity(Icons.payments_outlined, 'Payment received', '2 hours ago', const Color(0xFF14B8A6), route: '$manage/finance'),
       ]);
     }
     return SchoolDashCard(
@@ -360,25 +373,40 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
         children: [
           for (var i = 0; i < items.length; i++)
             Padding(
-              padding: EdgeInsets.only(bottom: i < items.length - 1 ? 12 : 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(radius: 18, backgroundColor: items[i].color.withValues(alpha: 0.15), child: Icon(items[i].icon, size: 18, color: items[i].color)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(items[i].title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        Text(items[i].subtitle, style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              padding: EdgeInsets.only(bottom: i < items.length - 1 ? 8 : 0),
+              child: _activityTile(context, items[i]),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _activityTile(BuildContext context, _Activity activity) {
+    final route = activity.route;
+    final content = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CircleAvatar(radius: 18, backgroundColor: activity.color.withValues(alpha: 0.15), child: Icon(activity.icon, size: 18, color: activity.color)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(activity.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              Text(activity.subtitle, style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
+            ],
+          ),
+        ),
+        if (route != null) Icon(Icons.chevron_right, size: 20, color: activity.color.withValues(alpha: 0.7)),
+      ],
+    );
+    if (route == null) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => context.push(route),
+        child: Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2), child: content),
       ),
     );
   }
@@ -657,11 +685,12 @@ class _KpiCard extends StatelessWidget {
 }
 
 class _Activity {
-  _Activity(this.icon, this.title, this.subtitle, this.color);
+  _Activity(this.icon, this.title, this.subtitle, this.color, {this.route});
   final IconData icon;
   final String title;
   final String subtitle;
   final Color color;
+  final String? route;
 }
 
 class _QuickAction {

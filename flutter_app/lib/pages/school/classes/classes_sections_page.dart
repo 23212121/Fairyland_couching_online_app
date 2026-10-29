@@ -28,6 +28,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   String _statusFilter = 'ALL';
   String? _teacherFilter;
   String? _roomFilter;
+  String? _capacityFilter;
 
   @override
   void initState() {
@@ -45,6 +46,27 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   void dispose() {
     _sectionSearchCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!catalogLoading) _syncFromRoute();
+  }
+
+  void _syncFromRoute() {
+    if (!consumeRouteChange()) return;
+    final qp = GoRouterState.of(context).uri.queryParameters;
+    final nextClass = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    final nextSection = qp['sectionId'];
+    final classChanged = nextClass != classId;
+    final sectionChanged = nextSection != selectedSectionId;
+    if (!classChanged && !sectionChanged) return;
+    setState(() {
+      classId = nextClass;
+      selectedSectionId = nextSection;
+    });
+    loadSections();
   }
 
   void _pickInitial() {
@@ -81,11 +103,36 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
       if (_statusFilter != 'ALL' && s['status']?.toString() != _statusFilter) return false;
       if (_teacherFilter != null && s['classTeacherId']?.toString() != _teacherFilter) return false;
       if (_roomFilter != null && s['room']?.toString() != _roomFilter) return false;
+      final cap = (s['maxCapacity'] as num?)?.toInt() ?? 0;
+      final count = (s['studentCount'] as num?)?.toInt() ?? 0;
+      if (_capacityFilter == 'FULL' && count < cap) return false;
+      if (_capacityFilter == 'AVAILABLE' && count >= cap) return false;
+      if (_capacityFilter == 'NEARLY_FULL' && (cap == 0 || count < cap * 0.85 || count >= cap)) return false;
       if (q.isEmpty) return true;
       final name = s['name']?.toString().toLowerCase() ?? '';
       final room = s['room']?.toString().toLowerCase() ?? '';
-      return name.contains(q) || room.contains(q);
+      final cls = s['className']?.toString().toLowerCase() ?? '';
+      final teacher = s['classTeacherName']?.toString().toLowerCase() ?? '';
+      return name.contains(q) || room.contains(q) || cls.contains(q) || teacher.contains(q);
     }).toList();
+  }
+
+  int get _teachersAssignedCount => sections.where((s) => s['classTeacherId'] != null).length;
+
+  int get _availableSeatsTotal => sections.fold<int>(0, (sum, s) {
+        final cap = (s['maxCapacity'] as num?)?.toInt() ?? 0;
+        final count = (s['studentCount'] as num?)?.toInt() ?? 0;
+        return sum + (cap - count).clamp(0, cap);
+      });
+
+  void _resetFilters() {
+    setState(() {
+      _sectionSearchCtrl.clear();
+      _statusFilter = 'ALL';
+      _teacherFilter = null;
+      _roomFilter = null;
+      _capacityFilter = null;
+    });
   }
 
   Future<void> loadSections() async {
@@ -203,30 +250,20 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
     }
   }
 
-  void _allocateStudents() {
-    if (selectedSectionId != null) {
-      _addStudentToSelectedSection();
-      return;
-    }
-    context.go('${ClassesMenu.prefix}/students${classId != null ? '?classId=$classId' : ''}');
-  }
-
-  int get _totalCapacity => sections.fold<int>(0, (sum, s) => sum + ((s['maxCapacity'] as num?)?.toInt() ?? 0));
-
   int get _totalEnrolled => sections.fold<int>(0, (sum, s) => sum + ((s['studentCount'] as num?)?.toInt() ?? 0));
-
-  double get _capacityUsed {
-    if (_totalCapacity == 0) return 0;
-    return (_totalEnrolled / _totalCapacity).clamp(0.0, 1.0);
-  }
 
   @override
   Widget build(BuildContext context) {
+    return catalogGate(_buildPage(context));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final cls = _selectedClass;
     final wide = MediaQuery.sizeOf(context).width >= 1100;
     final showSidebar = wide && selectedSectionId != null;
 
-    return ColoredBox(
+    return SizedBox.expand(
+      child: ColoredBox(
       color: const Color(0xFFF4F6F9),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,17 +279,39 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (cls != null) _classSummaryCard(context, cls),
+                        if (classId == null && !catalogLoading)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 24),
+                            child: EmptyView(
+                              title: 'No classes yet',
+                              detail: 'Create a class under Classes → Manage, then manage sections here.',
+                            ),
+                          )
+                        else ...[
+                        if (catalogError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                EmptyView(title: 'Could not load class catalog', detail: catalogError!),
+                                const SizedBox(height: 8),
+                                FilledButton(onPressed: loadCatalogBase, child: const Text('Retry')),
+                              ],
+                            ),
+                          ),
+                        _summaryGrid(context, cls),
                         const SizedBox(height: 16),
-                        _filtersCard(context),
+                        _sectionDirectory(context, cls),
                         const SizedBox(height: 12),
-                        _sectionsTable(context),
+                        _sectionsList(context, cls),
                         if (!wide && selectedSectionId != null) ...[
                           const SizedBox(height: 16),
                           _sectionStudentsPanel(context),
                         ],
                         const SizedBox(height: 16),
                         _footerRow(context),
+                        ],
                       ],
                     ),
                   ),
@@ -263,6 +322,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -270,196 +330,111 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final narrow = c.maxWidth < 720;
+          final title = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextButton(onPressed: () => context.go('${ClassesMenu.prefix}/manage'), child: const Text('Classes')),
-              const Icon(Icons.chevron_right, size: 18, color: SchoolTheme.slate),
-              TextButton(
-                onPressed: cls == null ? null : () => context.go('${ClassesMenu.prefix}/manage'),
-                child: Text(cls?['name']?.toString() ?? 'Class'),
+              Text(
+                'Sections',
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF0F172A),
+                      letterSpacing: -0.5,
+                    ),
               ),
-              const Icon(Icons.chevron_right, size: 18, color: SchoolTheme.slate),
-              const Text('Sections', style: TextStyle(fontWeight: FontWeight.w600, color: SchoolTheme.navy)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LayoutBuilder(
-            builder: (context, c) {
-              final stack = c.maxWidth < 900;
-              final actions = Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _addSection,
-                    style: FilledButton.styleFrom(backgroundColor: SchoolTheme.primaryBlue),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Create Section'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => context.go('${ClassesMenu.prefix}/teachers${classId != null ? '?classId=$classId' : ''}'),
-                    icon: const Icon(Icons.badge_outlined, size: 18),
-                    label: const Text('Assign Teachers'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _allocateStudents,
-                    icon: const Icon(Icons.group_add_outlined, size: 18),
-                    label: const Text('Add Student'),
-                  ),
-                  PopupMenuButton<String>(
-                    child: OutlinedButton.icon(
-                      onPressed: null,
-                      icon: const Icon(Icons.download_outlined, size: 18),
-                      label: const Text('Export'),
-                    ),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'csv', child: Text('Export CSV (coming soon)')),
-                    ],
-                  ),
-                ],
-              );
-              final title = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    cls != null ? '${cls['name']} — Sections' : 'Sections',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: SchoolTheme.navy),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Manage sections, teachers, rooms and student capacity for this class.',
-                    style: TextStyle(color: Colors.grey.shade700),
-                  ),
-                ],
-              );
-              if (stack) {
-                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [title, const SizedBox(height: 12), actions]);
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [Expanded(child: title), actions],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _classSummaryCard(BuildContext context, Map<String, dynamic> cls) {
-    final active = cls['status']?.toString() == 'ACTIVE';
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade200)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: LayoutBuilder(
-          builder: (context, c) {
-            final narrow = c.maxWidth < 720;
-            final kpis = [
-              _kpiTile('Sections', '${sections.length}', Icons.grid_view_outlined),
-              _kpiTile('Total Students', '$_totalEnrolled', Icons.groups_outlined),
-              _kpiTile('Class Teachers', '${cls['classTeacherCount'] ?? sections.where((s) => s['classTeacherId'] != null).length}', Icons.person_outline),
-              _capacityGauge(),
-            ];
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(cls['name']?.toString() ?? '', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: active ? SchoolTheme.presentGreen.withValues(alpha: 0.12) : Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              active ? 'Active' : cls['status']?.toString() ?? '',
-                              style: TextStyle(color: active ? SchoolTheme.presentGreen : Colors.grey.shade700, fontWeight: FontWeight.w600, fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (!narrow)
-                      AppDropdownField<String>(
-                        label: '',
-                        value: classId,
-                        prefixIconData: Icons.class_outlined,
-                        items: [
-                          for (final c in catalogClasses)
-                            DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? '')),
-                        ],
-                        onChanged: (v) {
-                          setState(() => classId = v);
-                          loadSections();
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
+              const SizedBox(height: 6),
+              Text(
+                'Manage sections, class teachers and student capacity.',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+              ),
+              if (cls != null) ...[
+                const SizedBox(height: 4),
                 Text(
-                  'Year ${cls['academicYear']} · Code ${cls['code']} · Max capacity ${cls['maxStudents']}',
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  '${cls['name']} · ${cls['academicYear']}',
+                  style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
                 ),
-                if (narrow) ...[
-                  const SizedBox(height: 12),
-                  AppDropdownField<String>(
-                    label: 'Class',
-                    value: classId,
-                    prefixIconData: Icons.class_outlined,
-                    items: [
-                      for (final c in catalogClasses)
-                        DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? '')),
-                    ],
-                    onChanged: (v) {
-                      setState(() => classId = v);
-                      loadSections();
-                    },
-                  ),
-                ],
-                const SizedBox(height: 16),
-                narrow
-                    ? Column(children: [for (final k in kpis) Padding(padding: const EdgeInsets.only(bottom: 8), child: k)])
-                    : Row(children: [for (final k in kpis) Expanded(child: Padding(padding: const EdgeInsets.only(right: 8), child: k))]),
               ],
+            ],
+          );
+          final addBtn = FilledButton.icon(
+            onPressed: classId == null ? null : _addSection,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF111827),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            ),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add Section'),
+          );
+          if (narrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [title, const SizedBox(height: 12), addBtn],
             );
-          },
-        ),
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 12),
+              addBtn,
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _kpiTile(String label, String value, IconData icon) {
+  Widget _summaryGrid(BuildContext context, Map<String, dynamic>? cls) {
+    final assigned = _teachersAssignedCount;
+    final totalSec = sections.length;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final cols = c.maxWidth > 900 ? 4 : (c.maxWidth > 520 ? 2 : 1);
+        const gap = 12.0;
+        final maxW = c.maxWidth.isFinite && c.maxWidth > 0 ? c.maxWidth : 320.0;
+        final width = cols == 1 ? maxW : (maxW - gap * (cols - 1)) / cols;
+        final cards = [
+          _summaryStatCard(Icons.layers_outlined, const Color(0xFF2563EB), '$totalSec', 'Total Sections', 'Across selected class'),
+          _summaryStatCard(Icons.groups_outlined, const Color(0xFF16A34A), '$_totalEnrolled', 'Total Students', 'Allocated to sections'),
+          _summaryStatCard(Icons.verified_user_outlined, const Color(0xFF7C3AED), '$assigned/${totalSec == 0 ? '—' : totalSec}', 'Teachers Assigned', 'Sections with a teacher'),
+          _summaryStatCard(Icons.meeting_room_outlined, const Color(0xFFEA580C), '$_availableSeatsTotal', 'Available Seats', 'Remaining capacity'),
+        ];
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [for (final card in cards) SizedBox(width: width, child: card)],
+        );
+      },
+    );
+  }
+
+  Widget _summaryStatCard(IconData icon, Color color, String value, String label, String hint) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Row(
         children: [
-          Icon(icon, color: SchoolTheme.primaryBlue, size: 22),
-          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, color: color, size: 22),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(label, style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
-                Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: SchoolTheme.navy)),
+                Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color)),
+                Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                Text(hint, style: TextStyle(fontSize: 11, color: Colors.grey.shade600), maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
@@ -468,252 +443,271 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
     );
   }
 
-  Widget _capacityGauge() {
-    final pct = (_capacityUsed * 100).round();
+  Widget _sectionDirectory(BuildContext context, Map<String, dynamic>? cls) {
+    final filtered = _filteredSections;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: 44,
-            height: 44,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                CircularProgressIndicator(value: _capacityUsed, strokeWidth: 5, color: SchoolTheme.primaryBlue, backgroundColor: Colors.grey.shade200),
-                Center(child: Text('$pct%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700))),
-              ],
-            ),
+          const Text('Section Directory', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text('Search directly by section, class, teacher or room.', style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+          const SizedBox(height: 14),
+          AppTextField(
+            label: '',
+            controller: _sectionSearchCtrl,
+            hintText: 'Search section, teacher, class or room…',
+            prefixIconData: Icons.search,
+            onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Capacity used', style: TextStyle(color: SchoolTheme.slate, fontSize: 12)),
-                Text('Across all sections', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _filtersCard(BuildContext context) {
-    final rooms = sections.map((s) => s['room']?.toString()).whereType<String>().where((r) => r.isNotEmpty).toSet().toList()..sort();
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade200)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            SizedBox(
-              width: 220,
-              child: AppTextField(
-                label: 'Search sections',
-                controller: _sectionSearchCtrl,
-                hintText: 'Name or room',
-                prefixIconData: Icons.search,
-                onChanged: (_) => setState(() {}),
-              ),
-            ),
-            SizedBox(
-              width: 140,
-              child: AppDropdownField<String>(
-                label: 'Status',
-                value: _statusFilter,
-                isRequired: true,
-                items: const [
-                  DropdownMenuItem(value: 'ALL', child: Text('All')),
-                  DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                  DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
-                ],
-                onChanged: (v) => setState(() => _statusFilter = v ?? 'ALL'),
-              ),
-            ),
-            SizedBox(
-              width: 180,
-              child: AppDropdownField<String?>(
-                label: 'Class teacher',
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, c) {
+              final stacked = c.maxWidth < 640;
+              final classField = AppDropdownField<String?>(
+                label: 'Class',
+                value: classId,
+                isRequired: catalogClasses.isNotEmpty,
+                hint: const Text('All classes'),
+                items: [for (final item in catalogClasses) DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? ''))],
+                onChanged: (v) {
+                  setState(() => classId = v);
+                  loadSections();
+                },
+              );
+              final teacherField = AppDropdownField<String?>(
+                label: 'Teacher',
                 value: _teacherFilter,
-                hint: const Text('All'),
+                hint: const Text('All teachers'),
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('All')),
-                  for (final t in teachers)
-                    DropdownMenuItem(value: t['id'].toString(), child: Text(t['fullName']?.toString() ?? 'Teacher')),
+                  const DropdownMenuItem(value: null, child: Text('All teachers')),
+                  for (final t in teachers) DropdownMenuItem(value: t['id'].toString(), child: Text(t['fullName']?.toString() ?? 'Teacher')),
                 ],
                 onChanged: (v) => setState(() => _teacherFilter = v),
-              ),
-            ),
-            SizedBox(
-              width: 120,
-              child: AppDropdownField<String?>(
-                label: 'Room',
-                value: _roomFilter,
-                hint: const Text('All'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('All')),
-                  for (final r in rooms) DropdownMenuItem(value: r, child: Text(r)),
+              );
+              final capacityField = AppDropdownField<String?>(
+                label: 'Capacity',
+                value: _capacityFilter,
+                hint: const Text('All capacity statuses'),
+                items: const [
+                  DropdownMenuItem(value: null, child: Text('All capacity statuses')),
+                  DropdownMenuItem(value: 'AVAILABLE', child: Text('Seats available')),
+                  DropdownMenuItem(value: 'NEARLY_FULL', child: Text('Nearly full')),
+                  DropdownMenuItem(value: 'FULL', child: Text('Full')),
                 ],
-                onChanged: (v) => setState(() => _roomFilter = v),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionsTable(BuildContext context) {
-    if (loadingSections) {
-      return const Card(
-        child: SizedBox(height: 200, child: Center(child: CircularProgressIndicator())),
-      );
-    }
-    if (sections.isEmpty) {
-      return const Card(
-        child: Padding(padding: EdgeInsets.all(32), child: EmptyView(title: 'No sections', detail: 'Create your first section for this class.')),
-      );
-    }
-    final rows = _filteredSections;
-    return Card(
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade200)),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: MediaQuery.sizeOf(context).width - (MediaQuery.sizeOf(context).width >= 1100 ? 340 : 40)),
-          child: DataTable(
-            headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-            columns: const [
-              DataColumn(label: Text('Section')),
-              DataColumn(label: Text('Students')),
-              DataColumn(label: Text('Class Teacher')),
-              DataColumn(label: Text('Subject Teachers')),
-              DataColumn(label: Text('Room')),
-              DataColumn(label: Text('Status')),
-              DataColumn(label: Text('')),
-            ],
-            rows: [
-              for (final s in rows)
-                DataRow(
-                  selected: s['id']?.toString() == selectedSectionId,
-                  onSelectChanged: (_) => _selectSection(s['id']?.toString()),
-                  cells: [
-                    DataCell(_sectionCell(s)),
-                    DataCell(_studentsCell(s)),
-                    DataCell(_classTeacherCell(s)),
-                    DataCell(_subjectTeachersCell(s)),
-                    DataCell(Text(s['room']?.toString() ?? '—')),
-                    DataCell(_statusBadge(s['status']?.toString() ?? 'ACTIVE')),
-                    DataCell(_actionsMenu(s)),
+                onChanged: (v) => setState(() => _capacityFilter = v),
+              );
+              if (stacked) {
+                return Column(
+                  children: [
+                    classField,
+                    const SizedBox(height: 8),
+                    teacherField,
+                    const SizedBox(height: 8),
+                    capacityField,
                   ],
-                ),
-            ],
+                );
+              }
+              return Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: classField),
+                      const SizedBox(width: 10),
+                      Expanded(child: teacherField),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  capacityField,
+                ],
+              );
+            },
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionCell(Map<String, dynamic> s) {
-    final letter = s['name']?.toString() ?? '?';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: SchoolTheme.primaryBlue.withValues(alpha: 0.12),
-          child: Text(letter, style: const TextStyle(fontWeight: FontWeight.w700, color: SchoolTheme.primaryBlue)),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Section $letter', style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text('${s['className']}-$letter', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _studentsCell(Map<String, dynamic> s) {
-    final cap = (s['maxCapacity'] as num?)?.toInt() ?? 50;
-    final count = (s['studentCount'] as num?)?.toInt() ?? 0;
-    final v = cap == 0 ? 0.0 : count / cap;
-    return SizedBox(
-      width: 120,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$count/$cap', style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(value: v, minHeight: 6, color: SchoolTheme.primaryBlue, backgroundColor: Colors.grey.shade200),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text('${filtered.length} sections found', style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+              const Spacer(),
+              TextButton(onPressed: _resetFilters, child: const Text('Reset filters')),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _classTeacherCell(Map<String, dynamic> s) {
-    final name = s['classTeacherName']?.toString();
-    if (name == null || name.isEmpty) {
-      return Text('Not assigned', style: TextStyle(color: Colors.grey.shade600, fontSize: 13));
+  Widget _sectionsList(BuildContext context, Map<String, dynamic>? cls) {
+    if (loadingSections) {
+      return const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()));
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    if (sections.isEmpty) {
+      return const EmptyView(title: 'No sections', detail: 'Create your first section for this class.');
+    }
+    final rows = _filteredSections;
+    if (rows.isEmpty) {
+      return const EmptyView(title: 'No matches', detail: 'Try different filters or reset filters.');
+    }
+    return Column(
       children: [
-        CircleAvatar(radius: 14, child: Text(name.substring(0, 1).toUpperCase(), style: const TextStyle(fontSize: 12))),
-        const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(name, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
-            Text('(Primary)', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-          ],
-        ),
+        for (final s in rows) ...[
+          _sectionCard(context, s, cls),
+          const SizedBox(height: 12),
+        ],
       ],
     );
   }
 
-  Widget _subjectTeachersCell(Map<String, dynamic> s) {
-    final lines = List<Map<String, dynamic>>.from(s['subjectTeachers'] as List? ?? []);
-    if (lines.isEmpty) {
-      return Text('—', style: TextStyle(color: Colors.grey.shade600));
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final line in lines.take(3))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(width: 6, height: 6, decoration: const BoxDecoration(color: SchoolTheme.teal, shape: BoxShape.circle)),
-                const SizedBox(width: 6),
-                Text('${line['subjectName']}: ${line['teacherName'] ?? '—'}', style: const TextStyle(fontSize: 12)),
-              ],
-            ),
+  Widget _sectionCard(BuildContext context, Map<String, dynamic> s, Map<String, dynamic>? cls) {
+    final selected = s['id']?.toString() == selectedSectionId;
+    final cap = (s['maxCapacity'] as num?)?.toInt() ?? 50;
+    final count = (s['studentCount'] as num?)?.toInt() ?? 0;
+    final remaining = (cap - count).clamp(0, cap);
+    final fill = cap == 0 ? 0.0 : count / cap;
+    final classLabel = cls?['name']?.toString() ?? s['className']?.toString() ?? 'Class';
+    final year = cls?['academicYear']?.toString() ?? '';
+    final secName = s['name']?.toString() ?? '?';
+    final active = s['status']?.toString() == 'ACTIVE';
+
+    return Material(
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: selected ? SchoolTheme.primaryBlue : const Color(0xFFE2E8F0), width: selected ? 1.5 : 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _selectSection(s['id']?.toString()),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Radio<String>(
+                    value: s['id']?.toString() ?? '',
+                    groupValue: selectedSectionId,
+                    onChanged: (_) => _selectSection(s['id']?.toString()),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text('$classLabel – Section $secName', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: active ? const Color(0xFFDCFCE7) : Colors.grey.shade200,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                active ? 'Active' : s['status']?.toString() ?? '',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: active ? const Color(0xFF15803D) : Colors.grey.shade700),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'SEC-$secName · Academic year $year',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final stack = c.maxWidth < 480;
+                  final teacher = _metaBlock(Icons.person_outline, 'Class Teacher', s['classTeacherName']?.toString() ?? 'Not assigned');
+                  final room = _metaBlock(Icons.meeting_room_outlined, 'Room', s['room']?.toString() ?? '—');
+                  if (stack) {
+                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [teacher, const SizedBox(height: 8), room]);
+                  }
+                  return Row(children: [Expanded(child: teacher), const SizedBox(width: 12), Expanded(child: room)]);
+                },
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Text('Student capacity', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Spacer(),
+                  Text('$count/$cap', style: const TextStyle(fontWeight: FontWeight.w700)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(value: fill.clamp(0.0, 1.0), minHeight: 8, color: SchoolTheme.primaryBlue, backgroundColor: const Color(0xFFE2E8F0)),
+              ),
+              const SizedBox(height: 4),
+              Text('$remaining seats remaining', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              const SizedBox(height: 14),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final stack = c.maxWidth < 420;
+                  final viewBtn = OutlinedButton(
+                    onPressed: () {
+                      _selectSection(s['id']?.toString());
+                      if (MediaQuery.sizeOf(context).width >= 1100) return;
+                      _addStudentToSelectedSection();
+                    },
+                    child: const Text('View'),
+                  );
+                  final editBtn = FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
+                    onPressed: () => _editSection(s),
+                    child: const Text('Edit Section'),
+                  );
+                  if (stack) {
+                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [viewBtn, const SizedBox(height: 8), editBtn]);
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: viewBtn),
+                      const SizedBox(width: 10),
+                      Expanded(child: editBtn),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
-        if (lines.length > 3) Text('+${lines.length - 3} more', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+        ),
+      ),
+    );
+  }
+
+  Widget _metaBlock(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: Colors.grey.shade600),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+              Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -727,51 +721,6 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(status, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: active ? SchoolTheme.presentGreen : Colors.grey.shade700)),
-    );
-  }
-
-  Widget _actionsMenu(Map<String, dynamic> s) {
-    return PopupMenuButton<String>(
-      icon: const Icon(Icons.more_vert),
-      onSelected: (action) async {
-        switch (action) {
-          case 'view':
-            _selectSection(s['id']?.toString());
-          case 'edit':
-            await _editSection(s);
-          case 'addStudent':
-            _selectSection(s['id']?.toString());
-            await _addStudentToSelectedSection();
-          case 'students':
-            context.go('${ClassesMenu.prefix}/students?classId=${s['classId']}&sectionId=${s['id']}');
-          case 'teachers':
-            context.go('${ClassesMenu.prefix}/teachers?classId=${s['classId']}&sectionId=${s['id']}');
-          case 'deactivate':
-            try {
-              await ref.read(apiProvider).updateClassCatalogSection(s['id'].toString(), {
-                'name': s['name'],
-                'room': s['room'],
-                'maxCapacity': s['maxCapacity'],
-                'classTeacherId': s['classTeacherId'],
-                'status': 'INACTIVE',
-              });
-              await loadSections();
-            } catch (err) {
-              if (mounted) showMessage(context, errorText(err));
-            }
-          case 'delete':
-            showMessage(context, 'Remove students first, then archive the section from Edit.');
-        }
-      },
-      itemBuilder: (_) => [
-        const PopupMenuItem(value: 'view', child: Text('View Details')),
-        const PopupMenuItem(value: 'edit', child: Text('Edit Section')),
-        const PopupMenuItem(value: 'addStudent', child: Text('Add student to section')),
-        const PopupMenuItem(value: 'students', child: Text('Manage Students')),
-        const PopupMenuItem(value: 'teachers', child: Text('Assign Teacher')),
-        const PopupMenuItem(value: 'deactivate', child: Text('Deactivate')),
-        const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
-      ],
     );
   }
 

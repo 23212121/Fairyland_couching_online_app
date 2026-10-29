@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../api.dart';
 import '../../theme/sidebar_colors.dart';
+import '../../widgets.dart';
 import '../../widgets/sidebar_nav_tile.dart';
 import 'school_nav_constants.dart';
 import 'school_theme.dart';
@@ -57,6 +58,13 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
       if (widget.query[e.key] != e.value) return false;
     }
     return true;
+  }
+
+  bool _routeMatchesMenuLoose(Map<String, dynamic> menu) {
+    final raw = menu['routePath']?.toString();
+    if (raw == null || raw.isEmpty) return false;
+    final uri = Uri.parse(raw);
+    return widget.currentPath == uri.path;
   }
 
   @override
@@ -170,7 +178,10 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
                 },
               ),
             ),
-            if (_classExpanded.contains(root['id']?.toString()) || _routeMatchesMenu(root))
+            if (_classExpanded.contains(root['id']?.toString()) ||
+                _routeMatchesMenu(root) ||
+                _routeMatchesMenuLoose(root) ||
+                (children[root['id']?.toString()] ?? []).any(_routeMatchesMenuLoose))
               for (final sub in children[root['id']?.toString()] ?? [])
                 Padding(
                   padding: const EdgeInsets.only(left: 28, right: 6),
@@ -179,8 +190,15 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
                     label: sub['name']?.toString() ?? '',
                     dense: true,
                     nested: true,
-                    selected: _routeMatchesMenu(sub),
-                    onTap: () => _go(sub['routePath']?.toString()),
+                    selected: _routeMatchesMenu(sub) || _routeMatchesMenuLoose(sub),
+                    onTap: () {
+                      final path = sub['routePath']?.toString();
+                      if (path == null || path.isEmpty) {
+                        showMessage(context, 'Set a page URL for this menu under Navigation menus.');
+                        return;
+                      }
+                      _go(path);
+                    },
                   ),
                 ),
           ],
