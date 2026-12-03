@@ -22,7 +22,17 @@ abstract final class ClassesMenu {
     ClassesMenuItem('Subjects', '$prefix/subjects', Icons.menu_book_outlined),
     ClassesMenuItem('Students', '$prefix/students', Icons.groups_outlined),
     ClassesMenuItem('Teachers', '$prefix/teachers', Icons.badge_outlined),
+    ClassesMenuItem('Assignments', '$prefix/assignments', Icons.assignment_ind_outlined),
+    ClassesMenuItem('Available classes', '$prefix/available', Icons.event_available_outlined),
+    ClassesMenuItem('Class performance', '$prefix/performance', Icons.insights_outlined),
     ClassesMenuItem('Timetable', '$prefix/timetable', Icons.calendar_view_week_outlined),
     ClassesMenuItem('Reports', '$prefix/reports', Icons.assessment_outlined),
   ];
+
+  static List<ClassesMenuItem> visibleItems({required bool admin}) {
+    if (admin) return items;
+    return items
+        .where((item) => item.label != 'Teachers' && item.label != 'Reports' && item.label != 'Assignments')
+        .toList();
+  }
 }

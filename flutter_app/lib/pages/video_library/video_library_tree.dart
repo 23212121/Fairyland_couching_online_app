@@ -41,6 +41,7 @@ class VideoLibraryTree {
     String? status,
     String? publishAtIso,
     String? academicYear,
+    bool notifyStudents = true,
   }) {
     final parts = <String>[
       if (topic.isNotEmpty) 'Topic: $topic',
@@ -49,6 +50,7 @@ class VideoLibraryTree {
       if (sectionLabel != null && sectionLabel.isNotEmpty) 'Section: $sectionLabel',
       if (status != null) 'Status: $status',
       if (publishAtIso != null && publishAtIso.isNotEmpty) 'PublishAt: $publishAtIso',
+      'Notify: ${notifyStudents ? 'students' : 'none'}',
     ];
     return parts.join('\n');
   }

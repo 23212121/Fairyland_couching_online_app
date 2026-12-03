@@ -6,6 +6,7 @@ import '../../format.dart';
 import '../../session.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/sidebar_colors.dart';
+import '../../widgets/profile_menu_button.dart';
 import '../../widgets/sidebar_nav_tile.dart';
 import '../../widgets/sidebar_toggle_button.dart';
 import '../side_menu.dart';
@@ -38,31 +39,19 @@ class SchoolShell extends StatefulWidget {
 
 class _SchoolShellState extends State<SchoolShell> {
   bool sideRailOpen = true;
+  bool compactMenuOpen = false;
 
   @override
   Widget build(BuildContext context) {
     final admin = isAdmin(widget.session.role);
-    final compact = MediaQuery.sizeOf(context).width < 720;
-    final showSideRail = !compact;
-    // Always allow FAIRYLAND side menu on school pages (admin/teacher rights apply in [SideMenu]).
-    final hasDrawer = widget.embeddedInApp || compact;
-
-    Widget? drawer;
-    if (compact) {
-      drawer = Drawer(
-        backgroundColor: SidebarColors.background,
-        child: SafeArea(
-          child: _SchoolSideNav(
-            currentPath: widget.currentPath,
-            query: widget.query,
-            admin: admin,
-            inDrawer: true,
-          ),
-        ),
-      );
-    } else if (widget.embeddedInApp) {
-      drawer = const Drawer(child: SideMenu(schoolSection: SideMenuSchoolSection.hidden));
-    }
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 720;
+    final railOpen = compact ? compactMenuOpen : sideRailOpen;
+    final railWidth = width < 900 ? 240.0 : 260.0;
+    // Coaching FAIRYLAND drawer only on wide screens. Mobile uses a sliding school rail (no modal overlay).
+    final drawer = !compact && widget.embeddedInApp
+        ? const Drawer(child: SideMenu(schoolSection: SideMenuSchoolSection.hidden))
+        : null;
 
     return Scaffold(
       backgroundColor: SchoolTheme.pageBg,
@@ -77,40 +66,61 @@ class _SchoolShellState extends State<SchoolShell> {
               admin: admin,
               topTab: widget.topTab,
               embeddedInApp: widget.embeddedInApp,
-              showMenuButton: hasDrawer,
+              showMenuButton: compact || widget.embeddedInApp,
+              menuOpensRail: compact,
               showInlineNav: false,
-              showSideRailToggle: showSideRail,
-              sideRailOpen: sideRailOpen,
-              onToggleSideRail: showSideRail ? () => setState(() => sideRailOpen = !sideRailOpen) : null,
+              showSideRailToggle: !compact,
+              sideRailOpen: railOpen,
+              onToggleSideRail: () => setState(() {
+                if (compact) {
+                  compactMenuOpen = !compactMenuOpen;
+                } else {
+                  sideRailOpen = !sideRailOpen;
+                }
+              }),
             ),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ClipRect(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      width: showSideRail && sideRailOpen ? (MediaQuery.sizeOf(context).width < 900 ? 240 : 260) : 0,
-                      child: showSideRail && sideRailOpen
-                          ? LayoutBuilder(
-                              builder: (context, c) {
-                                if (c.maxWidth < 48) return const SizedBox.shrink();
-                                return _SchoolSideNav(
-                                  currentPath: widget.currentPath,
-                                  query: widget.query,
-                                  admin: admin,
-                                  compact: MediaQuery.sizeOf(context).width < 900,
-                                );
-                              },
-                            )
-                          : const SizedBox.shrink(),
+                    child: IgnorePointer(
+                      ignoring: !railOpen,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        width: railOpen ? railWidth : 0,
+                        child: railOpen
+                            ? LayoutBuilder(
+                                builder: (context, c) {
+                                  if (c.maxWidth < 48) return const SizedBox.shrink();
+                                  return _SchoolSideNav(
+                                    currentPath: widget.currentPath,
+                                    query: widget.query,
+                                    admin: admin,
+                                    compact: compact || width < 900,
+                                    inDrawer: false,
+                                    onClose: compact ? () => setState(() => compactMenuOpen = false) : null,
+                                  );
+                                },
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                   Expanded(
-                    child: ScrollConfiguration(
-                      behavior: const AppScrollBehavior(),
-                      child: widget.child,
+                    child: _VisiblePane(
+                      child: ScrollConfiguration(
+                        behavior: const AppScrollBehavior(),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 160),
+                          switchInCurve: Curves.easeOut,
+                          child: KeyedSubtree(
+                            key: ValueKey('${widget.currentPath}|${widget.query}'),
+                            child: widget.child,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -119,6 +129,55 @@ class _SchoolShellState extends State<SchoolShell> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Sizes the school content pane to the pixels actually visible on screen.
+/// Nested navigators often report a taller viewport, so lists think they fit and cannot scroll.
+class _VisiblePane extends StatefulWidget {
+  const _VisiblePane({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_VisiblePane> createState() => _VisiblePaneState();
+}
+
+class _VisiblePaneState extends State<_VisiblePane> {
+  double? _height;
+
+  void _measure() {
+    if (!mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final next = MediaQuery.sizeOf(context).height - top;
+    if (next > 80 && (_height == null || (next - _height!).abs() > 1)) {
+      setState(() => _height = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final fallback = constraints.maxHeight.isFinite && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        final height = _height ?? fallback;
+        return ClipRect(
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: widget.child,
+          ),
+        );
+      },
     );
   }
 }
@@ -132,6 +191,7 @@ class _SchoolTopBar extends StatelessWidget {
     required this.topTab,
     this.embeddedInApp = false,
     this.showMenuButton = false,
+    this.menuOpensRail = false,
     this.showInlineNav = true,
     this.showSideRailToggle = false,
     this.sideRailOpen = true,
@@ -143,6 +203,7 @@ class _SchoolTopBar extends StatelessWidget {
   final SchoolTopTab topTab;
   final bool embeddedInApp;
   final bool showMenuButton;
+  final bool menuOpensRail;
   final bool showInlineNav;
   final bool showSideRailToggle;
   final bool sideRailOpen;
@@ -179,8 +240,15 @@ class _SchoolTopBar extends StatelessWidget {
                 Builder(
                   builder: (ctx) => IconButton(
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => Scaffold.maybeOf(ctx)?.openDrawer(),
-                    icon: const Icon(Icons.menu, color: Colors.white),
+                    tooltip: menuOpensRail ? (sideRailOpen ? 'Hide menu' : 'Show menu') : 'Menu',
+                    onPressed: () {
+                      if (menuOpensRail) {
+                        onToggleSideRail?.call();
+                        return;
+                      }
+                      Scaffold.maybeOf(ctx)?.openDrawer();
+                    },
+                    icon: Icon(menuOpensRail ? Icons.more_horiz : Icons.menu, color: Colors.white),
                   ),
                 ),
               if (!compact) ...[
@@ -230,24 +298,21 @@ class _SchoolTopBar extends StatelessWidget {
                   ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  onPressed: () {},
-                  icon: Badge(label: const Text('3'), child: const Icon(Icons.notifications_none, color: Colors.white)),
+                  tooltip: 'Coaching home',
+                  onPressed: () => context.go('/home'),
+                  icon: const Icon(Icons.cast_for_education_outlined, color: Colors.white),
                 ),
-                if (showInlineNav)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () {},
-                    icon: Badge(label: const Text('5'), child: const Icon(Icons.mail_outline, color: Colors.white)),
-                  ),
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: SchoolTheme.tealLight,
-                  child: Text(
-                    (session.fullName ?? 'A').substring(0, 1).toUpperCase(),
-                    style: const TextStyle(color: SchoolTheme.header, fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Notifications',
+                  onPressed: () => context.go('${SchoolTheme.managePrefix}/notifications'),
+                  icon: const Icon(Icons.notifications_none, color: Colors.white),
                 ),
               ],
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: ProfileMenuButton(light: true),
+              ),
             ],
           ),
         ),
@@ -281,6 +346,7 @@ class _SchoolSideNav extends ConsumerStatefulWidget {
     required this.admin,
     this.compact = false,
     this.inDrawer = false,
+    this.onClose,
   });
 
   final String currentPath;
@@ -288,13 +354,22 @@ class _SchoolSideNav extends ConsumerStatefulWidget {
   final bool admin;
   final bool compact;
   final bool inDrawer;
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<_SchoolSideNav> createState() => _SchoolSideNavState();
 }
 
 class _SchoolSideNavState extends ConsumerState<_SchoolSideNav> {
+  final _navScroll = ScrollController();
+  bool _manageExpanded = false;
   bool? _classesExpandedManual;
+
+  @override
+  void dispose() {
+    _navScroll.dispose();
+    super.dispose();
+  }
 
   bool get _onClassesRoute => ClassesMenu.isClassesPath(widget.currentPath);
 
@@ -309,7 +384,10 @@ class _SchoolSideNavState extends ConsumerState<_SchoolSideNav> {
   }
 
   void _afterNavigate() {
-    if (widget.inDrawer) Navigator.of(context).pop();
+    widget.onClose?.call();
+    if (widget.inDrawer && widget.onClose == null && Scaffold.maybeOf(context)?.isDrawerOpen == true) {
+      Scaffold.maybeOf(context)?.closeDrawer();
+    }
   }
 
   @override
@@ -400,7 +478,7 @@ class _SchoolSideNavState extends ConsumerState<_SchoolSideNav> {
             ),
           ),
           if (_classesExpanded)
-            for (final sub in ClassesMenu.items)
+            for (final sub in ClassesMenu.visibleItems(admin: widget.admin))
               Padding(
                 padding: const EdgeInsets.only(left: 22, right: 6),
                 child: SidebarNavTile(
@@ -420,30 +498,71 @@ class _SchoolSideNavState extends ConsumerState<_SchoolSideNav> {
       );
     }
 
-    final list = ListView(
-      primary: false,
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Text(
-            'School manage',
-            style: TextStyle(fontWeight: FontWeight.w700, color: SidebarColors.text, fontSize: 15),
+    final list = Scrollbar(
+      controller: _navScroll,
+      thumbVisibility: true,
+      child: ListView(
+        controller: _navScroll,
+        primary: false,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => setState(() => _manageExpanded = !_manageExpanded),
+              hoverColor: SidebarColors.hover,
+              borderRadius: BorderRadius.circular(10),
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: widget.currentPath.startsWith('/school/manage') && !_manageExpanded
+                      ? SidebarColors.active
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.school_outlined, size: 20, color: SidebarColors.text),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'School manage',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: SidebarColors.text, fontSize: 15),
+                        ),
+                      ),
+                      Icon(
+                        _manageExpanded ? Icons.expand_less : Icons.expand_more,
+                        color: SidebarColors.textMuted,
+                        size: 22,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        for (final item in SchoolManageMenu.items)
-          if (item.label == 'Classes')
-            classesGroup()
-          else if (item.label == 'Students')
-            SchoolStudentsNavGroup(
-              currentPath: widget.currentPath,
-              query: widget.query,
-              compact: widget.compact,
-              onNavigate: _afterNavigate,
-            )
-          else
-            tile(item),
-      ],
+        if (_manageExpanded)
+          for (final item in SchoolManageMenu.visibleItems(admin: widget.admin))
+            if (item.label == 'Classes')
+              classesGroup()
+            else if (item.label == 'Students')
+              SchoolStudentsNavGroup(
+                currentPath: widget.currentPath,
+                query: widget.query,
+                compact: widget.compact,
+                onNavigate: _afterNavigate,
+              )
+            else
+              tile(item),
+        ],
+      ),
     );
 
     return Material(

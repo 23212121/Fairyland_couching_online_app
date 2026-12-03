@@ -10,21 +10,29 @@ import com.fairyland.common.dto.InternalDtos.UserInfo;
 import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.academic.domain.Course;
+import com.fairyland.academic.domain.CoursePricingPlan;
 import com.fairyland.academic.domain.CourseTeacher;
+import com.fairyland.academic.domain.Enrollment;
 import com.fairyland.academic.domain.Subject;
 import com.fairyland.academic.dto.AcademicDtos.AssignTeacherRequest;
 import com.fairyland.academic.dto.AcademicDtos.CourseDetail;
+import com.fairyland.academic.dto.AcademicDtos.CourseLibraryResponse;
 import com.fairyland.academic.dto.AcademicDtos.CourseSummary;
+import com.fairyland.academic.dto.AcademicDtos.PricingPlanRequest;
+import com.fairyland.academic.dto.AcademicDtos.PricingPlanView;
 import com.fairyland.academic.dto.AcademicDtos.SubjectResponse;
 import com.fairyland.academic.dto.AcademicDtos.TeacherAssignmentResponse;
 import com.fairyland.academic.dto.AcademicDtos.UpsertCourseRequest;
 import com.fairyland.academic.dto.AcademicDtos.UpsertSubjectRequest;
+import com.fairyland.academic.repo.CoursePricingPlanRepository;
 import com.fairyland.academic.repo.CourseRepository;
 import com.fairyland.academic.repo.CourseTeacherRepository;
 import com.fairyland.academic.repo.EnrollmentRepository;
 import com.fairyland.academic.repo.MaterialRepository;
 import com.fairyland.academic.repo.SubjectRepository;
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -41,6 +49,7 @@ public class CourseService {
   private final CourseTeacherRepository teachers;
   private final EnrollmentRepository enrollments;
   private final MaterialRepository materials;
+  private final CoursePricingPlanRepository pricingPlans;
   private final AccessService access;
   private final IdentityClient identity;
 
@@ -51,6 +60,7 @@ public class CourseService {
       CourseTeacherRepository teachers,
       EnrollmentRepository enrollments,
       MaterialRepository materials,
+      CoursePricingPlanRepository pricingPlans,
       AccessService access,
       IdentityClient identity) {
     this.courses = courses;
@@ -58,6 +68,7 @@ public class CourseService {
     this.teachers = teachers;
     this.enrollments = enrollments;
     this.materials = materials;
+    this.pricingPlans = pricingPlans;
     this.access = access;
     this.identity = identity;
   }
@@ -72,6 +83,15 @@ public class CourseService {
       found = courses.findByPublishedTrueOrderByStartAtAsc();
     }
     return found.stream().map(course -> summary(user, course)).toList();
+  }
+
+  public CourseLibraryResponse library(AuthenticatedUser user) {
+    List<CourseSummary> cards = list(user);
+    return new CourseLibraryResponse(
+        cards.stream().filter(item -> "PURCHASED".equals(item.libraryGroup())).toList(),
+        cards.stream().filter(item -> "FREE".equals(item.libraryGroup())).toList(),
+        cards.stream().filter(item -> "EXPLORE".equals(item.libraryGroup())).toList(),
+        cards.stream().filter(item -> "EXPIRED".equals(item.libraryGroup())).toList());
   }
 
   public List<CourseSummary> mine(AuthenticatedUser user) {
@@ -110,6 +130,10 @@ public class CourseService {
     apply(course, request);
     course.setCreatedBy(user.id());
     courses.save(course);
+    replacePlans(course, request);
+    if (request.assignedTeacherId() != null) {
+      assign(user, course.getId(), new AssignTeacherRequest(request.assignedTeacherId(), null));
+    }
     return detail(user, course);
   }
 
@@ -118,7 +142,9 @@ public class CourseService {
     AccessGuard.requireAdmin(user);
     Course course = access.requireCourse(id);
     apply(course, request);
-    return detail(user, courses.save(course));
+    Course saved = courses.save(course);
+    replacePlans(saved, request);
+    return detail(user, saved);
   }
 
   @Transactional
@@ -130,6 +156,7 @@ public class CourseService {
     materials.deleteByCourseId(id);
     teachers.deleteByCourseId(id);
     subjects.deleteByCourseId(id);
+    pricingPlans.deleteByCourseId(id);
     courses.deleteById(id);
   }
 
@@ -232,22 +259,91 @@ public class CourseService {
   }
 
   private void apply(Course course, UpsertCourseRequest request) {
-    if (request.priceInr().compareTo(BigDecimal.ONE) < 0) {
+    boolean creating = course.getCreatedAt() == null;
+    boolean free = request.free() != null ? request.free() : creating ? false : course.isFree();
+    BigDecimal listPrice = request.priceInr() == null ? BigDecimal.ZERO : request.priceInr();
+    BigDecimal payable = listPrice;
+    boolean discount = Boolean.TRUE.equals(request.discountEnabled()) && !free;
+    if (discount && request.discountedPriceInr() != null) {
+      payable = request.discountedPriceInr();
+    }
+    if (free) {
+      payable = BigDecimal.ZERO;
+      listPrice = listPrice.compareTo(BigDecimal.ZERO) > 0 ? listPrice : BigDecimal.ZERO;
+    } else if (payable.compareTo(BigDecimal.ONE) < 0) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Price must be at least 1 INR");
     }
     if (!request.endAt().isAfter(request.startAt())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Course end must be after the start");
     }
+    boolean lifetime = free || (request.lifetime() != null ? request.lifetime() : creating ? false : course.isLifetime());
+    Integer months = request.validityMonths() != null
+        ? request.validityMonths()
+        : creating ? null : course.getValidityMonths();
+    Integer days = request.validityDays();
+    if (days == null && months != null) {
+      days = months * 30;
+    }
+    if (days == null && !creating) {
+      days = course.getValidityDays();
+    }
     course.setTitle(request.title().trim());
     course.setDescription(clean(request.description()));
-    course.setPriceInr(request.priceInr());
+    course.setPriceInr(payable);
+    course.setListPriceInr(listPrice);
+    course.setFree(free);
+    course.setDiscountEnabled(discount);
+    course.setLifetime(lifetime);
+    course.setValidityMonths(lifetime ? null : months);
+    course.setValidityDays(lifetime ? null : days);
+    if (request.className() != null || creating) {
+      course.setClassName(clean(request.className()));
+    }
+    if (request.sectionName() != null || creating) {
+      course.setSectionName(clean(request.sectionName()));
+    }
+    if (request.subjectCode() != null || creating) {
+      course.setSubjectCode(clean(request.subjectCode()));
+    }
     course.setStartAt(request.startAt());
     course.setEndAt(request.endAt());
     course.setPublished(request.published());
   }
 
+  private void replacePlans(Course course, UpsertCourseRequest request) {
+    if (request.pricingPlans() == null) {
+      return;
+    }
+    pricingPlans.deleteByCourseId(course.getId());
+    if (request.pricingPlans().isEmpty() || course.isFree()) {
+      return;
+    }
+    for (PricingPlanRequest plan : request.pricingPlans()) {
+      if (plan.amountInr() == null || plan.validityDays() == null || plan.validityDays() <= 0) {
+        continue;
+      }
+      CoursePricingPlan row = new CoursePricingPlan();
+      row.setCourseId(course.getId());
+      row.setName(plan.name() == null || plan.name().isBlank() ? plan.validityDays() + " Days" : plan.name().trim());
+      row.setAmountInr(plan.amountInr());
+      row.setValidityDays(plan.validityDays());
+      row.setRecommended(Boolean.TRUE.equals(plan.recommended()));
+      pricingPlans.save(row);
+    }
+  }
+
+  private List<PricingPlanView> plansOf(UUID courseId) {
+    return pricingPlans.findByCourseIdOrderByValidityDaysAsc(courseId).stream()
+        .map(row -> new PricingPlanView(row.getId(), row.getName(), row.getAmountInr(), row.getValidityDays(), row.isRecommended()))
+        .toList();
+  }
+
   private CourseSummary summary(AuthenticatedUser user, Course course) {
     AccessState state = access.stateFor(user, course);
+    Enrollment enrollment = user.role() == Role.STUDENT
+        ? enrollments.findByCourseIdAndStudentId(course.getId(), user.id()).orElse(null)
+        : null;
+    Long daysLeft = daysLeft(course, enrollment, state);
     return new CourseSummary(
         course.getId(),
         course.getTitle(),
@@ -257,17 +353,25 @@ public class CourseService {
         course.getEndAt(),
         course.isPublished(),
         state.name(),
-        state.enrolled(),
-        relation(user, state));
+        state.enrolled() || (course.isFree() && state == AccessState.ACTIVE),
+        relation(user, state),
+        course.isFree(),
+        course.isLifetime(),
+        course.getValidityDays(),
+        daysLeft,
+        course.getClassName(),
+        libraryGroup(user, course, state),
+        plansOf(course.getId()));
   }
 
   private CourseDetail detail(AuthenticatedUser user, Course course) {
     CourseSummary card = summary(user, course);
-    boolean hideFolders = user.role() == Role.STUDENT && !card.enrolled() && !course.isPublished();
+    boolean studentLocked = user.role() == Role.STUDENT && !card.enrolled() && !course.isFree();
+    boolean hideFolders = user.role() == Role.STUDENT && !card.enrolled() && !course.isPublished() && !course.isFree();
     List<SubjectResponse> folder = hideFolders
         ? List.of()
         : subjects.findByCourseIdOrderBySortOrderAsc(course.getId()).stream()
-            .map(subject -> subjectResponse(subject, false, List.of()))
+            .map(subject -> subjectResponse(subject, studentLocked && !course.isFree(), List.of()))
             .toList();
     List<TeacherAssignmentResponse> assigned = teachers.findByCourseId(course.getId()).stream()
         .map(row -> new TeacherAssignmentResponse(row.getId(), row.getTeacherId(), row.getSubjectId()))
@@ -284,7 +388,44 @@ public class CourseService {
         card.enrolled(),
         card.relation(),
         folder,
-        user.role() == Role.STUDENT ? List.of() : assigned);
+        user.role() == Role.STUDENT ? List.of() : assigned,
+        course.isFree(),
+        course.isLifetime(),
+        course.isDiscountEnabled(),
+        course.getListPriceInr(),
+        course.getValidityMonths(),
+        course.getValidityDays(),
+        card.daysLeft(),
+        course.getClassName(),
+        course.getSectionName(),
+        course.getSubjectCode(),
+        card.libraryGroup(),
+        card.plans());
+  }
+
+  private static String libraryGroup(AuthenticatedUser user, Course course, AccessState state) {
+    if (user.role() != Role.STUDENT) {
+      return "CATALOG";
+    }
+    if (course.isFree()) {
+      return "FREE";
+    }
+    if (state == AccessState.ACTIVE || state == AccessState.NOT_STARTED) {
+      return "PURCHASED";
+    }
+    if (state == AccessState.ENDED) {
+      return "EXPIRED";
+    }
+    return "EXPLORE";
+  }
+
+  private static Long daysLeft(Course course, Enrollment enrollment, AccessState state) {
+    Instant end = enrollment != null && enrollment.getExpiresAt() != null ? enrollment.getExpiresAt() : course.getEndAt();
+    if (end == null || state == AccessState.ENDED || state == AccessState.NOT_ENROLLED) {
+      return null;
+    }
+    long days = Duration.between(Instant.now(), end).toDays();
+    return Math.max(days, 0);
   }
 
   static SubjectResponse subjectResponse(Subject subject, boolean locked, List<com.fairyland.academic.dto.AcademicDtos.MaterialResponse> files) {
@@ -319,8 +460,14 @@ public class CourseService {
   }
 
   public List<UUID> recipientIds(UUID courseId) {
+    Course course = courses.findById(courseId).orElse(null);
+    Instant now = Instant.now();
     ArrayList<UUID> ids = new ArrayList<>();
-    enrollments.findByCourseId(courseId).forEach(row -> ids.add(row.getStudentId()));
+    enrollments.findByCourseId(courseId).forEach(row -> {
+      if (course == null || access.enrollmentActive(course, row, now) || (course.isFree() && course.isPublished())) {
+        ids.add(row.getStudentId());
+      }
+    });
     teachers.findByCourseId(courseId).forEach(row -> ids.add(row.getTeacherId()));
     return ids.stream().distinct().toList();
   }

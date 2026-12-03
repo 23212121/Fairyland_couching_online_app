@@ -36,6 +36,10 @@ public class HrmAttendance {
   private Double checkInLongitude;
   private Integer serverDistanceMeters;
   private Boolean locationVerified;
+  private Double checkOutLatitude;
+  private Double checkOutLongitude;
+  private Integer checkOutDistanceMeters;
+  private Boolean checkOutLocationVerified;
   private Boolean wifiVerified;
   private String reportedWifiSsid;
   private String verificationNote;

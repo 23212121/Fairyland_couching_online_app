@@ -28,6 +28,31 @@ public class Course {
   @Column(nullable = false, precision = 12, scale = 2)
   private BigDecimal priceInr;
 
+  @Column(precision = 12, scale = 2)
+  private BigDecimal listPriceInr;
+
+  @Column(nullable = false, columnDefinition = "boolean default false")
+  private boolean free = false;
+
+  @Column(nullable = false, columnDefinition = "boolean default false")
+  private boolean discountEnabled = false;
+
+  @Column(nullable = false, columnDefinition = "boolean default false")
+  private boolean lifetime = false;
+
+  private Integer validityMonths;
+
+  private Integer validityDays;
+
+  @Column(length = 120)
+  private String className;
+
+  @Column(length = 32)
+  private String sectionName;
+
+  @Column(length = 64)
+  private String subjectCode;
+
   @Column(nullable = false)
   private Instant startAt;
 

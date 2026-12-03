@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import '../format.dart';
 import '../location_map_link.dart';
+import '../router_utils.dart';
 import '../session.dart';
 import '../widgets.dart';
 
@@ -323,13 +324,16 @@ class _StudentAdmissionPageState extends ConsumerState<StudentAdmissionPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final embedded = inSchoolManageShell(context);
+    if (loading) {
+      return embedded
+          ? const Center(child: CircularProgressIndicator())
+          : const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final role = ref.watch(sessionProvider).role;
     final canSave = isAdmin(role) || role == 'TEACHER';
     final cities = stateName == null ? const <String>[] : _strings((options['cities'] as Map?)?[stateName]);
-    return Scaffold(
-      appBar: fairylandAppBar(context, title: widget.fromBoard ? 'Add student' : 'Student admission'),
-      body: ListView(
+    final body = ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text('Student registration', style: Theme.of(context).textTheme.headlineSmall),
@@ -512,7 +516,13 @@ class _StudentAdmissionPageState extends ConsumerState<StudentAdmissionPage> {
               ),
             ),
         ],
-      ),
+      );
+    if (embedded) {
+      return ColoredBox(color: const Color(0xFFF5F7FB), child: body);
+    }
+    return Scaffold(
+      appBar: fairylandAppBar(context, title: widget.fromBoard ? 'Add student' : 'Student admission'),
+      body: body,
     );
   }
 

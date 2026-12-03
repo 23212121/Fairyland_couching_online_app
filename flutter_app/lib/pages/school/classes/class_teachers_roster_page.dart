@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../api.dart';
 import '../../../widgets.dart';
+import '../school_dashboard_widgets.dart';
 import '../school_theme.dart';
 import 'classes_menu.dart';
 
@@ -187,24 +188,13 @@ class _ClassTeachersRosterPageState extends ConsumerState<ClassTeachersRosterPag
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: LayoutBuilder(
-            builder: (context, c) {
-              final cols = c.maxWidth > 900 ? 4 : (c.maxWidth > 520 ? 2 : 1);
-              return GridView.count(
-                crossAxisCount: cols,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 2.4,
-                children: [
-                  _statTile('All teachers', '${stats['allTeachers'] ?? '—'}', Icons.groups_outlined, SchoolTheme.navy, null),
-                  _statTile('Assigned', '${stats['assigned'] ?? '—'}', Icons.check_circle_outline, SchoolTheme.teal, 'ASSIGNED'),
-                  _statTile('Available', '${stats['availableForAllocation'] ?? '—'}', Icons.event_available_outlined, SchoolTheme.presentGreen, 'AVAILABLE'),
-                  _statTile('Conflict', '${stats['conflicts'] ?? '—'}', Icons.warning_amber_rounded, Colors.red.shade700, 'CONFLICT'),
-                ],
-              );
-            },
+          child: ResponsiveTileGrid(
+            children: [
+              _statTile('All teachers', '${stats['allTeachers'] ?? '—'}', Icons.groups_outlined, SchoolTheme.navy, null),
+              _statTile('Assigned', '${stats['assigned'] ?? '—'}', Icons.check_circle_outline, SchoolTheme.teal, 'ASSIGNED'),
+              _statTile('Available', '${stats['availableForAllocation'] ?? '—'}', Icons.event_available_outlined, SchoolTheme.presentGreen, 'AVAILABLE'),
+              _statTile('Conflict', '${stats['conflicts'] ?? '—'}', Icons.warning_amber_rounded, Colors.red.shade700, 'CONFLICT'),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -690,23 +680,40 @@ class _TeacherAssignWizardState extends ConsumerState<_TeacherAssignWizard> {
     subjectId = subjects.isNotEmpty ? subjects.first['id']?.toString() : null;
   }
 
+  String _clock(String raw) {
+    final match = RegExp(r'(\d{1,2})\s*[:.]\s*(\d{2})').firstMatch(raw.trim());
+    if (match == null) return raw.trim();
+    return '${match.group(1)!.padLeft(2, '0')}:${match.group(2)}';
+  }
+
   Future<bool> _validateSchedule() async {
     final tid = teacherId;
     if (tid == null) return false;
-    final result = await ref.read(apiProvider).checkClassCatalogTeacherSchedule(
-          teacherId: tid,
-          startTime: startCtrl.text.trim(),
-          endTime: endCtrl.text.trim(),
-        );
-    conflictMsg = result['message']?.toString();
-    if (result['conflict'] == true) {
-      final overlap = result['overlappingClass'];
-      final time = result['overlappingTime'];
-      conflictMsg = '${result['message']} — $overlap at $time';
+    try {
+      final result = await ref.read(apiProvider).checkClassCatalogTeacherSchedule(
+            teacherId: tid,
+            startTime: _clock(startCtrl.text),
+            endTime: _clock(endCtrl.text),
+          );
+      if (!mounted) return false;
+      conflictMsg = result['message']?.toString();
+      if (result['conflict'] == true) {
+        final overlap = result['overlappingClass'];
+        final time = result['overlappingTime'];
+        conflictMsg = '${result['message']} — $overlap at $time';
+        setState(() {});
+        showMessage(context, conflictMsg!);
+        return false;
+      }
       setState(() {});
+      return true;
+    } catch (err) {
+      if (!mounted) return false;
+      conflictMsg = errorText(err);
+      setState(() {});
+      showMessage(context, conflictMsg!);
       return false;
     }
-    return true;
   }
 
   Future<void> _save() async {
@@ -735,8 +742,8 @@ class _TeacherAssignWizardState extends ConsumerState<_TeacherAssignWizard> {
             tid,
             sub,
             '$cls-$secName',
-            startCtrl.text.trim(),
-            endCtrl.text.trim(),
+            _clock(startCtrl.text),
+            _clock(endCtrl.text),
           );
       if (mounted) {
         showMessage(context, 'Assignment saved');
@@ -859,7 +866,21 @@ class _TeacherAssignWizardState extends ConsumerState<_TeacherAssignWizard> {
         FilledButton(
           onPressed: () async {
             if (step < 3) {
-              if (step == 1 && (classId == null || sectionId == null)) return;
+              if (step == 0) {
+                setState(() => step = 1);
+                if (classId == null && widget.catalogClasses.isNotEmpty) {
+                  classId = widget.catalogClasses.first['id']?.toString();
+                }
+                if (classId != null && sections.isEmpty) {
+                  await _loadClassDetail();
+                }
+                if (mounted) setState(() {});
+                return;
+              }
+              if (step == 1 && (classId == null || sectionId == null)) {
+                showMessage(context, 'Select a class and section. Create a section under Classes → Sections if none exist.');
+                return;
+              }
               setState(() => step++);
               if (step == 3) await _validateSchedule();
               return;

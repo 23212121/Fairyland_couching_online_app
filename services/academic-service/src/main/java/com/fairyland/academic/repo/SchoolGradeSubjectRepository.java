@@ -8,5 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface SchoolGradeSubjectRepository extends JpaRepository<SchoolGradeSubject, UUID> {
   List<SchoolGradeSubject> findByClassIdOrderBySubjectNameAsc(UUID classId);
 
+  List<SchoolGradeSubject> findByDefaultTeacherId(UUID defaultTeacherId);
+
   long countByClassId(UUID classId);
 }

@@ -23,9 +23,11 @@ AppBar fairylandAppBar(
 }) {
   final path = currentRoutePath(context);
   final menu = showMenu ?? coachingMenuDrawerEnabled(path);
+  final wide = MediaQuery.sizeOf(context).width >= 720;
+  final hamburger = menu && !wide;
   return AppBar(
     automaticallyImplyLeading: false,
-    leading: menu
+    leading: hamburger
         ? IconButton(
             icon: const Icon(Icons.menu),
             tooltip: 'Menu',
@@ -40,7 +42,7 @@ AppBar fairylandAppBar(
             : null,
     title: Text(title),
     actions: [
-      if (menu && showBack)
+      if (hamburger && showBack)
         IconButton(
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Back',

@@ -199,6 +199,7 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
       status: draft ? 'draft' : 'published',
       publishAtIso: session.publishAt?.toUtc().toIso8601String(),
       academicYear: session.academicYear,
+      notifyStudents: session.notifyStudents,
     );
     final description = [_descCtrl.text.trim(), meta].where((s) => s.isNotEmpty).join('\n\n');
 
@@ -227,7 +228,12 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
       session.videoStatus = draft ? 'Saved as draft' : 'Upload complete — processing for playback';
       setState(() {});
       if (!draft) {
-        showMessage(context, 'Video uploaded successfully.');
+        showMessage(
+          context,
+          session.notifyStudents
+              ? 'Video uploaded. Students assigned to this subject will be notified.'
+              : 'Video uploaded successfully.',
+        );
         context.push('/menu/videos');
       } else {
         showMessage(context, 'Draft saved to the selected subject folder.');
@@ -560,12 +566,11 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
       children: [
         Row(children: [Text(label, style: const TextStyle(fontWeight: FontWeight.w600)), if (required) const Text(' *', style: TextStyle(color: _UploadTheme.error))]),
         const SizedBox(height: 8),
-        TextField(
+        AppTextField(
           controller: ctrl,
           maxLines: maxLines,
           maxLength: maxLength,
-          buildCounter: maxLength != null ? (_, {required currentLength, required isFocused, maxLength}) => Text('$currentLength / $maxLength', style: const TextStyle(fontSize: 12, color: _UploadTheme.slate)) : null,
-          decoration: InputDecoration(hintText: hint, filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+          hintText: hint,
         ),
       ],
     );
@@ -603,6 +608,13 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
                   session.publishAt = DateTime(date.year, date.month, date.day, time.hour, time.minute);
                 });
               },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notify assigned students'),
+              subtitle: const Text('Inbox alert for students in this class, section, and subject'),
+              value: session.notifyStudents,
+              onChanged: (v) => setState(() => session.notifyStudents = v),
             ),
             const SizedBox(height: 8),
             Text('Status: ${session.workflowStatus}', style: const TextStyle(fontWeight: FontWeight.w600)),

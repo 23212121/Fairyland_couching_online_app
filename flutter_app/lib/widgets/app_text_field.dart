@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import 'web_text_sync.dart';
 
 /// Vertical spacing between stacked form fields.
 class AppFormFieldGap extends StatelessWidget {
@@ -85,6 +86,8 @@ class _AppTextFieldState extends State<AppTextField> {
   bool _ownsFocus = false;
   bool _obscured = true;
   bool _focused = false;
+  final _webSync = WebTextSync();
+  String? _lastWebValue;
 
   @override
   void initState() {
@@ -97,6 +100,9 @@ class _AppTextFieldState extends State<AppTextField> {
       _ownsFocus = true;
     }
     _focusNode.addListener(_onFocus);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bindWebSync();
+    });
   }
 
   @override
@@ -105,16 +111,55 @@ class _AppTextFieldState extends State<AppTextField> {
     if (widget.obscureText != oldWidget.obscureText) {
       _obscured = widget.obscureText;
     }
+    if (widget.label != oldWidget.label || widget.hintText != oldWidget.hintText || widget.isRequired != oldWidget.isRequired) {
+      _bindWebSync();
+    }
   }
 
   void _onFocus() {
     if (_focused != _focusNode.hasFocus) {
       setState(() => _focused = _focusNode.hasFocus);
     }
+    _bindWebSync();
+    if (!_focusNode.hasFocus) {
+      _applyDomValue();
+    }
+  }
+
+  void _bindWebSync() {
+    _webSync.attach(
+      _applyWebValue,
+      label: widget.label,
+      hint: widget.hintText,
+      isRequired: widget.isRequired,
+    );
+  }
+
+  void _applyDomValue() {
+    final value = WebTextSync.valueFor(
+      label: widget.label,
+      hint: widget.hintText,
+      isRequired: widget.isRequired,
+    );
+    if (value != null) _applyWebValue(value);
+  }
+
+  void _applyWebValue(String value) {
+    if (_lastWebValue == value) return;
+    _lastWebValue = value;
+    final controller = widget.controller;
+    if (controller != null && controller.text != value) {
+      controller.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+    widget.onChanged?.call(value);
   }
 
   @override
   void dispose() {
+    _webSync.detach();
     _focusNode.removeListener(_onFocus);
     if (_ownsFocus) _focusNode.dispose();
     super.dispose();
@@ -198,7 +243,16 @@ class _AppTextFieldState extends State<AppTextField> {
         maxLength: widget.maxLength,
         enabled: widget.enabled,
         readOnly: widget.readOnly,
-        onChanged: widget.onChanged,
+        onChanged: (value) {
+          final controller = widget.controller;
+          if (controller != null && controller.text != value) {
+            controller.value = TextEditingValue(
+              text: value,
+              selection: TextSelection.collapsed(offset: value.length),
+            );
+          }
+          widget.onChanged?.call(value);
+        },
         onFieldSubmitted: widget.onSubmitted,
         onTap: widget.onTap,
         autofillHints: widget.autofillHints,
@@ -264,9 +318,18 @@ class _AppDropdownFieldState<T> extends State<AppDropdownField<T>> {
     _maybeSyncRequiredSelection();
   }
 
+  T? _firstSelectableValue() {
+    for (final item in widget.items) {
+      if (item.value != null) return item.value;
+    }
+    return null;
+  }
+
   void _maybeSyncRequiredSelection() {
     if (!widget.isRequired || widget.onChanged == null || widget.items.isEmpty) return;
-    final key = Object.hashAll([widget.items.length, widget.items.first.value, widget.value]);
+    final firstValue = _firstSelectableValue();
+    if (firstValue == null) return;
+    final key = Object.hashAll([widget.items.length, firstValue, widget.value]);
     if (_syncKey == key) return;
     _syncKey = key;
     final current = widget.value;
@@ -274,7 +337,7 @@ class _AppDropdownFieldState<T> extends State<AppDropdownField<T>> {
     if (valid) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.onChanged!(widget.items.first.value);
+      widget.onChanged!(firstValue);
     });
   }
 
@@ -301,14 +364,33 @@ class _AppDropdownFieldState<T> extends State<AppDropdownField<T>> {
     }
 
     T? selected = widget.value;
-    final valueInList = selected != null && widget.items.any((item) => item.value == selected);
+    final usableItems = widget.items.where((item) => item.value != null).toList();
+    final valueInList = selected != null && usableItems.any((item) => item.value == selected);
     if (widget.isRequired) {
-      if (!valueInList) selected = widget.items.first.value;
+      if (!valueInList && usableItems.isNotEmpty) {
+        selected = usableItems.first.value;
+      }
     } else if (!valueInList) {
       selected = null;
     }
 
+    // Flutter web throws if DropdownButton.value is null while items exist without a matching hint flow.
+    if (!widget.isRequired && selected == null && usableItems.isNotEmpty && widget.hint == null) {
+      selected = usableItems.first.value;
+    }
+
+    if (usableItems.isEmpty) {
+      return InputDecorator(
+        decoration: decoration,
+        child: Text(
+          widget.value?.toString() ?? '—',
+          style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor),
+        ),
+      );
+    }
+
     // Use DropdownButton (not FormField) so parent [value] stays in sync on web without null assert failures.
+    // Never pass items with a null value — Flutter web throws "Unexpected null value".
     return InputDecorator(
       decoration: decoration,
       isEmpty: selected == null,
@@ -317,7 +399,7 @@ class _AppDropdownFieldState<T> extends State<AppDropdownField<T>> {
           isExpanded: widget.isExpanded,
           value: selected,
           hint: widget.hint ?? Text(widget.label ?? 'Select', style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor)),
-          items: widget.items,
+          items: usableItems,
           selectedItemBuilder: widget.selectedItemBuilder,
           onChanged: widget.enabled ? widget.onChanged : null,
         ),

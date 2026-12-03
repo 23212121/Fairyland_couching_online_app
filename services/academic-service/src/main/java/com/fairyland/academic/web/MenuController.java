@@ -11,6 +11,7 @@ import com.fairyland.academic.dto.AcademicDtos.MenuFileResponse;
 import com.fairyland.academic.dto.AcademicDtos.MenuResponse;
 import com.fairyland.academic.dto.AcademicDtos.SyllabusClassResponse;
 import com.fairyland.academic.service.MenuService;
+import com.fairyland.academic.service.PortalVideoService;
 import com.fairyland.web.CurrentUsers;
 import com.fairyland.web.FileResponses;
 import com.fairyland.web.MediaTypes;
@@ -35,10 +36,12 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 @RestController
 public class MenuController {
   private final MenuService menus;
+  private final PortalVideoService portal;
 
   @Autowired
-  public MenuController(MenuService menus) {
+  public MenuController(MenuService menus, PortalVideoService portal) {
     this.menus = menus;
+    this.portal = portal;
   }
 
   @GetMapping("/api/menus")
@@ -120,7 +123,10 @@ public class MenuController {
       @RequestParam("file") MultipartFile file,
       @RequestParam(value = "image", required = false) MultipartFile image,
       HttpServletRequest request) {
-    return menus.upload(CurrentUsers.require(request), id, title, description, file, image);
+    var user = CurrentUsers.require(request);
+    MenuFileResponse saved = menus.upload(user, id, title, description, file, image);
+    portal.notifyMenuVideo(user, saved);
+    return saved;
   }
 
   @GetMapping("/api/menu-files/{id}/image")
@@ -132,21 +138,28 @@ public class MenuController {
 
   @GetMapping("/api/menu-files/{id}/file")
   ResponseEntity<StreamingResponseBody> file(@PathVariable UUID id, HttpServletRequest request) {
-    MenuFile file = menus.openFile(CurrentUsers.require(request), id);
+    var user = CurrentUsers.require(request);
+    MenuFile file = menus.requireFile(id);
     if ("VIDEO".equalsIgnoreCase(file.getKind())) {
-      String type = MediaTypes.videoContentType(file.getFileName(), file.getContentType());
+      portal.requireWatch(user, file);
+    }
+    MenuFile opened = menus.openFile(user, id);
+    if ("VIDEO".equalsIgnoreCase(opened.getKind())) {
+      String type = MediaTypes.videoContentType(opened.getFileName(), opened.getContentType());
       return FileResponses.streamMedia(
           request,
           type,
-          file.getSizeBytes(),
-          () -> menus.stream(file),
-          (start, end) -> menus.streamRange(file, start, end));
+          opened.getSizeBytes(),
+          () -> menus.stream(opened),
+          (start, end) -> menus.streamRange(opened, start, end));
     }
-    return FileResponses.attachment(file.getFileName(), file.getContentType(), file.getSizeBytes(), menus.stream(file));
+    return FileResponses.attachment(opened.getFileName(), opened.getContentType(), opened.getSizeBytes(), menus.stream(opened));
   }
 
   @GetMapping("/api/menu-files/{id}/play-url")
   PlayUrlResponse playUrl(@PathVariable UUID id, HttpServletRequest request) {
-    return menus.playUrl(CurrentUsers.require(request), id);
+    var user = CurrentUsers.require(request);
+    portal.requireWatch(user, menus.requireFile(id));
+    return menus.playUrl(user, id);
   }
 }

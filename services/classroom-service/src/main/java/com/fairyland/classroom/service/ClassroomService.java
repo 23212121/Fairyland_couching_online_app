@@ -50,6 +50,7 @@ public class ClassroomService {
   private final EventPublisher events;
   private final ObjectStorage storage;
   private final FairylandProperties properties;
+  private final LiveClassroomService liveClassroom;
 
   @Autowired
   public ClassroomService(
@@ -60,7 +61,8 @@ public class ClassroomService {
       AcademicClient academic,
       EventPublisher events,
       ObjectStorage storage,
-      FairylandProperties properties) {
+      FairylandProperties properties,
+      LiveClassroomService liveClassroom) {
     this.classes = classes;
     this.recordings = recordings;
     this.downloads = downloads;
@@ -69,11 +71,22 @@ public class ClassroomService {
     this.events = events;
     this.storage = storage;
     this.properties = properties;
+    this.liveClassroom = liveClassroom;
   }
 
   public record ClassResponse(UUID id, UUID courseId, UUID subjectId, String title, Instant startAt, Instant endAt, UUID teacherId) {}
 
-  public record JoinResponse(String token, String url, String room, String identity) {}
+  public record JoinResponse(
+      String token,
+      String url,
+      String room,
+      String identity,
+      UUID teacherId,
+      String role,
+      boolean canPublish,
+      String title,
+      String topic,
+      boolean chatEnabled) {}
 
   public record RecordingResponse(
       UUID id,
@@ -96,20 +109,43 @@ public class ClassroomService {
   }
 
   @Transactional
-  public ClassResponse schedule(AuthenticatedUser user, UUID subjectId, String title, Instant startAt, Instant endAt, UUID teacherId) {
+  public ClassResponse schedule(
+      AuthenticatedUser user,
+      UUID subjectId,
+      String title,
+      Instant startAt,
+      Instant endAt,
+      UUID teacherId,
+      String topic,
+      String description,
+      String className,
+      String sectionName,
+      String accessType,
+      Boolean recordingEnabled,
+      String studentSelection,
+      List<UUID> studentIds) {
     SubjectInfo subject = academic.subject(subjectId);
     if (!endAt.isAfter(startAt)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Class end must be after the start");
     }
-    if (startAt.isBefore(subject.courseStart()) || endAt.isAfter(subject.courseEnd())) {
+    Instant windowStart = subject.courseStart();
+    Instant windowEnd = subject.courseEnd();
+    boolean enforceWindow = windowStart != null
+        && windowEnd != null
+        && windowEnd.isAfter(Instant.now());
+    if (enforceWindow && (startAt.isBefore(windowStart) || endAt.isAfter(windowEnd))) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Class time must sit inside the course start and end");
     }
     UUID host = user.role() == Role.TEACHER ? user.id() : teacherId;
     if (host == null) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the teacher who will host");
+      if (user.role().isAdmin()) {
+        host = user.id();
+      } else {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the teacher who will host");
+      }
     }
     AccessInfo hostAccess = academic.access(subject.courseId(), host, Role.TEACHER);
-    if (hostAccess.state() != AccessState.ACTIVE) {
+    if (hostAccess.state() != AccessState.ACTIVE && !user.role().isAdmin()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "That teacher is not assigned to this course");
     }
     if (user.role() == Role.TEACHER && !user.id().equals(host)) {
@@ -125,7 +161,17 @@ public class ClassroomService {
     live.setStartAt(startAt);
     live.setEndAt(endAt);
     live.setTeacherId(host);
+    live.setTopic(blankToNull(topic));
+    live.setDescription(blankToNull(description));
+    live.setClassName(blankToNull(className));
+    live.setSectionName(blankToNull(sectionName));
+    live.setAccessType(accessType == null || accessType.isBlank() ? "PAID" : accessType.trim().toUpperCase());
+    live.setRecordingEnabled(Boolean.TRUE.equals(recordingEnabled));
+    live.setStudentSelection(studentSelection == null || studentSelection.isBlank() ? "ALL" : studentSelection.trim().toUpperCase());
+    live.setStatus("SCHEDULED");
+    live.setChatEnabled(true);
     classes.save(live);
+    liveClassroom.allocate(live, studentIds);
     events.publish("class.scheduled", new ClassNoticeEvent(
         live.getId(), subject.courseId(), subject.courseTitle(), live.getTitle(), live.getStartAt(), academic.recipients(subject.courseId())));
     return toClass(live);
@@ -133,22 +179,23 @@ public class ClassroomService {
 
   public JoinResponse join(AuthenticatedUser user, UUID classId) {
     LiveClass live = classes.findById(classId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Class not found"));
-    AccessInfo access = academic.access(live.getCourseId(), user.id(), user.role());
-    boolean staff = user.role().isAdmin() || (user.role() == Role.TEACHER && access.state() == AccessState.ACTIVE);
-    if (!staff && access.state() != AccessState.ACTIVE) {
-      throw new ApiException(HttpStatus.FORBIDDEN, access.state() == AccessState.NOT_ENROLLED
-          ? "Buy this course to join the class"
-          : "You can join only while the course is running");
-    }
-    Instant now = Instant.now();
-    Instant open = live.getStartAt().minus(10, ChronoUnit.MINUTES);
-    if (now.isBefore(open) || now.isAfter(live.getEndAt())) {
-      throw new ApiException(HttpStatus.FORBIDDEN, "This class is not open right now");
-    }
+    liveClassroom.assertCanJoin(user, live);
+    liveClassroom.markJoined(user, live);
     boolean publish = user.id().equals(live.getTeacherId());
     String room = "class-" + live.getId();
     String identity = user.id().toString();
-    return new JoinResponse(token(identity, user.fullName(), room, publish), properties.getLivekitPublicUrl(), room, identity);
+    boolean chat = live.getChatEnabled() == null || live.getChatEnabled();
+    return new JoinResponse(
+        token(identity, user.fullName(), room, publish, !publish),
+        properties.getLivekitPublicUrl(),
+        room,
+        identity,
+        live.getTeacherId(),
+        user.role().name(),
+        publish,
+        live.getTitle(),
+        live.getTopic(),
+        chat);
   }
 
   public List<RecordingResponse> listRecordings(AuthenticatedUser user, UUID subjectId) {
@@ -255,27 +302,34 @@ public class ClassroomService {
     return subject;
   }
 
-  private String token(String identity, String name, String room, boolean canPublish) {
+  private String token(String identity, String name, String room, boolean canPublish, boolean hidden) {
     byte[] secret = properties.getLivekitApiSecret().getBytes(StandardCharsets.UTF_8);
     if (secret.length < 32) {
       throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "LiveKit secret is too short");
     }
     SecretKey key = Keys.hmacShaKeyFor(secret);
     Instant now = Instant.now();
+    Map<String, Object> video = Map.of(
+        "roomJoin", true,
+        "room", room,
+        "canPublish", canPublish,
+        "canSubscribe", true,
+        "canPublishData", false,
+        "hidden", hidden,
+        "canPublishSources", canPublish ? List.of("camera", "microphone", "screen_share") : List.of());
     return Jwts.builder()
         .issuer(properties.getLivekitApiKey())
         .subject(identity)
         .claim("name", name == null ? identity : name)
-        .claim("video", Map.of(
-            "roomJoin", true,
-            "room", room,
-            "canPublish", canPublish,
-            "canSubscribe", true,
-            "canPublishData", true))
+        .claim("video", video)
         .notBefore(Date.from(now.minusSeconds(10)))
         .expiration(Date.from(now.plus(6, ChronoUnit.HOURS)))
         .signWith(key)
         .compact();
+  }
+
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
   }
 
   private static ClassResponse toClass(LiveClass live) {

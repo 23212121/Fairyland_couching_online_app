@@ -41,7 +41,7 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
   @override
   void initState() {
     super.initState();
-    academicSession = '2026-27';
+    academicSession = null;
     enrollmentStatus = 'ACTIVE';
     scrollCtrl.addListener(_onScroll);
     bootstrap();
@@ -83,8 +83,7 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
       setState(() {
         summary = sumResult;
         filters = filt;
-        academicSession = _first(filt['academicSessions']) ?? academicSession ?? '2026-27';
-        enrollmentStatus = _first(filt['enrollmentStatuses']) ?? enrollmentStatus ?? 'ACTIVE';
+        enrollmentStatus = enrollmentStatus ?? 'ACTIVE';
         if (summaryErr != null) error = errorText(summaryErr);
       });
       await loadPage(0);
@@ -95,11 +94,6 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
         loading = false;
       });
     }
-  }
-
-  String? _first(dynamic list) {
-    if (list is List && list.isNotEmpty) return list.first.toString();
-    return null;
   }
 
   List<String> _list(String key) {
@@ -160,11 +154,11 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
   void _resetFilters() {
     setState(() {
       searchCtrl.clear();
-      academicSession = _first(filters['academicSessions']) ?? '2026-27';
+      academicSession = null;
       className = null;
       section = null;
       feeStatus = null;
-      enrollmentStatus = _first(filters['enrollmentStatuses']) ?? 'ACTIVE';
+      enrollmentStatus = 'ACTIVE';
     });
     loadPage(0);
   }
@@ -226,20 +220,25 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
       return EmptyView(title: error!, detail: 'Check that the API gateway is running and academic-service is up to date.');
     }
 
-    return RefreshIndicator(
-      onRefresh: () async {
-        final sum = await ref.read(apiProvider).studentManagementSummary();
-        setState(() => summary = sum);
-        await loadPage(0);
-      },
-      child: ListView(
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: Scrollbar(
         controller: scrollCtrl,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 88),
-        children: [
+        thumbVisibility: true,
+        trackVisibility: true,
+        interactive: true,
+        child: ListView(
+          controller: scrollCtrl,
+          primary: false,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 88),
+          children: [
           Text('OnCoaching', style: Theme.of(context).textTheme.labelLarge?.copyWith(color: const Color(0xFF64748B), fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text('Student Management', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+          Text(
+            canManage ? 'Student Management' : 'My students',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
           if (error != null) ...[
             const SizedBox(height: 12),
             Text(error!, style: const TextStyle(color: AppColors.error)),
@@ -268,13 +267,15 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
           if (loading && items.isEmpty)
             const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
           else if (items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32),
               child: Center(
                 child: Text(
-                  'No students match these filters.\nTry Reset or add a student.',
+                  canManage
+                      ? 'No students match these filters.\nTry Reset or add a student.'
+                      : 'No students in your assigned classes yet.\nAsk an administrator to assign a section or subject.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Color(0xFF64748B)),
+                  style: const TextStyle(color: Color(0xFF64748B)),
                 ),
               ),
             )
@@ -284,6 +285,7 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
           if (!loadingMore && page + 1 < totalPages)
             Center(child: TextButton(onPressed: () => loadPage(page + 1, append: true), child: const Text('Load more'))),
         ],
+        ),
       ),
     );
   }
@@ -291,7 +293,7 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
-    final canManage = isAdmin(role) || role == 'TEACHER';
+    final canManage = isAdmin(role);
     final content = _buildContent(context, canManage);
     final fab = canManage
         ? FloatingActionButton.extended(onPressed: _addStudent, icon: const Icon(Icons.add), label: const Text('Add Student'))
@@ -326,20 +328,31 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
       builder: (context, c) {
         final width = c.maxWidth.isFinite && c.maxWidth > 0 ? c.maxWidth : 600;
         final cols = width > 900 ? 4 : (width > 520 ? 2 : 1);
-        return GridView.count(
-          crossAxisCount: cols,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: cols == 1 ? 2.4 : 1.5,
-          children: [
-            DashboardStatCard(icon: Icons.groups_outlined, label: 'Total Students', value: _formatCount(total), subtitle: 'All enrolled students', color: const Color(0xFF3B82F6)),
-            DashboardStatCard(icon: Icons.verified_outlined, label: 'Active Students', value: _formatCount(active), subtitle: 'Currently enrolled', color: const Color(0xFF22C55E)),
-            DashboardStatCard(icon: Icons.pending_actions_outlined, label: 'Pending Fees', value: _formatCompactMoney(pending), subtitle: 'Outstanding amount', color: const Color(0xFFF97316)),
-            DashboardStatCard(icon: Icons.payments_outlined, label: 'Fees Collected', value: '$pct%', subtitle: 'Of total fees due', color: const Color(0xFF8B5CF6)),
-          ],
-        );
+        final cards = [
+          DashboardStatCard(icon: Icons.groups_outlined, label: 'Total Students', value: _formatCount(total), subtitle: 'All enrolled students', color: const Color(0xFF3B82F6)),
+          DashboardStatCard(icon: Icons.verified_outlined, label: 'Active Students', value: _formatCount(active), subtitle: 'Currently enrolled', color: const Color(0xFF22C55E)),
+          DashboardStatCard(icon: Icons.pending_actions_outlined, label: 'Pending Fees', value: _formatCompactMoney(pending), subtitle: 'Outstanding amount', color: const Color(0xFFF97316)),
+          DashboardStatCard(icon: Icons.payments_outlined, label: 'Fees Collected', value: '$pct%', subtitle: 'Of total fees due', color: const Color(0xFF8B5CF6)),
+        ];
+        final rows = <Widget>[];
+        for (var i = 0; i < cards.length; i += cols) {
+          final slice = cards.sublist(i, i + cols > cards.length ? cards.length : i + cols);
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var j = 0; j < slice.length; j++) ...[
+                    if (j > 0) const SizedBox(width: 12),
+                    Expanded(child: slice[j]),
+                  ],
+                ],
+              ),
+            ),
+          );
+          if (i + cols < cards.length) rows.add(const SizedBox(height: 12));
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
       },
     );
   }
@@ -350,10 +363,7 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
   }
 
   Widget _filterCard(BuildContext context, bool canManage) {
-    final sessions = [..._list('academicSessions')];
-    if (sessions.isEmpty) {
-      sessions.add(academicSession ?? '2026-27');
-    }
+    final sessions = ['All years', ..._list('academicSessions')];
     final classes = ['All Classes', ..._list('classes')];
     final sections = ['All Sections', ..._list('sections')];
     final fees = ['All Fee Statuses', ..._list('feeStatuses')];
@@ -392,17 +402,17 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
               ),
             ],
             const SizedBox(height: 4),
-            const Text('Manage profiles, classes, fees and communication.', style: TextStyle(color: Color(0xFF64748B), fontSize: 13)),
+            Text(
+              canManage
+                  ? 'Manage profiles, classes, fees and communication.'
+                  : 'Students in classes and sections assigned to you. Other teachers’ students are hidden.',
+              style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+            ),
             const SizedBox(height: 16),
-            TextField(
+            AppTextField(
               controller: searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'Search student name, student ID, parent phone or email',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: const Color(0xFFF8FAFC),
-              ),
+              hintText: 'Search student name, student ID, parent phone or email',
+              prefixIconData: Icons.search,
               onSubmitted: (_) => loadPage(0),
             ),
             const SizedBox(height: 12),
@@ -410,7 +420,12 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
               spacing: 12,
               runSpacing: 12,
               children: [
-                _dropdown('Academic year', academicSession, sessions, (v) => setState(() => academicSession = v)),
+                _dropdown(
+                  'Academic year',
+                  academicSession ?? 'All years',
+                  sessions,
+                  (v) => setState(() => academicSession = (v == null || v == 'All years') ? null : v),
+                ),
                 _dropdown('Class', className ?? 'All Classes', classes, (v) => setState(() => className = v)),
                 _dropdown('Section', section ?? 'All Sections', sections, (v) => setState(() => section = v)),
                 _dropdown('Fee status', feeStatus ?? 'All Fee Statuses', fees, (v) => setState(() => feeStatus = v)),
@@ -542,7 +557,11 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
                 FilledButton(onPressed: () => _chat(row), child: const Text('Chat')),
                 if (canManage)
                   TextButton(
-                    onPressed: () => context.push('/school/manage/admission'),
+                    onPressed: () {
+                      final id = row['id']?.toString();
+                      if (id == null || id.isEmpty) return;
+                      context.push('/school/manage/students/$id');
+                    },
                     child: const Text('View'),
                   ),
               ],

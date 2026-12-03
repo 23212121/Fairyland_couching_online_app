@@ -8,7 +8,7 @@ abstract final class SchoolTheme {
   static const tealLight = Color(0xFF7CCFC8);
   static const navy = Color(0xFF1A2B48);
   static const orange = Color(0xFFE77D66);
-  static const pageBg = Colors.white;
+  static const pageBg = Color(0xFFF3F6F8);
   static const sideBg = SidebarColors.background;
   static const paidGreen = Color(0xFF5CB88A);
   static const cardShadow = BoxShadow(color: Color(0x1A1A2B48), blurRadius: 12, offset: Offset(0, 4));

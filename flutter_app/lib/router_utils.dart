@@ -6,3 +6,8 @@ String currentRoutePath(BuildContext context, {String fallback = '/'}) {
   if (GoRouter.maybeOf(context) == null) return fallback;
   return GoRouterState.of(context).uri.path;
 }
+
+/// True when this page is already inside [SchoolManagementShell] (do not nest another Scaffold).
+bool inSchoolManageShell(BuildContext context) {
+  return currentRoutePath(context).startsWith('/school/manage');
+}

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
@@ -8,9 +9,11 @@ import '../widgets.dart';
 import 'student_home_dashboard.dart';
 
 class InboxPage extends ConsumerStatefulWidget {
-  const InboxPage({super.key, this.embeddedInStudentShell = false});
+  const InboxPage({super.key, this.embeddedInStudentShell = false, this.embeddedInSchoolShell = false, this.onOpenVideos});
 
   final bool embeddedInStudentShell;
+  final bool embeddedInSchoolShell;
+  final VoidCallback? onOpenVideos;
 
   @override
   ConsumerState<InboxPage> createState() => _InboxPageState();
@@ -143,6 +146,15 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 child: ListTile(
                   title: Text(item['title']?.toString() ?? ''),
                   subtitle: Text(item['body']?.toString() ?? ''),
+                  onTap: item['type']?.toString() == 'VIDEO'
+                      ? () {
+                          if (widget.onOpenVideos != null) {
+                            widget.onOpenVideos!();
+                          } else {
+                            context.push('/menu/videos');
+                          }
+                        }
+                      : null,
                   trailing: item['read'] == true
                       ? null
                       : IconButton(
@@ -161,6 +173,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
 
     if (widget.embeddedInStudentShell) {
       return ColoredBox(color: StudentCoachColors.pageBg, child: body);
+    }
+    if (widget.embeddedInSchoolShell) {
+      return body;
     }
 
     return Scaffold(

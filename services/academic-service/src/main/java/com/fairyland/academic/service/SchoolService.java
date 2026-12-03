@@ -55,10 +55,10 @@ import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -148,7 +148,7 @@ public class SchoolService {
   }
 
   public List<SubjectView> subjects(AuthenticatedUser user, UUID teacherId) {
-    AccessGuard.requireAdmin(user);
+    requireSelfOrAdmin(user, teacherId);
     return subjects.findByTeacherIdOrderBySubjectNameAsc(teacherId).stream().map(this::subjectView).toList();
   }
 
@@ -172,7 +172,7 @@ public class SchoolService {
   }
 
   public List<PeriodView> periods(AuthenticatedUser user, UUID teacherId) {
-    AccessGuard.requireAdmin(user);
+    requireSelfOrAdmin(user, teacherId);
     Map<UUID, String> names = teacherNames();
     return periods.findByTeacherIdOrderByStartTimeAsc(teacherId).stream().map(row -> periodView(row, names)).toList();
   }
@@ -180,7 +180,10 @@ public class SchoolService {
   public List<PeriodView> allPeriods(AuthenticatedUser user) {
     AccessGuard.requireTeacherOrAdmin(user);
     Map<UUID, String> names = teacherNames();
-    return periods.findAll().stream()
+    List<ClassPeriod> rows = user.role().isAdmin()
+        ? periods.findAll()
+        : periods.findByTeacherIdOrderByStartTimeAsc(user.id());
+    return rows.stream()
         .sorted(Comparator.comparing(ClassPeriod::getStartTime).thenComparing(ClassPeriod::getClassName))
         .map(row -> periodView(row, names))
         .toList();
@@ -195,12 +198,33 @@ public class SchoolService {
     if (!LocalTime.parse(end, CLOCK).isAfter(LocalTime.parse(start, CLOCK))) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "End time must be after the start time");
     }
+    String days = ScheduleConflictSupport.normalizeDays(body.days());
+    Optional<ClassPeriod> overlap =
+        ScheduleConflictSupport.overlapping(periods.findByTeacherIdOrderByStartTimeAsc(teacherId), start, end, days, null);
+    if (overlap.isPresent()) {
+      ClassPeriod existing = overlap.get();
+      throw new ApiException(
+          HttpStatus.CONFLICT,
+          "Scheduling conflict: "
+              + existing.getClassName()
+              + " "
+              + existing.getSubjectName()
+              + " "
+              + existing.getStartTime()
+              + "–"
+              + existing.getEndTime()
+              + ". Reschedule the existing class, pick another time, or choose another teacher.");
+    }
     ClassPeriod row = new ClassPeriod();
     row.setTeacherId(teacherId);
     row.setSubjectName(cleanName(body.subjectName()));
     row.setClassName(cleanName(body.className()));
+    row.setSectionName(body.sectionName() == null || body.sectionName().isBlank() ? null : cleanName(body.sectionName()));
     row.setStartTime(start);
     row.setEndTime(end);
+    row.setDays(days);
+    row.setRoom(body.room() == null || body.room().isBlank() ? null : body.room().trim());
+    row.setStatus("ACTIVE");
     return periodView(periods.save(row), teacherNames());
   }
 
@@ -214,7 +238,7 @@ public class SchoolService {
   }
 
   public List<AttendanceView> attendance(AuthenticatedUser user, UUID personId) {
-    AccessGuard.requireAdmin(user);
+    requireSelfOrAdmin(user, personId);
     return attendance.findByPersonIdOrderByDayDesc(personId).stream().map(this::attendanceView).toList();
   }
 
@@ -229,7 +253,7 @@ public class SchoolService {
   }
 
   public List<PerformanceView> performance(AuthenticatedUser user, UUID personId) {
-    AccessGuard.requireAdmin(user);
+    requireSelfOrAdmin(user, personId);
     return performance.findByPersonIdOrderByCreatedAtDesc(personId).stream().map(this::performanceView).toList();
   }
 
@@ -321,10 +345,9 @@ public class SchoolService {
   }
 
   private String clock(String value) {
-    String cleaned = value == null ? "" : value.trim();
     try {
-      return LocalTime.parse(cleaned, CLOCK).format(CLOCK);
-    } catch (DateTimeParseException ex) {
+      return ScheduleConflictSupport.clock(value);
+    } catch (RuntimeException ex) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Use a time like 08:00");
     }
   }
@@ -372,14 +395,27 @@ public class SchoolService {
 
   private PeriodView periodView(ClassPeriod row, Map<UUID, String> names) {
     String teacherName = names.getOrDefault(row.getTeacherId(), "Teacher");
+    String start = row.getStartTime();
+    String end = row.getEndTime();
+    int duration = 0;
+    try {
+      duration = ScheduleConflictSupport.durationMinutes(start, end);
+    } catch (Exception ignored) {
+      duration = 0;
+    }
     return new PeriodView(
         row.getId(),
         row.getTeacherId(),
         teacherName,
         row.getSubjectName(),
         row.getClassName(),
-        row.getStartTime(),
-        row.getEndTime());
+        row.getSectionName(),
+        start,
+        end,
+        row.getDays() == null || row.getDays().isBlank() ? ScheduleConflictSupport.DEFAULT_DAYS : row.getDays(),
+        row.getRoom(),
+        row.getStatus() == null || row.getStatus().isBlank() ? "ACTIVE" : row.getStatus(),
+        duration);
   }
 
   private AttendanceView attendanceView(StaffAttendance row) {
@@ -569,6 +605,13 @@ public class SchoolService {
 
   private String nextAdmissionCode() {
     return PublicIdGenerator.next(entityManager, "admission_code_seq", "ADM-");
+  }
+
+  private static void requireSelfOrAdmin(AuthenticatedUser user, UUID personId) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    if (!user.role().isAdmin() && !user.id().equals(personId)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "You can only view your own records");
+    }
   }
 
   private record MenuSeed(String key, String name, int order) {}

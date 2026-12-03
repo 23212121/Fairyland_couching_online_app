@@ -22,10 +22,11 @@ import com.fairyland.academic.repo.TeacherSubjectRepository;
 import com.fairyland.common.Role;
 import com.fairyland.common.client.ServiceClients.IdentityClient;
 import com.fairyland.common.dto.InternalDtos.UserInfo;
+import com.fairyland.common.api.ApiException;
 import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
+import org.springframework.http.HttpStatus;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -42,8 +43,6 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class ClassTeacherRosterService {
-  private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
-
   private final IdentityClient identity;
   private final ClassPeriodRepository periods;
   private final TeacherSubjectRepository teacherSubjects;
@@ -107,7 +106,11 @@ public class ClassTeacherRosterService {
         .collect(Collectors.groupingBy(ClassPeriod::getTeacherId));
 
     List<TeacherRosterRow> rows = new ArrayList<>();
-    for (UserInfo teacher : identity.byRole(Role.TEACHER)) {
+    List<UserInfo> staff = identity.byRole(Role.TEACHER);
+    if (!user.role().isAdmin()) {
+      staff = staff.stream().filter(t -> t.id().equals(user.id())).toList();
+    }
+    for (UserInfo teacher : staff) {
       UUID tid = teacher.id();
       TeacherOnboarding profile = onboarding.findByUserId(tid).orElse(null);
       List<TeacherSubject> subs = teacherSubjects.findByTeacherIdOrderBySubjectNameAsc(tid);
@@ -205,20 +208,29 @@ public class ClassTeacherRosterService {
 
   public ScheduleConflictResult checkSchedule(AuthenticatedUser user, ScheduleConflictCheck body) {
     AccessGuard.requireAdmin(user);
-    List<ClassPeriod> existing = periods.findByTeacherIdOrderByStartTimeAsc(body.teacherId());
-    LocalTime start = LocalTime.parse(body.startTime(), CLOCK);
-    LocalTime end = LocalTime.parse(body.endTime(), CLOCK);
-    for (ClassPeriod row : existing) {
-      if (body.excludePeriodId() != null && body.excludePeriodId().equals(row.getId())) continue;
-      if (overlaps(start, end, LocalTime.parse(row.getStartTime(), CLOCK), LocalTime.parse(row.getEndTime(), CLOCK))) {
-        return new ScheduleConflictResult(
+    LocalTime start;
+    LocalTime end;
+    try {
+      start = ScheduleConflictSupport.parseClock(body.startTime());
+      end = ScheduleConflictSupport.parseClock(body.endTime());
+    } catch (RuntimeException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use a time like 08:00");
+    }
+    if (!end.isAfter(start)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "End time must be after start time");
+    }
+    return ScheduleConflictSupport.overlapping(
+            periods.findByTeacherIdOrderByStartTimeAsc(body.teacherId()),
+            body.startTime(),
+            body.endTime(),
+            ScheduleConflictSupport.DEFAULT_DAYS,
+            body.excludePeriodId())
+        .map(row -> new ScheduleConflictResult(
             true,
             "Teacher already has a class in this time slot",
             row.getClassName() + " · " + row.getSubjectName(),
-            row.getStartTime() + " – " + row.getEndTime());
-      }
-    }
-    return new ScheduleConflictResult(false, "No conflict", null, null);
+            row.getStartTime() + " – " + row.getEndTime()))
+        .orElseGet(() -> new ScheduleConflictResult(false, "No conflict", null, null));
   }
 
   private static boolean matchesTile(TeacherRosterRow row, String tileFilter) {
@@ -275,22 +287,7 @@ public class ClassTeacherRosterService {
   }
 
   private static boolean hasScheduleConflict(List<ClassPeriod> teacherPeriods) {
-    for (int i = 0; i < teacherPeriods.size(); i++) {
-      ClassPeriod a = teacherPeriods.get(i);
-      LocalTime a1 = LocalTime.parse(a.getStartTime(), CLOCK);
-      LocalTime a2 = LocalTime.parse(a.getEndTime(), CLOCK);
-      for (int j = i + 1; j < teacherPeriods.size(); j++) {
-        ClassPeriod b = teacherPeriods.get(j);
-        LocalTime b1 = LocalTime.parse(b.getStartTime(), CLOCK);
-        LocalTime b2 = LocalTime.parse(b.getEndTime(), CLOCK);
-        if (overlaps(a1, a2, b1, b2)) return true;
-      }
-    }
-    return false;
-  }
-
-  private static boolean overlaps(LocalTime s1, LocalTime e1, LocalTime s2, LocalTime e2) {
-    return s1.isBefore(e2) && s2.isBefore(e1);
+    return ScheduleConflictSupport.hasInternalConflicts(teacherPeriods);
   }
 
   private static Comparator<TeacherRosterRow> buildComparator(String sort, String sortDir) {

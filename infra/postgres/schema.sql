@@ -124,6 +124,17 @@ CREATE TABLE IF NOT EXISTS live_classes (
   start_at timestamptz NOT NULL,
   end_at timestamptz NOT NULL,
   teacher_id uuid NOT NULL,
+  topic varchar(255),
+  description varchar(2000),
+  class_name varchar(120),
+  section_name varchar(64),
+  access_type varchar(24),
+  status varchar(24),
+  student_selection varchar(24),
+  recording_enabled boolean,
+  chat_enabled boolean,
+  started_at timestamptz,
+  ended_at timestamptz,
   reminder_sent boolean NOT NULL,
   created_at timestamptz NOT NULL
 );
@@ -540,9 +551,18 @@ CREATE TABLE IF NOT EXISTS class_periods (
   teacher_id uuid NOT NULL,
   subject_name varchar(120) NOT NULL,
   class_name varchar(120) NOT NULL,
+  section_name varchar(64),
   start_time varchar(5) NOT NULL,
-  end_time varchar(5) NOT NULL
+  end_time varchar(5) NOT NULL,
+  days varchar(64),
+  room varchar(64),
+  status varchar(16)
 );
+
+ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS section_name varchar(64);
+ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS days varchar(64);
+ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS room varchar(64);
+ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS status varchar(16);
 
 CREATE INDEX IF NOT EXISTS class_periods_teacher_idx ON class_periods (teacher_id, start_time);
 
@@ -709,7 +729,28 @@ CREATE TABLE IF NOT EXISTS hrm_attendance (
   in_time time,
   out_time time,
   status varchar(20) NOT NULL,
+  check_in_latitude double precision,
+  check_in_longitude double precision,
+  server_distance_meters integer,
+  location_verified boolean,
+  check_out_latitude double precision,
+  check_out_longitude double precision,
+  check_out_distance_meters integer,
+  check_out_location_verified boolean,
+  wifi_verified boolean,
+  reported_wifi_ssid varchar(160),
+  verification_note varchar(500),
   CONSTRAINT hrm_attendance_person_day_uk UNIQUE (person_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS hrm_school_site (
+  id uuid PRIMARY KEY,
+  school_name varchar(160) NOT NULL,
+  latitude double precision NOT NULL,
+  longitude double precision NOT NULL,
+  radius_meters integer NOT NULL,
+  updated_at timestamptz NOT NULL,
+  updated_by varchar(160)
 );
 
 CREATE TABLE IF NOT EXISTS hrm_leave_requests (
@@ -971,6 +1012,149 @@ CREATE TABLE IF NOT EXISTS school_extra_class_attendance (
   present boolean NOT NULL DEFAULT false,
   marked_at timestamptz,
   CONSTRAINT school_extra_class_attendance_uk UNIQUE (extra_class_id, student_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS class_schedule_history (
+  id uuid PRIMARY KEY,
+  period_id uuid,
+  teacher_id uuid,
+  action varchar(24) NOT NULL,
+  class_name varchar(120),
+  subject_name varchar(120),
+  previous_start varchar(5),
+  previous_end varchar(5),
+  previous_days varchar(64),
+  new_start varchar(5),
+  new_end varchar(5),
+  new_days varchar(64),
+  changed_by uuid,
+  changed_at timestamptz NOT NULL,
+  note varchar(500)
+);
+
+CREATE TABLE IF NOT EXISTS class_assignment_requests (
+  id uuid PRIMARY KEY,
+  teacher_id uuid NOT NULL,
+  class_name varchar(120) NOT NULL,
+  section_name varchar(32),
+  subject_name varchar(120) NOT NULL,
+  start_time varchar(5) NOT NULL,
+  end_time varchar(5) NOT NULL,
+  days varchar(64),
+  room varchar(64),
+  status varchar(16) NOT NULL,
+  requested_at timestamptz NOT NULL,
+  reviewed_at timestamptz,
+  reviewer_id uuid,
+  note varchar(500)
+);
+
+CREATE TABLE IF NOT EXISTS assignment_settings (
+  id uuid PRIMARY KEY,
+  allow_self_assign boolean NOT NULL DEFAULT true,
+  require_admin_approval boolean NOT NULL DEFAULT true,
+  max_classes_per_teacher int NOT NULL DEFAULT 8,
+  max_hours_per_day int NOT NULL DEFAULT 6
+);
+
+CREATE TABLE IF NOT EXISTS student_academic_records (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  class_name varchar(120) NOT NULL,
+  section_name varchar(32),
+  subject_name varchar(120) NOT NULL,
+  attendance_percent int,
+  test_marks int,
+  test_max int,
+  homework_status varchar(24),
+  performance_band varchar(32),
+  reading_skill varchar(32),
+  writing_skill varchar(32),
+  communication_skill varchar(32),
+  participation varchar(32),
+  behaviour varchar(32),
+  remarks varchar(1000),
+  improvement_areas varchar(500),
+  recommended_activities varchar(500),
+  updated_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS student_academic_history (
+  id uuid PRIMARY KEY,
+  record_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  field_name varchar(64) NOT NULL,
+  previous_value varchar(1000),
+  new_value varchar(1000),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS school_homework (
+  id uuid PRIMARY KEY,
+  class_id uuid NOT NULL,
+  section_id uuid,
+  subject_id uuid,
+  teacher_id uuid NOT NULL,
+  title varchar(200) NOT NULL,
+  instructions varchar(4000),
+  due_at timestamptz,
+  status varchar(16) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS school_homework_submissions (
+  id uuid PRIMARY KEY,
+  homework_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  answer_text varchar(4000),
+  status varchar(16) NOT NULL,
+  marks int,
+  remarks varchar(1000),
+  submitted_at timestamptz,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS school_calendar_events (
+  id uuid PRIMARY KEY,
+  title varchar(200) NOT NULL,
+  event_date date NOT NULL,
+  event_type varchar(32) NOT NULL,
+  audience varchar(32) NOT NULL,
+  description varchar(2000),
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS live_class_students (
+  id uuid PRIMARY KEY,
+  live_class_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  status varchar(24) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS live_class_messages (
+  id uuid PRIMARY KEY,
+  live_class_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  parent_message_id uuid,
+  sender_type varchar(16) NOT NULL,
+  body varchar(2000) NOT NULL,
+  student_name varchar(120),
+  answered boolean NOT NULL,
+  message_status varchar(24) NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS live_class_attendance (
+  id uuid PRIMARY KEY,
+  live_class_id uuid NOT NULL,
+  student_user_id uuid NOT NULL,
+  joined_at timestamptz NOT NULL,
+  left_at timestamptz,
+  duration_seconds bigint NOT NULL
 );
 
 SELECT refresh_schema_columns();

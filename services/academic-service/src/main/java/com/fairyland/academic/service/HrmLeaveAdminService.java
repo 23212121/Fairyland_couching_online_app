@@ -75,9 +75,7 @@ public class HrmLeaveAdminService {
   }
 
   public boolean canOverride(AuthenticatedUser user) {
-    if (user.role() == Role.SUPER_ADMIN) return true;
-    if (!user.role().isAdmin()) return false;
-    return rights.findByMenuKey(OVERRIDE_KEY).map(MenuRight::getAssigned).orElse(1) == 1;
+    return user != null && user.role() != null && user.role().isAdmin();
   }
 
   public void requireOverride(AuthenticatedUser user) {
@@ -91,6 +89,13 @@ public class HrmLeaveAdminService {
   public void onSubmitted(AuthenticatedUser user, HrmLeaveRequest row) {
     ensureDays(row);
     writeAudit(user, row, "Submitted", null, "Pending", row.getFromDate(), row.getToDate(), row.getReason(), false, false);
+  }
+
+  @Transactional
+  public void onCancelRequested(AuthenticatedUser user, HrmLeaveRequest row) {
+    ensureDays(row);
+    writeAudit(user, row, "CancelRequested", row.getStatus(), "CancelRequested", row.getFromDate(), row.getToDate(), "Employee requested cancellation", false, false);
+    notifyParties(user, row, "Leave cancellation requested", row.getPersonName() + " asked to cancel " + row.getLeaveType() + " leave from " + row.getFromDate() + " to " + row.getToDate(), false);
   }
 
   @Transactional
@@ -144,7 +149,7 @@ public class HrmLeaveAdminService {
   private LeaveView completeApprove(AuthenticatedUser user, UUID id, String remarks, boolean override) {
     HrmLeaveRequest row = require(id);
     ensureDays(row);
-    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus()) && !"RevisionRequested".equals(row.getStatus())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending or partially approved leave can be fully approved");
     }
     String previous = row.getStatus();
@@ -162,7 +167,7 @@ public class HrmLeaveAdminService {
     requireOverride(user);
     HrmLeaveRequest row = require(id);
     ensureDays(row);
-    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus()) && !"RevisionRequested".equals(row.getStatus())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending leave can be partially approved");
     }
     LocalDate approvedFrom = required(body == null ? null : body.approvedFrom(), "Approved from date is required");
@@ -197,7 +202,16 @@ public class HrmLeaveAdminService {
   private LeaveView rejectInternal(AuthenticatedUser user, UUID id, RejectLeaveRequest body, boolean override) {
     HrmLeaveRequest row = require(id);
     ensureDays(row);
-    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+    if ("CancelRequested".equals(row.getStatus())) {
+      String remarks = requiredText(body == null ? null : body.remarks(), "A reason is required");
+      String restore = restoreStatus(row);
+      row.setStatus(restore);
+      recordActor(row, user, remarks, restore, "CancelRequested", override);
+      writeAudit(user, row, "CancellationRejected", "CancelRequested", restore, row.getApprovedFromDate(), row.getApprovedToDate(), remarks, true, override);
+      notifyParties(user, row, "Leave cancellation declined", "Your cancellation request was declined. Leave remains " + restore + ". Reason: " + remarks, override);
+      return toView(leave.save(row), true);
+    }
+    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus()) && !"RevisionRequested".equals(row.getStatus())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending leave can be rejected");
     }
     String remarks = requiredText(body == null ? null : body.remarks(), "A rejection reason is required");
@@ -217,7 +231,7 @@ public class HrmLeaveAdminService {
     requireOverride(user);
     HrmLeaveRequest row = require(id);
     ensureDays(row);
-    if (!"Approved".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+    if (!"Approved".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus()) && !"CancelRequested".equals(row.getStatus())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only approved leave can be cancelled by HR");
     }
     String remarks = requiredText(body == null ? null : body.remarks(), "A cancellation reason is required");
@@ -269,6 +283,23 @@ public class HrmLeaveAdminService {
     recordActor(row, user, remarks, row.getStatus(), previous, true);
     writeAudit(user, row, "Edited", previous, row.getStatus(), from, to, remarks + " (was " + previousFrom + " to " + previousTo + ")", true, true);
     notifyParties(user, row, "Leave dates updated", "Your leave request was corrected by HR to " + from + " - " + to + ". Reason: " + remarks, true);
+    return toView(leave.save(row), true);
+  }
+
+  @Transactional
+  public LeaveView requestRevision(AuthenticatedUser user, UUID id, ReopenLeaveRequest body) {
+    requireOverride(user);
+    HrmLeaveRequest row = require(id);
+    ensureDays(row);
+    if (!"Pending".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending leave can be returned for modification");
+    }
+    String remarks = requiredText(body == null ? null : body.remarks(), "Tell the employee what to change");
+    String previous = row.getStatus();
+    row.setStatus("RevisionRequested");
+    recordActor(row, user, remarks, "RevisionRequested", previous, true);
+    writeAudit(user, row, "RevisionRequested", previous, "RevisionRequested", row.getFromDate(), row.getToDate(), remarks, true, true);
+    notifyParties(user, row, "Please modify your leave request", "HR asked you to update this leave request. Reason: " + remarks, true);
     return toView(leave.save(row), true);
   }
 
@@ -329,7 +360,10 @@ public class HrmLeaveAdminService {
         row.getManagerName(),
         row.isAdminOverride(),
         dayRows.stream().map(item -> new LeaveDayView(item.getDay(), item.getDayStatus())).toList(),
-        history);
+        history,
+        row.getDuration(),
+        row.getContactDetails(),
+        row.getHandoverNotes());
   }
 
   public void ensureDays(HrmLeaveRequest row) {
@@ -360,6 +394,15 @@ public class HrmLeaveAdminService {
       n++;
     }
     return "LR-" + n;
+  }
+
+  private static String restoreStatus(HrmLeaveRequest row) {
+    if (row.getApprovedFromDate() != null
+        && row.getApprovedToDate() != null
+        && (!row.getApprovedFromDate().equals(row.getFromDate()) || !row.getApprovedToDate().equals(row.getToDate()))) {
+      return "PartiallyApproved";
+    }
+    return "Approved";
   }
 
   public static String departmentFor(Role role) {

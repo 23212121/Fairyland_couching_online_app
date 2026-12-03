@@ -16,7 +16,8 @@ public final class InternalDtos {
       BigDecimal priceInr,
       Instant startAt,
       Instant endAt,
-      boolean published) {}
+      boolean published,
+      boolean free) {}
 
   public record SubjectInfo(UUID id, UUID courseId, String title, String courseTitle, Instant courseStart, Instant courseEnd) {}
 

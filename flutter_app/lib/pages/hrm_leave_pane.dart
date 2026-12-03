@@ -51,17 +51,20 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
   @override
   Widget build(BuildContext context) {
     final year = DateTime.now().year;
-    return Align(
+    return SizedBox.expand(
+      child: Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1240),
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _SubTab(label: 'Summary', selected: subTab == 0, onTap: () => setState(() => subTab = 0)),
-                const SizedBox(width: 20),
                 _SubTab(
                   label: 'History',
                   selected: subTab == 1,
@@ -70,7 +73,6 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
                     page = 0;
                   }),
                 ),
-                const Spacer(),
                 if (subTab == 0)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -88,6 +90,7 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -151,16 +154,22 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
                 ),
               ],
             );
-            if (constraints.maxWidth < 920) {
+            final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+            if (width < 920) {
               return Column(children: [pending, const SizedBox(height: 8), actions]);
             }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 7, child: pending),
-                const SizedBox(width: 16),
-                SizedBox(width: 260, child: actions),
-              ],
+            return SizedBox(
+              width: width,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 7, child: pending),
+                  const SizedBox(width: 16),
+                  SizedBox(width: 260, child: actions),
+                ],
+              ),
             );
           },
         ),
@@ -184,18 +193,24 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
                 labels: const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
               ),
             );
-            if (constraints.maxWidth < 900) {
+            final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+            if (width < 900) {
               return Column(children: [weekly, const SizedBox(height: 12), consumed, const SizedBox(height: 12), monthly]);
             }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: weekly),
-                const SizedBox(width: 12),
-                Expanded(child: consumed),
-                const SizedBox(width: 12),
-                Expanded(flex: 2, child: monthly),
-              ],
+            return SizedBox(
+              width: width,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: weekly),
+                  const SizedBox(width: 12),
+                  Expanded(child: consumed),
+                  const SizedBox(width: 12),
+                  Expanded(flex: 2, child: monthly),
+                ],
+              ),
             );
           },
         ),
@@ -333,8 +348,10 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
                   ),
                   SizedBox(
                     width: 220,
-                    child: TextField(
-                      decoration: _filterDecoration('Search').copyWith(prefixIcon: const Icon(Icons.search, size: 18)),
+                    child: AppTextField(
+                      compact: true,
+                      hintText: 'Search',
+                      prefixIconData: Icons.search,
                       onChanged: (value) => setState(() {
                         search = value;
                         page = 0;
@@ -434,11 +451,20 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
   }
 
   Future<void> _openRequest({String? preferType}) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => _RequestLeaveDialog(balances: _balances, preferType: preferType, onDate: widget.onDate),
-    );
-    if (saved == true) await widget.onRefresh();
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => _RequestLeaveDialog(balances: _balances, preferType: preferType),
+      );
+      if (!mounted) return;
+      if (saved == true) {
+        showMessage(context, 'Leave request submitted. The school administrator will review it.');
+        await widget.onRefresh();
+      }
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
   }
 
   void _showPolicy() {
@@ -879,10 +905,9 @@ class _HistoryRow extends ConsumerWidget {
 }
 
 class _RequestLeaveDialog extends ConsumerStatefulWidget {
-  const _RequestLeaveDialog({required this.balances, required this.onDate, this.preferType});
+  const _RequestLeaveDialog({required this.balances, this.preferType});
 
   final List<Map<String, dynamic>> balances;
-  final Future<String?> Function(String current) onDate;
   final String? preferType;
 
   @override
@@ -893,7 +918,11 @@ class _RequestLeaveDialogState extends ConsumerState<_RequestLeaveDialog> {
   late String leaveType;
   String fromDate = '';
   String toDate = '';
+  String duration = 'FULL';
+  String? formError;
   final reason = TextEditingController();
+  final contact = TextEditingController();
+  final handover = TextEditingController();
   bool saving = false;
 
   @override
@@ -906,57 +935,149 @@ class _RequestLeaveDialogState extends ConsumerState<_RequestLeaveDialog> {
   @override
   void dispose() {
     reason.dispose();
+    contact.dispose();
+    handover.dispose();
     super.dispose();
+  }
+
+  int get _workingDays {
+    final from = DateTime.tryParse(fromDate);
+    final to = DateTime.tryParse(toDate);
+    if (from == null || to == null) return 0;
+    var count = 0;
+    for (var day = from; !day.isAfter(to); day = day.add(const Duration(days: 1))) {
+      if (day.weekday == DateTime.saturday || day.weekday == DateTime.sunday) continue;
+      count++;
+    }
+    if (duration != 'FULL' && count > 0) return 1;
+    return count;
+  }
+
+  Map<String, dynamic>? get _balance {
+    for (final item in widget.balances) {
+      if (item['leaveType']?.toString() == leaveType) return item;
+    }
+    return null;
+  }
+
+  Future<void> _pickDate({required bool from}) async {
+    final current = from ? fromDate : toDate;
+    final initial = DateTime.tryParse(current) ?? DateTime.now();
+    DateTime? picked;
+    try {
+      picked = await showDatePicker(
+        context: context,
+        initialDate: initial,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2035),
+      );
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final value =
+        '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    setState(() {
+      if (from) {
+        fromDate = value;
+        if (duration != 'FULL' || toDate.isEmpty || (DateTime.tryParse(toDate)?.isBefore(picked!) ?? false)) {
+          toDate = value;
+        }
+      } else {
+        toDate = duration == 'FULL' ? value : fromDate.isEmpty ? value : fromDate;
+        if (fromDate.isEmpty) fromDate = value;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final names = [for (final item in widget.balances) item['leaveType']?.toString() ?? ''].where((name) => name.isNotEmpty).toList();
+    final available = (_balance?['available'] as num?)?.toDouble() ?? 0;
+    final needed = duration == 'FULL' ? _workingDays.toDouble() : 0.5;
     return AlertDialog(
       title: Text(widget.preferType == 'Compensatory' ? 'Request compensatory off' : 'Request leave'),
       content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (names.isEmpty)
-              const Text('Leave types appear after an administrator sets the day counts.')
-            else
-              AppDropdownField<String>(
-                label: 'Leave type',
-                value: names.contains(leaveType) ? leaveType : names.first,
-                prefixIconData: Icons.beach_access_outlined,
-                items: [
-                  for (final item in widget.balances)
-                    DropdownMenuItem(value: item['leaveType'].toString(), child: Text('${leaveTypeLabel(item['leaveType']?.toString())} · ${item['quota']} days')),
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (names.isEmpty)
+                const Text('Ask an administrator to set leave types and day counts before you apply.')
+              else
+                AppDropdownField<String>(
+                  label: 'Leave type',
+                  value: names.contains(leaveType) ? leaveType : names.first,
+                  prefixIconData: Icons.beach_access_outlined,
+                  items: [
+                    for (final item in widget.balances)
+                      DropdownMenuItem(value: item['leaveType'].toString(), child: Text('${leaveTypeLabel(item['leaveType']?.toString())} · ${item['available']} of ${item['quota']} left')),
+                  ],
+                  onChanged: saving ? null : (value) => setState(() => leaveType = value ?? leaveType),
+                ),
+              const SizedBox(height: 12),
+              const Text('Duration', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: Color(0xFF64748B))),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final item in const [('FULL', 'Full day'), ('FIRST_HALF', 'First half'), ('SECOND_HALF', 'Second half')])
+                    ChoiceChip(
+                      label: Text(item.$2),
+                      selected: duration == item.$1,
+                      onSelected: saving
+                          ? null
+                          : (_) => setState(() {
+                                duration = item.$1;
+                                if (duration != 'FULL' && fromDate.isNotEmpty) toDate = fromDate;
+                              }),
+                    ),
                 ],
-                onChanged: saving ? null : (value) => setState(() => leaveType = value ?? leaveType),
               ),
-            const SizedBox(height: 12),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('From'),
-              subtitle: Text(fromDate.isEmpty ? 'Required' : fromDate),
-              onTap: saving
-                  ? null
-                  : () async {
-                      final value = await widget.onDate(fromDate);
-                      if (value != null) setState(() => fromDate = value);
-                    },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('To'),
-              subtitle: Text(toDate.isEmpty ? 'Required' : toDate),
-              onTap: saving
-                  ? null
-                  : () async {
-                      final value = await widget.onDate(toDate);
-                      if (value != null) setState(() => toDate = value);
-                    },
-            ),
-            AppTextField(label: 'Leave note', controller: reason, hintText: 'Optional', prefixIconData: Icons.notes_outlined),
-          ],
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: const Text('From date'),
+                subtitle: Text(fromDate.isEmpty ? 'Tap to choose a date' : fromDate),
+                enabled: !saving,
+                onTap: saving ? null : () => _pickDate(from: true),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.event_outlined),
+                title: const Text('To date'),
+                subtitle: Text(toDate.isEmpty ? 'Tap to choose a date' : toDate),
+                enabled: !saving && duration == 'FULL',
+                onTap: saving || duration != 'FULL' ? null : () => _pickDate(from: false),
+              ),
+              Text(
+                fromDate.isEmpty
+                    ? 'Working days are calculated after you pick dates. Weekends are excluded.'
+                    : needed == 0
+                        ? 'Those dates are weekly offs. Choose working days.'
+                        : 'Working days: ${duration == 'FULL' ? _workingDays : '0.5'} · Available: ${available % 1 == 0 ? available.toInt() : available}',
+                style: TextStyle(color: needed > available ? const Color(0xFFB42318) : const Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              if (needed > available)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('Balance is not enough. Admin can convert this to unpaid leave after review.', style: TextStyle(color: Color(0xFFB42318), fontSize: 12)),
+                ),
+              const SizedBox(height: 8),
+              AppTextField(label: 'Reason', controller: reason, hintText: 'Why you need leave', prefixIconData: Icons.notes_outlined, maxLines: 2),
+              const SizedBox(height: 8),
+              AppTextField(label: 'Contact during leave', controller: contact, hintText: 'Optional phone or email', prefixIconData: Icons.phone_outlined),
+              const SizedBox(height: 8),
+              AppTextField(label: 'Handover notes', controller: handover, hintText: 'Optional work handover', prefixIconData: Icons.assignment_outlined, maxLines: 2),
+              if (formError != null) ...[
+                const SizedBox(height: 12),
+                Text(formError!, style: const TextStyle(color: Color(0xFFB42318), fontWeight: FontWeight.w600)),
+              ],
+            ],
+          ),
         ),
       ),
       actions: [
@@ -966,18 +1087,31 @@ class _RequestLeaveDialogState extends ConsumerState<_RequestLeaveDialog> {
           onPressed: saving || names.isEmpty
               ? null
               : () async {
-                  if (fromDate.isEmpty || toDate.isEmpty) {
-                    showMessage(context, 'Leave type and dates are required');
+                  if (leaveType.isEmpty || fromDate.isEmpty || toDate.isEmpty) {
+                    setState(() => formError = 'Choose a leave type and both dates.');
                     return;
                   }
-                  setState(() => saving = true);
+                  setState(() {
+                    saving = true;
+                    formError = null;
+                  });
                   try {
-                    await ref.read(apiProvider).requestLeave(leaveType, fromDate, toDate, reason.text.trim());
+                    await ref.read(apiProvider).requestLeave(
+                          leaveType,
+                          fromDate,
+                          toDate,
+                          reason.text.trim(),
+                          duration: duration,
+                          contactDetails: contact.text.trim(),
+                          handoverNotes: handover.text.trim(),
+                        );
                     if (context.mounted) Navigator.pop(context, true);
                   } catch (err) {
                     if (context.mounted) {
-                      setState(() => saving = false);
-                      showMessage(context, errorText(err));
+                      setState(() {
+                        saving = false;
+                        formError = errorText(err);
+                      });
                     }
                   }
                 },

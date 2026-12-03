@@ -8,10 +8,12 @@ import com.fairyland.common.api.ApiException;
 import com.fairyland.common.dto.InternalDtos.AccessInfo;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.academic.domain.Course;
+import com.fairyland.academic.domain.Enrollment;
 import com.fairyland.academic.repo.CourseRepository;
 import com.fairyland.academic.repo.CourseTeacherRepository;
 import com.fairyland.academic.repo.EnrollmentRepository;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -82,14 +84,31 @@ public class AccessService {
           ? AccessState.ACTIVE
           : AccessState.NOT_ASSIGNED;
     }
-    if (!enrollments.existsByCourseIdAndStudentId(course.getId(), userId)) {
+    Instant now = Instant.now();
+    Optional<Enrollment> enrollment = enrollments.findByCourseIdAndStudentId(course.getId(), userId);
+    if (course.isFree() && course.isPublished()) {
+      return window(course.getStartAt(), course.getEndAt(), now);
+    }
+    if (enrollment.isEmpty()) {
       return AccessState.NOT_ENROLLED;
     }
-    Instant now = Instant.now();
-    if (now.isBefore(course.getStartAt())) {
+    Instant accessEnd = enrollment.get().getExpiresAt() != null ? enrollment.get().getExpiresAt() : course.getEndAt();
+    return window(course.getStartAt(), accessEnd, now);
+  }
+
+  public boolean enrollmentActive(Course course, Enrollment enrollment, Instant now) {
+    if (course.isFree() && course.isPublished()) {
+      return window(course.getStartAt(), course.getEndAt(), now) == AccessState.ACTIVE;
+    }
+    Instant accessEnd = enrollment.getExpiresAt() != null ? enrollment.getExpiresAt() : course.getEndAt();
+    return window(course.getStartAt(), accessEnd, now) == AccessState.ACTIVE;
+  }
+
+  private static AccessState window(Instant start, Instant end, Instant now) {
+    if (now.isBefore(start)) {
       return AccessState.NOT_STARTED;
     }
-    if (now.isAfter(course.getEndAt())) {
+    if (now.isAfter(end)) {
       return AccessState.ENDED;
     }
     return AccessState.ACTIVE;

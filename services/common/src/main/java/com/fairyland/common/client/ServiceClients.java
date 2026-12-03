@@ -75,11 +75,12 @@ public final class ServiceClients {
 
     public List<UserInfo> byRole(Role role) {
       try {
-        return rest.get()
+        List<UserInfo> users = rest.get()
             .uri("/internal/users?role={role}", role.name())
             .header(AuthHeaders.INTERNAL, token)
             .retrieve()
             .body(new ParameterizedTypeReference<>() {});
+        return users == null ? List.of() : users;
       } catch (RestClientResponseException ex) {
         throw map(ex);
       }

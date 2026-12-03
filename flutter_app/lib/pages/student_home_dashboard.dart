@@ -11,9 +11,11 @@ import '../widgets.dart';
 export '../theme/student_coach_theme.dart';
 
 class StudentHomeDashboard extends ConsumerStatefulWidget {
-  const StudentHomeDashboard({super.key, required this.onLiveClasses});
+  const StudentHomeDashboard({super.key, required this.onLiveClasses, this.onVideos, this.onTests});
 
   final VoidCallback onLiveClasses;
+  final VoidCallback? onVideos;
+  final VoidCallback? onTests;
 
   @override
   ConsumerState<StudentHomeDashboard> createState() => _StudentHomeDashboardState();
@@ -21,7 +23,16 @@ class StudentHomeDashboard extends ConsumerStatefulWidget {
 
 class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   List<Map<String, dynamic>> courses = [];
+  List<Map<String, dynamic>> purchased = [];
+  List<Map<String, dynamic>> freeSubjects = [];
+  List<Map<String, dynamic>> explore = [];
+  List<Map<String, dynamic>> expired = [];
+  List<Map<String, dynamic>> subjects = [];
+  List<Map<String, dynamic>> subjectVideos = [];
+  List<Map<String, dynamic>> homework = [];
+  List<Map<String, dynamic>> events = [];
   Map<String, dynamic>? highlightClass;
+  String? classLabel;
   int liveClassesToday = 0;
   int assignmentsPending = 0;
   int testsUpcoming = 0;
@@ -42,8 +53,47 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
     try {
       final api = ref.read(apiProvider);
       final enrolled = await api.myCourses();
-      final classes = await _loadLiveClasses(api);
+      var purchasedRows = <Map<String, dynamic>>[];
+      var freeRows = <Map<String, dynamic>>[];
+      var exploreRows = <Map<String, dynamic>>[];
+      var expiredRows = <Map<String, dynamic>>[];
+      try {
+        final library = await api.courseLibrary();
+        List<Map<String, dynamic>> group(String key) =>
+            (library[key] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+        purchasedRows = group('purchased');
+        freeRows = group('free');
+        exploreRows = group('explore');
+        expiredRows = group('expired');
+      } catch (_) {
+        purchasedRows = enrolled;
+      }
+      Map<String, dynamic> coaching = {};
+      try {
+        coaching = await api.coachingHome();
+      } catch (_) {}
+      final classes = [
+        ...await _loadLiveClasses(api),
+        ..._sessionsAsClasses(coaching['sessions'] as List? ?? []),
+      ];
       final tests = await api.tests();
+      List<Map<String, dynamic>> videos = [];
+      try {
+        videos = await api.portalVideos();
+      } catch (_) {}
+      var homeworkRows = <Map<String, dynamic>>[];
+      var eventRows = <Map<String, dynamic>>[];
+      try {
+        homeworkRows = await api.schoolHomework();
+      } catch (_) {}
+      try {
+        eventRows = await api.schoolEvents();
+      } catch (_) {}
+      final assignedSubjects = (coaching['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      final place = [
+        if ((coaching['className']?.toString().trim().isNotEmpty ?? false) == true) coaching['className'],
+        if ((coaching['sectionName']?.toString().trim().isNotEmpty ?? false) == true) coaching['sectionName'],
+      ].join(' · ');
 
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
@@ -88,6 +138,15 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       if (!mounted) return;
       setState(() {
         courses = enrolled;
+        purchased = purchasedRows;
+        freeSubjects = freeRows;
+        explore = exploreRows;
+        expired = expiredRows;
+        subjects = assignedSubjects;
+        classLabel = place.isEmpty ? null : place;
+        subjectVideos = videos;
+        homework = homeworkRows;
+        events = eventRows;
         highlightClass = featured;
         liveClassesToday = todayCount;
         assignmentsPending = pending;
@@ -101,6 +160,38 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         loading = false;
       });
     }
+  }
+
+  void _openVideos() {
+    if (widget.onVideos != null) {
+      widget.onVideos!();
+      return;
+    }
+    context.push('/menu/videos');
+  }
+
+  void _openTests() {
+    if (widget.onTests != null) {
+      widget.onTests!();
+      return;
+    }
+    context.push('/tests');
+  }
+
+  static List<Map<String, dynamic>> _sessionsAsClasses(List<dynamic> raw) {
+    return [
+      for (final item in raw)
+        _sessionRow(Map<String, dynamic>.from(item as Map)),
+    ];
+  }
+
+  static Map<String, dynamic> _sessionRow(Map<String, dynamic> row) {
+    return {
+      ...row,
+      'subjectTitle': row['subjectName'] ?? row['title'],
+      'courseTitle': row['className'],
+      'joinable': row['joinable'] == true,
+    };
   }
 
   static Future<List<Map<String, dynamic>>> _loadLiveClasses(Api api) async {
@@ -183,7 +274,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(error!, style: const TextStyle(color: AppColors.error)),
             ),
-          _WelcomeBanner(greeting: _greeting(), name: name),
+          _WelcomeBanner(greeting: _greeting(), name: name, classLabel: classLabel),
           const SizedBox(height: 16),
           IntrinsicHeight(
             child: Row(
@@ -205,7 +296,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
                     iconBg: StudentCoachColors.statAssign,
                     value: '$assignmentsPending',
                     label: 'Assignments Pending',
-                    onTap: () => context.push('/tests/give'),
+                    onTap: _openTests,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -215,11 +306,18 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
                     iconBg: StudentCoachColors.statTests,
                     value: '$testsUpcoming',
                     label: 'Tests Upcoming',
-                    onTap: () => context.push('/tests'),
+                    onTap: _openTests,
                   ),
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 24),
+          _SubjectLibraryBlock(
+            purchased: purchased,
+            freeSubjects: freeSubjects,
+            explore: explore,
+            expired: expired,
           ),
           const SizedBox(height: 24),
           _SectionHeader(
@@ -242,6 +340,107 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
             ),
           const SizedBox(height: 24),
           _SectionHeader(
+            title: 'Homework',
+            onViewAll: () => context.push('/homework'),
+          ),
+          const SizedBox(height: 12),
+          if (homework.isEmpty)
+            _EmptyPanel(
+              message: 'No homework assigned yet',
+              action: 'Open homework',
+              onAction: () => context.push('/homework'),
+            )
+          else
+            Column(
+              children: [
+                for (final row in homework.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      child: ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.menu_book_outlined)),
+                        title: Text(row['title']?.toString() ?? 'Homework'),
+                        subtitle: Text('${row['className'] ?? ''} · ${row['myStatus'] ?? row['status'] ?? ''}'),
+                        onTap: () => context.push('/homework'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          if (events.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            _SectionHeader(title: 'School events', onViewAll: () => context.push('/events')),
+            const SizedBox(height: 12),
+            for (final row in events.take(3))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    leading: const CircleAvatar(child: Icon(Icons.event_outlined)),
+                    title: Text(row['title']?.toString() ?? 'Event'),
+                    subtitle: Text('${row['eventDate'] ?? ''} · ${row['eventType'] ?? ''}'),
+                    onTap: () => context.push('/events'),
+                  ),
+                ),
+              ),
+          ],
+          const SizedBox(height: 24),
+          _SectionHeader(
+            title: 'Videos for your subjects',
+            onViewAll: _openVideos,
+          ),
+          const SizedBox(height: 12),
+          if (subjectVideos.isEmpty)
+            _EmptyPanel(
+              message: 'No videos for your assigned subjects yet',
+              action: 'Open videos',
+              onAction: _openVideos,
+            )
+          else
+            Column(
+              children: [
+                for (final row in subjectVideos.take(4))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: StudentCoachColors.header.withValues(alpha: 0.1),
+                          child: const Icon(Icons.play_circle_outline, color: StudentCoachColors.header),
+                        ),
+                        title: Text(row['title']?.toString() ?? 'Video'),
+                        subtitle: Text(row['subjectName']?.toString() ?? row['subtitle']?.toString() ?? ''),
+                        onTap: _openVideos,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 24),
+          if (subjects.isNotEmpty) ...[
+            _SectionHeader(title: classLabel == null ? 'My Subjects' : 'My Subjects · $classLabel', onViewAll: _openVideos),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final subject in subjects)
+                  ActionChip(
+                    avatar: const Icon(Icons.menu_book_outlined, size: 18),
+                    label: Text(subject['name']?.toString() ?? 'Subject'),
+                    onPressed: _openVideos,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 24),
+          ],
+          _SectionHeader(
             title: 'My Courses',
             onViewAll: courses.isEmpty
                 ? null
@@ -256,9 +455,11 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
           const SizedBox(height: 12),
           if (courses.isEmpty)
             _EmptyPanel(
-              message: 'You are not enrolled in a course yet',
-              action: 'Browse courses',
-              onAction: () => context.push('/menus'),
+              message: subjects.isEmpty
+                  ? 'No class or course assigned yet'
+                  : 'Your class subjects are listed above. Course packs show here if you enroll.',
+              action: 'Open videos',
+              onAction: _openVideos,
             )
           else
             SizedBox(
@@ -295,10 +496,11 @@ class _CoursePalette {
 }
 
 class _WelcomeBanner extends StatelessWidget {
-  const _WelcomeBanner({required this.greeting, required this.name});
+  const _WelcomeBanner({required this.greeting, required this.name, this.classLabel});
 
   final String greeting;
   final String name;
+  final String? classLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +530,9 @@ class _WelcomeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Keep going! Your hard work will pay off.',
+                  classLabel == null || classLabel!.isEmpty
+                      ? 'Keep going! Your hard work will pay off.'
+                      : 'Class $classLabel — videos, live classes, and tests for your subjects.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B), height: 1.35),
                 ),
               ],
@@ -570,6 +774,123 @@ class _CourseStripCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SubjectLibraryBlock extends StatelessWidget {
+  const _SubjectLibraryBlock({
+    required this.purchased,
+    required this.freeSubjects,
+    required this.explore,
+    required this.expired,
+  });
+
+  final List<Map<String, dynamic>> purchased;
+  final List<Map<String, dynamic>> freeSubjects;
+  final List<Map<String, dynamic>> explore;
+  final List<Map<String, dynamic>> expired;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _libraryGroup(
+          context,
+          title: 'My Purchased Subjects',
+          badge: purchased.isEmpty ? null : '${purchased.length} Active',
+          empty: 'No paid subjects yet',
+          items: purchased,
+          actionLabel: 'Continue Learning',
+        ),
+        const SizedBox(height: 20),
+        _libraryGroup(context, title: 'Free Subjects', empty: 'No free subjects published', items: freeSubjects, actionLabel: 'Open'),
+        const SizedBox(height: 20),
+        _libraryGroup(context, title: 'Explore More Subjects', empty: 'No more subjects to buy', items: explore, actionLabel: 'Purchase'),
+        if (expired.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _libraryGroup(context, title: 'Expired', empty: '', items: expired, actionLabel: 'Renew'),
+        ],
+      ],
+    );
+  }
+
+  Widget _libraryGroup(
+    BuildContext context, {
+    required String title,
+    String? badge,
+    required String empty,
+    required List<Map<String, dynamic>> items,
+    required String actionLabel,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF1E293B)))),
+            if (badge != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(20)),
+                child: Text(badge, style: const TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.w700, fontSize: 12)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (items.isEmpty)
+          Text(empty, style: const TextStyle(color: Color(0xFF64748B)))
+        else
+          Column(
+            children: [
+              for (final course in items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => context.push('/course/${course['id']}'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              backgroundColor: const Color(0xFFEFF6FF),
+                              child: Icon(course['free'] == true ? Icons.lock_open : Icons.menu_book_outlined, color: const Color(0xFF2563EB)),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(course['title']?.toString() ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    course['free'] == true
+                                        ? 'Free · Unlimited access while published'
+                                        : course['daysLeft'] != null
+                                            ? 'Active · ${course['daysLeft']} days left'
+                                            : accessLabel(course['access']?.toString()),
+                                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                                  ),
+                                  if (course['free'] != true && course['access'] == 'NOT_ENROLLED')
+                                    Text('${money(course['priceInr'])} · ${course['validityDays'] ?? ''} days', style: const TextStyle(color: Color(0xFF334155), fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                            Text(actionLabel, style: const TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.w700, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }

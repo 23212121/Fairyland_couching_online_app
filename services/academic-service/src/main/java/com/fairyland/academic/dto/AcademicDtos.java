@@ -1,6 +1,7 @@
 package com.fairyland.academic.dto;
 
 import com.fairyland.academic.domain.Audience;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
@@ -11,13 +12,38 @@ import java.util.UUID;
 public final class AcademicDtos {
   private AcademicDtos() {}
 
+  @JsonIgnoreProperties(ignoreUnknown = true)
   public record UpsertCourseRequest(
       @NotBlank String title,
       String description,
       @NotNull BigDecimal priceInr,
       @NotNull Instant startAt,
       @NotNull Instant endAt,
-      boolean published) {}
+      boolean published,
+      Boolean free,
+      Boolean discountEnabled,
+      BigDecimal discountedPriceInr,
+      Boolean lifetime,
+      Integer validityMonths,
+      Integer validityDays,
+      String className,
+      String sectionName,
+      String subjectCode,
+      UUID assignedTeacherId,
+      List<PricingPlanRequest> pricingPlans) {}
+
+  public record PricingPlanRequest(
+      String name,
+      @NotNull BigDecimal amountInr,
+      @NotNull Integer validityDays,
+      Boolean recommended) {}
+
+  public record PricingPlanView(
+      UUID id,
+      String name,
+      BigDecimal amountInr,
+      int validityDays,
+      boolean recommended) {}
 
   public record UpsertSubjectRequest(@NotBlank String title, String description) {}
 
@@ -97,9 +123,36 @@ public final class AcademicDtos {
       String fileName,
       String contentType,
       long sizeBytes,
-      Instant createdAt) {}
+      Instant createdAt,
+      String className,
+      String sectionName,
+      String subjectName,
+      String visibility,
+      String status) {}
 
   public record PortalUploadMenuResponse(UUID menuId, String menuName) {}
+
+  public record CoachingSubject(UUID id, String name, String className, String teacherName) {}
+
+  public record CoachingSession(
+      String id,
+      String source,
+      String title,
+      String subjectName,
+      String className,
+      String sectionName,
+      Instant startAt,
+      Instant endAt,
+      boolean joinable) {}
+
+  public record CoachingHomeResponse(
+      String className,
+      String sectionName,
+      int studentCount,
+      int classesToday,
+      boolean extraClassAssigned,
+      List<CoachingSubject> subjects,
+      List<CoachingSession> sessions) {}
 
   public record SubjectResponse(
       UUID id,
@@ -120,7 +173,20 @@ public final class AcademicDtos {
       boolean published,
       String access,
       boolean enrolled,
-      String relation) {}
+      String relation,
+      boolean free,
+      boolean lifetime,
+      Integer validityDays,
+      Long daysLeft,
+      String className,
+      String libraryGroup,
+      List<PricingPlanView> plans) {}
+
+  public record CourseLibraryResponse(
+      List<CourseSummary> purchased,
+      List<CourseSummary> free,
+      List<CourseSummary> explore,
+      List<CourseSummary> expired) {}
 
   public record CourseDetail(
       UUID id,
@@ -134,7 +200,19 @@ public final class AcademicDtos {
       boolean enrolled,
       String relation,
       List<SubjectResponse> subjects,
-      List<TeacherAssignmentResponse> teachers) {}
+      List<TeacherAssignmentResponse> teachers,
+      boolean free,
+      boolean lifetime,
+      boolean discountEnabled,
+      BigDecimal listPriceInr,
+      Integer validityMonths,
+      Integer validityDays,
+      Long daysLeft,
+      String className,
+      String sectionName,
+      String subjectCode,
+      String libraryGroup,
+      List<PricingPlanView> plans) {}
 
   public record MenuResponse(
       UUID id,

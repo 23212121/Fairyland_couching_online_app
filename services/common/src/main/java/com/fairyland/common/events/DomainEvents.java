@@ -13,8 +13,11 @@ public final class DomainEvents {
   public static final String ANNOUNCEMENT_PUBLISHED = "announcement.published";
   public static final String CLASS_SCHEDULED = "class.scheduled";
   public static final String CLASS_REMINDER = "class.reminder";
+  public static final String CLASS_STARTED = "class.started";
+  public static final String CLASS_CANCELLED = "class.cancelled";
   public static final String QUIZ_PUBLISHED = "quiz.published";
   public static final String USER_CREATED = "user.created";
+  public static final String VIDEO_PUBLISHED = "video.published";
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record PaymentCapturedEvent(
@@ -55,4 +58,12 @@ public final class DomainEvents {
       String email,
       String fullName,
       String role) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record VideoPublishedEvent(
+      UUID videoId,
+      String title,
+      String subjectName,
+      String className,
+      List<UUID> recipientIds) {}
 }

@@ -18,17 +18,17 @@ class SchoolDashCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: const [SchoolTheme.cardShadow],
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: SchoolTheme.navy)),
-            const SizedBox(height: 12),
+            Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: SchoolTheme.navy)),
+            const SizedBox(height: 8),
             child,
           ],
         ),
@@ -476,4 +476,54 @@ class _DonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DonutPainter oldDelegate) => oldDelegate.segments != segments;
+}
+
+/// Rows of tiles that do not steal the parent mouse-wheel scroll.
+class ResponsiveTileGrid extends StatelessWidget {
+  const ResponsiveTileGrid({
+    super.key,
+    required this.children,
+    this.columnsForWidth,
+    this.spacing = 12,
+  });
+
+  final List<Widget> children;
+  final int Function(double width)? columnsForWidth;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0 ? constraints.maxWidth : 600.0;
+        final requested = columnsForWidth?.call(width) ?? (width > 900 ? 4 : width > 520 ? 2 : 1);
+        final cols = requested.clamp(1, children.length);
+        final rows = <Widget>[];
+        for (var i = 0; i < children.length; i += cols) {
+          final end = math.min(i + cols, children.length);
+          final slice = children.sublist(i, end);
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var j = 0; j < slice.length; j++) ...[
+                    if (j > 0) SizedBox(width: spacing),
+                    Expanded(child: slice[j]),
+                  ],
+                  for (var j = slice.length; j < cols; j++) ...[
+                    SizedBox(width: spacing),
+                    const Expanded(child: SizedBox.shrink()),
+                  ],
+                ],
+              ),
+            ),
+          );
+          if (end < children.length) rows.add(SizedBox(height: spacing));
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+      },
+    );
+  }
 }

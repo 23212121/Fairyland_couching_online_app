@@ -4,9 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 
 import '../../api.dart';
+import '../../attendance_punch.dart';
 import '../../geo_utils.dart';
 import '../../widgets.dart';
 import 'school_theme.dart';
@@ -40,6 +42,7 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
   bool verifyingWifi = false;
 
   bool clockedInToday = false;
+  bool clockedOutToday = false;
   bool submitting = false;
   Timer? _refreshTimer;
 
@@ -77,6 +80,7 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
         wifiRequired = data['wifiVerificationRequired'] == true;
         campusIpVerification = data['campusIpVerificationEnabled'] == true;
         clockedInToday = data['clockedInToday'] == true;
+        clockedOutToday = data['outTime'] != null && data['outTime'].toString().isNotEmpty;
         selectedNetwork ??= allowed.isNotEmpty ? allowed.first : null;
         loadingSite = false;
       });
@@ -89,10 +93,12 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
     }
   }
 
+  bool get _onDuty => clockedInToday && !clockedOutToday;
+
   Future<void> _refreshChecks() async {
-    if (site == null || clockedInToday) return;
+    if (site == null) return;
     await _refreshLocation();
-    await _refreshWifi();
+    if (!_onDuty && !clockedOutToday) await _refreshWifi();
   }
 
   Future<void> _refreshLocation() async {
@@ -144,8 +150,8 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
         insideArea = inside;
         locationReady = true;
         locationDetail = inside
-            ? 'Inside permitted area (~$dist m from campus centre, limit $radius m)'
-            : 'Outside permitted area (~$dist m away, limit $radius m)';
+            ? 'Inside the admin campus pin (~$dist m from centre, limit $radius m)'
+            : 'Outside the admin campus pin (~$dist m away, limit $radius m). Clock-IN and Clock-OUT work only here.';
       });
     } catch (err) {
       if (!mounted) return;
@@ -275,11 +281,16 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
   }
 
   bool get canClockIn {
-    if (clockedInToday || loadingSite || site == null) return false;
+    if (clockedInToday || clockedOutToday || loadingSite || site == null) return false;
     if (!locationReady || !insideArea || userLat == null || userLng == null) return false;
     if (wifiRequired && !wifiClientOk) return false;
     if (wifiRequired && (handshakeToken == null || handshakeToken!.isEmpty)) return false;
     return true;
+  }
+
+  bool get canClockOut {
+    if (!_onDuty || submitting || site == null) return false;
+    return locationReady && insideArea && userLat != null && userLng != null;
   }
 
   Future<void> _submitClockIn() async {
@@ -295,16 +306,51 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
       if (!mounted) return;
       setState(() {
         clockedInToday = true;
+        clockedOutToday = false;
         submitting = false;
       });
-      showMessage(context, 'Attendance recorded. Server verified your check-in.');
-      await _loadSite();
+      showMessage(context, 'Clocked in. Location saved on today’s attendance.');
+      _returnToAttendance();
     } catch (err) {
       if (!mounted) return;
       setState(() => submitting = false);
       showMessage(context, errorText(err));
       await _refreshWifi();
     }
+  }
+
+  Future<void> _submitClockOut() async {
+    if (!canClockOut || submitting) return;
+    setState(() => submitting = true);
+    try {
+      PunchLocation loc;
+      if (userLat != null && userLng != null) {
+        loc = PunchLocation(latitude: userLat!, longitude: userLng!);
+      } else {
+        loc = await readPunchLocation();
+      }
+      await ref.read(apiProvider).hrmClockOut(latitude: loc.latitude, longitude: loc.longitude);
+      if (!mounted) return;
+      setState(() {
+        submitting = false;
+        clockedOutToday = true;
+      });
+      showMessage(context, 'Clocked out. You are off duty. Location saved on today’s attendance.');
+      _returnToAttendance();
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => submitting = false);
+      showMessage(context, errorText(err));
+    }
+  }
+
+  void _returnToAttendance() {
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+      return;
+    }
+    context.go('${SchoolTheme.managePrefix}/attendance');
   }
 
   @override
@@ -316,7 +362,7 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
     final schoolName = site?['schoolName']?.toString() ?? 'School';
     final disclaimer = site?['verificationDisclaimer']?.toString() ?? '';
     final networks = _allowedSsids();
-    final showNetworkPicker = wifiRequired && !wifiClientOk && !clockedInToday;
+    final showNetworkPicker = wifiRequired && !wifiClientOk && !clockedInToday && !clockedOutToday;
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -332,6 +378,14 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
           ),
           const SizedBox(height: 4),
           Text(schoolName, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: SchoolTheme.teal, fontWeight: FontWeight.w600)),
+          if (site != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Admin campus pin ${(site!['latitude'] as num?)?.toStringAsFixed(5) ?? '—'}, ${(site!['longitude'] as num?)?.toStringAsFixed(5) ?? '—'} · ${(site!['radiusMeters'] as num?)?.toInt() ?? 100} m radius',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: SchoolTheme.slate),
+              ),
+            ),
           if (loadError != null) ...[
             const SizedBox(height: 12),
             Text(loadError!, style: const TextStyle(color: AppColors.error)),
@@ -407,18 +461,32 @@ class _TeacherAttendanceClockPageState extends ConsumerState<TeacherAttendanceCl
             icon: submitting
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.login),
-            label: Text(clockedInToday ? 'Already clocked in today' : 'Clock In'),
+            label: Text(clockedOutToday ? 'Duty complete today' : (clockedInToday ? 'Already clocked in today' : 'Clock in')),
             style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
               padding: const EdgeInsets.symmetric(vertical: 16),
               backgroundColor: SchoolTheme.emerald,
               disabledBackgroundColor: SchoolTheme.slate.withValues(alpha: 0.35),
             ),
           ),
+          if (_onDuty) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: canClockOut && !submitting ? _submitClockOut : null,
+              icon: const Icon(Icons.logout),
+              label: const Text('Clock out'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
-            clockedInToday
-                ? 'Check-out is available from HRM → Attendance (app or web).'
-                : (canClockIn ? 'Ready to mark attendance' : 'Complete location and network checks above'),
+            clockedOutToday
+                ? 'You are off duty. Clock-in and clock-out are on Attendance.'
+                : (_onDuty
+                    ? (canClockOut
+                        ? 'You are on duty. Clock out traces location and ends the day.'
+                        : 'Return to the campus pin set by admin to Clock out.')
+                    : (canClockIn ? 'Ready to mark attendance' : 'Complete location and network checks above')),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: SchoolTheme.slate),
           ),

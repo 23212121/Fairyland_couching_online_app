@@ -21,18 +21,41 @@ class Session extends ChangeNotifier {
 
   bool get signedIn => accessToken != null && role != null;
 
-  Future<void> bootstrap() async {
-    final prefs = await SharedPreferences.getInstance();
-    apiBase = prefs.getString('api_base') ?? apiBase;
-    accessToken = await _storage.read(key: 'access');
-    refreshToken = await _storage.read(key: 'refresh');
-    userId = await _storage.read(key: 'userId');
-    fullName = await _storage.read(key: 'name');
-    email = await _storage.read(key: 'email');
-    role = await _storage.read(key: 'role');
-    publicId = await _storage.read(key: 'publicId');
+  void markReady() {
+    if (ready) return;
     ready = true;
     notifyListeners();
+  }
+
+  Future<void> bootstrap() async {
+    try {
+      await _load().timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Stay signed out rather than hanging on the splash screen.
+    } finally {
+      ready = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    apiBase = prefs.getString('api_base') ?? apiBase;
+    accessToken = await _read('access');
+    refreshToken = await _read('refresh');
+    userId = await _read('userId');
+    fullName = await _read('name');
+    email = await _read('email');
+    role = await _read('role');
+    publicId = await _read('publicId');
+  }
+
+  Future<String?> _read(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> setApiBase(String value) async {
@@ -78,7 +101,9 @@ class Session extends ChangeNotifier {
     email = null;
     role = null;
     publicId = null;
-    await _storage.deleteAll();
+    try {
+      await _storage.deleteAll();
+    } catch (_) {}
     notifyListeners();
   }
 }

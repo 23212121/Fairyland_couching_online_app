@@ -136,6 +136,9 @@ bool isTeacher(String? role) => role == 'TEACHER';
 
 bool canSchoolDashboard(String? role) => isAdmin(role) || isTeacher(role);
 
+/// Landing page after sign-in. Everyone opens the coaching home.
+String signedInHomePath(String? role) => '/home';
+
 /// [progress] is 0.0–1.0 from Dio [onSendProgress].
 String uploadProgressLabel(double progress, {String whenEmpty = 'Uploading…'}) {
   if (progress <= 0) return whenEmpty;
@@ -194,7 +197,7 @@ String accessLabel(String? access) {
     case 'NOT_STARTED':
       return 'Starts later';
     case 'ENDED':
-      return 'Ended';
+      return 'Expired – Renew';
     case 'NOT_ENROLLED':
       return 'Not purchased';
     case 'NOT_ASSIGNED':

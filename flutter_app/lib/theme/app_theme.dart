@@ -18,9 +18,11 @@ class AppScrollBehavior extends MaterialScrollBehavior {
 
   @override
   Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    final controller = details.controller;
+    if (controller == null) return child;
     final axis = axisDirectionToAxis(details.direction);
     return Scrollbar(
-      controller: details.controller,
+      controller: controller,
       thumbVisibility: true,
       trackVisibility: true,
       interactive: true,
@@ -64,21 +66,31 @@ class _AppTableScrollState extends State<AppTableScroll> {
             child: widget.child,
           );
         }
-        return ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: Scrollbar(
-            controller: _controller,
-            thumbVisibility: true,
-            trackVisibility: true,
-            interactive: true,
-            thickness: 8,
-            radius: const Radius.circular(8),
-            scrollbarOrientation: ScrollbarOrientation.bottom,
-            notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
-            child: SingleChildScrollView(
+        return Listener(
+          onPointerSignal: (event) {
+            if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+            final state = Scrollable.maybeOf(context, axis: Axis.vertical);
+            if (state == null || !state.position.hasPixels) return;
+            final pos = state.position;
+            final next = (pos.pixels + event.scrollDelta.dy).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+            if (next != pos.pixels) pos.jumpTo(next);
+          },
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: Scrollbar(
               controller: _controller,
-              scrollDirection: Axis.horizontal,
-              child: table,
+              thumbVisibility: true,
+              trackVisibility: true,
+              interactive: true,
+              thickness: 8,
+              radius: const Radius.circular(8),
+              scrollbarOrientation: ScrollbarOrientation.bottom,
+              notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
+              child: SingleChildScrollView(
+                controller: _controller,
+                scrollDirection: Axis.horizontal,
+                child: table,
+              ),
             ),
           ),
         );
@@ -169,7 +181,7 @@ ThemeData buildAppTheme() {
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
-        minimumSize: const Size.fromHeight(48),
+        minimumSize: const Size(64, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
       ),
@@ -188,6 +200,15 @@ ThemeData buildAppTheme() {
       radius: const Radius.circular(8),
       thumbColor: WidgetStateProperty.all(const Color(0xFF94A3B8)),
       trackColor: WidgetStateProperty.all(const Color(0xFFE2E8F0)),
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+      },
     ),
   );
 }

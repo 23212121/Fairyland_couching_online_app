@@ -51,7 +51,12 @@ enum SideMenuSchoolSection { full, compact, hidden }
 
 class _SideMenuState extends ConsumerState<SideMenu> {
   void _afterNavigate(BuildContext context) {
-    if (!widget.pinnedRail) Navigator.pop(context);
+    if (widget.pinnedRail) return;
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
+      scaffold.closeDrawer();
+      return;
+    }
   }
 
   @override
@@ -169,7 +174,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
               subtitle: Text(roleLabel(session.role), style: drawerSub),
             ),
-            if (isAdmin(session.role))
+            if (isAdmin(session.role) || session.role == 'TEACHER' || session.role == 'STUDENT')
               SidebarNavTile(
                 icon: Icons.dashboard_customize_outlined,
                 label: 'Coaching home',
@@ -197,7 +202,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
             if (isAdmin(session.role) && (isAdmin(session.role) || on('hrm_manage') || on('leave_admin_override')))
               SidebarNavTile(
                 icon: Icons.admin_panel_settings_outlined,
-                label: 'HRM manage',
+                label: 'HRM Admin',
                 selected: location.startsWith('/hrm/manage'),
                 onTap: () {
                   _afterNavigate(context);
@@ -359,10 +364,15 @@ class _SchoolMenu extends StatefulWidget {
 }
 
 class _SchoolMenuState extends State<_SchoolMenu> {
-  bool expanded = true;
+  bool expanded = false;
 
   void _openRoute(String route) {
-    if (!widget.pinnedRail) Navigator.pop(context);
+    if (!widget.pinnedRail) {
+      final scaffold = Scaffold.maybeOf(context);
+      if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
+        scaffold.closeDrawer();
+      }
+    }
     context.push(route);
   }
 
@@ -371,14 +381,48 @@ class _SchoolMenuState extends State<_SchoolMenu> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SidebarNavTile(
-          icon: Icons.school_outlined,
-          label: 'School manage',
-          selected: widget.currentPath.startsWith('/school/manage'),
-          onTap: () => setState(() => expanded = !expanded),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => setState(() => expanded = !expanded),
+              hoverColor: SidebarColors.hover,
+              borderRadius: BorderRadius.circular(10),
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: widget.currentPath.startsWith('/school/manage') ? SidebarColors.active : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.school_outlined, size: 22, color: SidebarColors.text),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'School manage',
+                          style: TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                      ),
+                      Icon(
+                        expanded ? Icons.expand_less : Icons.expand_more,
+                        color: SidebarColors.textMuted,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
         if (expanded)
-          for (final item in SchoolManageMenu.items)
+          for (final item in SchoolManageMenu.visibleItems(admin: widget.admin))
             Padding(
               padding: const EdgeInsets.only(left: 22, right: 6),
               child: SidebarNavTile(

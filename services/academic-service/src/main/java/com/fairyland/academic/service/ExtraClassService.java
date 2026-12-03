@@ -89,6 +89,9 @@ public class ExtraClassService {
     List<SchoolExtraClass> rows = classId == null
         ? extraClasses.findAllByOrderBySessionDateDescStartTimeAsc()
         : extraClasses.findByClassIdOrderBySessionDateDescStartTimeAsc(classId);
+    if (!user.role().isAdmin()) {
+      rows = rows.stream().filter(row -> user.id().equals(row.getTeacherId())).toList();
+    }
     Map<UUID, String> teacherNames = teacherNames();
     Map<UUID, String> studentNames = studentNames();
     return rows.stream().map(row -> toView(row, teacherNames, studentNames, false)).toList();

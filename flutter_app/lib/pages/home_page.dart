@@ -7,7 +7,6 @@ import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'classes_page.dart';
-import 'downloads_page.dart';
 import 'inbox_page.dart';
 import 'payments_page.dart';
 import 'people_page.dart';
@@ -16,7 +15,9 @@ import 'side_menu.dart';
 import 'portal_videos_page.dart';
 import 'school/coaching_admin_dashboard.dart';
 import 'student_home_dashboard.dart';
-import 'user_profile_page.dart';
+import 'teacher_home_dashboard.dart';
+import 'tests_page.dart';
+import '../widgets/profile_menu_button.dart';
 import '../widgets/sidebar_toggle_button.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
@@ -68,17 +69,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final role = session.role;
     final isStudent = role == 'STUDENT';
     final adminHome = isAdmin(role);
+    final isTeacher = role == 'TEACHER';
     final tabs = role == 'STUDENT'
         ? <_Tab>[
             _Tab(
               'Home',
               Icons.home_outlined,
-              StudentHomeDashboard(onLiveClasses: () => setState(() => index = 1)),
+              StudentHomeDashboard(
+                onLiveClasses: () => setState(() => index = 1),
+                onVideos: () => setState(() => index = 2),
+                onTests: () => setState(() => index = 3),
+              ),
             ),
             _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
             _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
-            _Tab('Downloads', Icons.download_outlined, const DownloadsPage(embeddedInStudentShell: true)),
-            _Tab('Inbox', Icons.campaign_outlined, const InboxPage(embeddedInStudentShell: true)),
+            _Tab('Tests', Icons.assignment_outlined, const TestsPage(embeddedInStudentShell: true)),
+            _Tab('Inbox', Icons.campaign_outlined, InboxPage(embeddedInStudentShell: true, onOpenVideos: () => setState(() => index = 2))),
           ]
         : adminHome
             ? <_Tab>[
@@ -91,17 +97,33 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 _Tab('Inbox', Icons.campaign_outlined, const InboxPage()),
               ]
             : <_Tab>[
-                _Tab('Courses', Icons.menu_book_outlined, const CoursesPage()),
+                _Tab(
+                  'Home',
+                  Icons.home_outlined,
+                  TeacherHomeDashboard(
+                    onLiveClasses: () => setState(() => index = 1),
+                    onVideos: () => setState(() => index = 2),
+                    onTests: () => setState(() => index = 3),
+                  ),
+                ),
                 _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
                 _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
-                _Tab('Inbox', Icons.campaign_outlined, const InboxPage()),
+                _Tab('Tests', Icons.assignment_outlined, const TestsPage(embeddedInStudentShell: true)),
+                _Tab('Inbox', Icons.campaign_outlined, InboxPage(embeddedInSchoolShell: true, onOpenVideos: () => setState(() => index = 2))),
               ];
     if (index >= tabs.length) index = 0;
     final studentTitle = switch (index) {
       0 => 'Online Coaching',
       1 => 'Live Classes',
       2 => 'Videos',
-      3 => 'Downloads',
+      3 => 'Tests',
+      _ => 'Inbox',
+    };
+    final teacherTitle = switch (index) {
+      0 => 'Coaching',
+      1 => 'Live Classes',
+      2 => 'Videos',
+      3 => 'Tests',
       _ => 'Inbox',
     };
     final wide = MediaQuery.sizeOf(context).width >= 720;
@@ -141,7 +163,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
               ),
         automaticallyImplyLeading: !pinSideMenu,
-        title: Text(isStudent ? studentTitle : (adminHome ? adminTitle : 'FAIRYLAND')),
+        title: Text(isStudent ? studentTitle : (adminHome ? adminTitle : teacherTitle)),
         actions: [
           if (pinSideMenu)
             SidebarToggleButton(
@@ -149,17 +171,20 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               light: isStudent,
               onPressed: () => setState(() => sideMenuOpen = !sideMenuOpen),
             ),
-          if (isStudent)
+          if (isStudent || isTeacher)
             IconButton(
               tooltip: 'Notifications',
-              onPressed: () => setState(() => index = 4),
+              onPressed: () => setState(() => index = isStudent || isTeacher ? 4 : index),
               icon: Badge(
                 isLabelVisible: unreadNotifications > 0,
                 label: Text(unreadNotifications > 99 ? '99+' : '$unreadNotifications'),
                 child: const Icon(Icons.notifications_none_outlined),
               ),
             ),
-          UserProfileAvatarButton(lightOnDarkHeader: isStudent),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ProfileMenuButton(light: isStudent),
+          ),
         ],
       ),
       body: _homeBody(
@@ -259,9 +284,11 @@ Widget _homeBody({
         ),
       ),
       Expanded(
-        child: ScrollConfiguration(
-          behavior: const AppScrollBehavior(),
-          child: content,
+        child: SizedBox.expand(
+          child: ScrollConfiguration(
+            behavior: const AppScrollBehavior(),
+            child: content,
+          ),
         ),
       ),
     ],

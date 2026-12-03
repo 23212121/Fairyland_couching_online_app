@@ -7,6 +7,7 @@ import com.fairyland.common.events.DomainEvents.ClassNoticeEvent;
 import com.fairyland.common.events.DomainEvents.PaymentCapturedEvent;
 import com.fairyland.common.events.DomainEvents.QuizPublishedEvent;
 import com.fairyland.common.events.DomainEvents.UserCreatedEvent;
+import com.fairyland.common.events.DomainEvents.VideoPublishedEvent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -87,11 +88,58 @@ public class EventListeners {
   }
 
   @RabbitListener(bindings = @QueueBinding(
+      value = @Queue(name = "communication.class.started", durable = "true"),
+      exchange = @Exchange(name = "fairyland.events", type = ExchangeTypes.TOPIC),
+      key = "class.started"))
+  public void classStarted(String payload) throws Exception {
+    ClassNoticeEvent event = objectMapper.readValue(payload, ClassNoticeEvent.class);
+    notices.notifyMany(
+        event.recipientIds(),
+        "CLASS_LIVE",
+        event.classId().toString(),
+        "Your live class has started",
+        "Fairyland Education Group · LIVE. " + event.courseTitle() + ": " + event.title()
+            + " is live now. Open Live Classes and tap Join Live Class. Your teacher is waiting.");
+  }
+
+  @RabbitListener(bindings = @QueueBinding(
+      value = @Queue(name = "communication.class.cancelled", durable = "true"),
+      exchange = @Exchange(name = "fairyland.events", type = ExchangeTypes.TOPIC),
+      key = "class.cancelled"))
+  public void classCancelled(String payload) throws Exception {
+    ClassNoticeEvent event = objectMapper.readValue(payload, ClassNoticeEvent.class);
+    notices.notifyMany(
+        event.recipientIds(),
+        "CLASS",
+        event.classId().toString(),
+        "Live class cancelled",
+        event.courseTitle() + ": " + event.title() + " was cancelled.");
+  }
+
+  @RabbitListener(bindings = @QueueBinding(
       value = @Queue(name = "communication.quiz.published", durable = "true"),
       exchange = @Exchange(name = "fairyland.events", type = ExchangeTypes.TOPIC),
       key = "quiz.published"))
   public void quiz(String payload) throws Exception {
     QuizPublishedEvent event = objectMapper.readValue(payload, QuizPublishedEvent.class);
     notices.notifyMany(event.recipientIds(), "QUIZ", event.quizId().toString(), "New quiz", event.title() + " is ready.");
+  }
+
+  @RabbitListener(bindings = @QueueBinding(
+      value = @Queue(name = "communication.video.published", durable = "true"),
+      exchange = @Exchange(name = "fairyland.events", type = ExchangeTypes.TOPIC),
+      key = "video.published"))
+  public void videoPublished(String payload) throws Exception {
+    VideoPublishedEvent event = objectMapper.readValue(payload, VideoPublishedEvent.class);
+    String place = event.subjectName() == null || event.subjectName().isBlank() ? "your course" : event.subjectName();
+    if (event.className() != null && !event.className().isBlank()) {
+      place = event.className() + " · " + place;
+    }
+    notices.notifyMany(
+        event.recipientIds(),
+        "VIDEO",
+        event.videoId().toString(),
+        "New video: " + event.title(),
+        "A new video is available for " + place + ". Open Videos to watch.");
   }
 }

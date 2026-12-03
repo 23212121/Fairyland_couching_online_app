@@ -145,15 +145,9 @@ class _HrmLeaveAdminPaneState extends ConsumerState<HrmLeaveAdminPane> {
         const SizedBox(height: 20),
         const Text('Manage Requests', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
-        TextField(
-          decoration: InputDecoration(
-            hintText: 'Search employee, department or request ID',
-            prefixIcon: const Icon(Icons.search),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-          ),
+        AppTextField(
+          hintText: 'Search employee, department or request ID',
+          prefixIconData: Icons.search,
           onChanged: (value) => setState(() => search = value),
         ),
         const SizedBox(height: 12),
@@ -161,9 +155,14 @@ class _HrmLeaveAdminPaneState extends ConsumerState<HrmLeaveAdminPane> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final name in const ['Pending', 'Approved', 'PartiallyApproved', 'Rejected', 'Cancelled', 'All'])
+            for (final name in const ['Pending', 'Approved', 'PartiallyApproved', 'RevisionRequested', 'CancelRequested', 'Rejected', 'Cancelled', 'All'])
               ChoiceChip(
-                label: Text(name == 'PartiallyApproved' ? 'Partially Approved' : name),
+                label: Text(switch (name) {
+                  'PartiallyApproved' => 'Partially Approved',
+                  'RevisionRequested' => 'Revision requested',
+                  'CancelRequested' => 'Cancel requested',
+                  _ => name,
+                }),
                 selected: status == name,
                 selectedColor: const Color(0xFFF3F4F6),
                 onSelected: (_) => setState(() => status = name),
@@ -250,9 +249,10 @@ class _RequestCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = row['status']?.toString() ?? '';
-    final pending = status == 'Pending';
+    final pending = status == 'Pending' || status == 'RevisionRequested';
     final partial = status == 'PartiallyApproved';
     final approved = status == 'Approved' || partial;
+    final cancelRequested = status == 'CancelRequested';
     final closed = status == 'Rejected' || status == 'Cancelled';
     final days = (row['days'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     return Container(
@@ -299,6 +299,19 @@ class _RequestCard extends ConsumerWidget {
               Expanded(child: _Meta(label: 'To', value: row['toDate']?.toString() ?? '')),
             ],
           ),
+          if ((row['duration']?.toString() ?? '').isNotEmpty || (row['contactDetails']?.toString() ?? '').isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _Meta(label: 'Duration', value: switch (row['duration']?.toString()) { 'FIRST_HALF' => 'First half', 'SECOND_HALF' => 'Second half', _ => 'Full day' })),
+                Expanded(child: _Meta(label: 'Contact', value: row['contactDetails']?.toString() ?? '—')),
+              ],
+            ),
+          ],
+          if ((row['handoverNotes']?.toString() ?? '').isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Handover: ${row['handoverNotes']}', style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
+          ],
           if (status == 'PartiallyApproved') ...[
             const SizedBox(height: 10),
             Text(
@@ -359,6 +372,21 @@ class _RequestCard extends ConsumerWidget {
                   onPressed: () => _reasonAction(context, ref, title: 'Reject leave', action: (remarks) => ref.read(apiProvider).hrmLeaveAdminReject(row['id'].toString(), remarks)),
                   child: const Text('Reject'),
                 ),
+              if (pending)
+                OutlinedButton(
+                  onPressed: () => _reasonAction(context, ref, title: 'Request modification', action: (remarks) => ref.read(apiProvider).hrmLeaveAdminRevise(row['id'].toString(), remarks)),
+                  child: const Text('Request modification'),
+                ),
+              if (cancelRequested) ...[
+                FilledButton(
+                  onPressed: () => _reasonAction(context, ref, title: 'Approve cancellation', action: (remarks) => ref.read(apiProvider).hrmLeaveAdminCancelApproved(row['id'].toString(), remarks)),
+                  child: const Text('Approve cancellation'),
+                ),
+                OutlinedButton(
+                  onPressed: () => _reasonAction(context, ref, title: 'Keep leave approved', action: (remarks) => ref.read(apiProvider).hrmLeaveAdminReject(row['id'].toString(), remarks)),
+                  child: const Text('Decline cancellation'),
+                ),
+              ],
               if (approved)
                 OutlinedButton(onPressed: () => _reasonAction(context, ref, title: 'Cancel approved leave', action: (remarks) => ref.read(apiProvider).hrmLeaveAdminCancelApproved(row['id'].toString(), remarks)), child: const Text('Cancel')),
               if (pending || approved)
@@ -617,6 +645,14 @@ class _StatusBadge extends StatelessWidget {
     } else if (status == 'Cancelled') {
       bg = const Color(0xFFF3F4F6);
       fg = const Color(0xFF4B5563);
+    } else if (status == 'RevisionRequested') {
+      bg = const Color(0xFFE0E7FF);
+      fg = const Color(0xFF3730A3);
+      label = 'Revision requested';
+    } else if (status == 'CancelRequested') {
+      bg = const Color(0xFFFEE2E2);
+      fg = const Color(0xFF9A3412);
+      label = 'Cancel requested';
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

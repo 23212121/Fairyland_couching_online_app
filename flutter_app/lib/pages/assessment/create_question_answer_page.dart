@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../widgets.dart';
 import 'question_draft.dart';
 
 abstract final class _QaTheme {
@@ -314,19 +315,11 @@ class _CreateQuestionAnswerPageState extends State<CreateQuestionAnswerPage> {
         children: [
           const Text('Marks', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: _QaTheme.navy)),
           const SizedBox(height: 8),
-          TextField(
+          AppTextField(
             controller: draft.marks,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-            decoration: InputDecoration(
-              hintText: '1',
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _QaTheme.border)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _QaTheme.border)),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _QaTheme.focusBorder, width: 2)),
-            ),
+            hintText: '1',
           ),
         ],
       ),
@@ -376,6 +369,14 @@ class _CreateQuestionAnswerPageState extends State<CreateQuestionAnswerPage> {
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.all(16),
                 ),
+                onChanged: (value) {
+                  if (controller.text != value) {
+                    controller.value = TextEditingValue(
+                      text: value,
+                      selection: TextSelection.collapsed(offset: value.length),
+                    );
+                  }
+                },
               ),
             ),
           ),
@@ -477,14 +478,9 @@ class _CreateQuestionAnswerPageState extends State<CreateQuestionAnswerPage> {
                     onChanged: saving ? null : (v) => setState(() => draft.correctOptionIndex = v),
                   ),
                 Expanded(
-                  child: TextField(
+                  child: AppTextField(
                     controller: draft.optionFields[i],
-                    decoration: InputDecoration(
-                      labelText: 'Option ${i + 1}',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
+                    label: 'Option ${i + 1}',
                   ),
                 ),
                 if (draft.uiType != QuestionUiType.trueFalse)

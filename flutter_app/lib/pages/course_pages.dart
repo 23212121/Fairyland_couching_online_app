@@ -35,7 +35,8 @@ class _CoursesPageState extends ConsumerState<CoursesPage> {
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
     return Scaffold(
-      body: RefreshIndicator(
+      body: SizedBox.expand(
+        child: RefreshIndicator(
         onRefresh: () async => setState(() => future = _load()),
         child: FutureBuilder(
           future: future,
@@ -50,15 +51,16 @@ class _CoursesPageState extends ConsumerState<CoursesPage> {
               padding: const EdgeInsets.all(16),
               itemCount: courses.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) => CourseCard(course: courses[index]),
+              itemBuilder: (context, index) => SizedBox(width: double.infinity, child: CourseCard(course: courses[index])),
             );
           },
         ),
       ),
+      ),
       floatingActionButton: isAdmin(role)
           ? FloatingActionButton.extended(
               onPressed: () async {
-                await context.push('/course-form');
+                await context.push('/course-wizard');
                 setState(() => future = _load());
               },
               icon: const Icon(Icons.add),
@@ -75,7 +77,9 @@ class CourseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () => context.push('/course/${course['id']}'),
@@ -92,8 +96,9 @@ class CourseCard extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  Chip(label: Text(money(course['priceInr']))),
+                  Chip(label: Text(course['free'] == true ? 'Free' : money(course['priceInr']))),
                   Chip(label: Text(accessLabel(course['access']?.toString()))),
+                  if (course['daysLeft'] != null) Chip(label: Text('${course['daysLeft']} days left')),
                   Chip(label: Text('${formatWhen(course['startAt'])} – ${formatWhen(course['endAt'])}')),
                 ],
               ),
@@ -101,6 +106,7 @@ class CourseCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -194,11 +200,23 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
             children: [
               Text(course['description']?.toString() ?? ''),
               const SizedBox(height: 12),
-              Text('${money(course['priceInr'])} · ${formatWhen(course['startAt'])} to ${formatWhen(course['endAt'])}'),
+              Text(
+                course['free'] == true
+                    ? 'Free · unlimited access while published'
+                    : '${money(course['priceInr'])} · ${formatWhen(course['startAt'])} to ${formatWhen(course['endAt'])}',
+              ),
               const SizedBox(height: 8),
               Text(accessLabel(course['access']?.toString())),
+              if (course['daysLeft'] != null) Text('${course['daysLeft']} days remaining'),
               const SizedBox(height: 16),
-              if (role == 'STUDENT' && !enrolled) FilledButton(onPressed: () => buy(course), child: const Text('Buy course')),
+              if (role == 'STUDENT' && course['free'] != true && (course['access'] == 'NOT_ENROLLED' || course['access'] == 'ENDED'))
+                FilledButton(
+                  onPressed: () async {
+                    final proceed = await showSubjectPurchaseSheet(context, course);
+                    if (proceed == true && mounted) await buy(course);
+                  },
+                  child: Text(course['access'] == 'ENDED' ? 'Renew subject' : 'Buy subject'),
+                ),
               if (enrolled || isAdmin(role) || role == 'TEACHER')
                 OutlinedButton(onPressed: () => context.push('/chat/${course['id']}', extra: course['title']), child: const Text('Course chat')),
               const SectionLabel('Subject folders'),
@@ -388,4 +406,116 @@ class _CourseFormPageState extends ConsumerState<CourseFormPage> {
       ),
     );
   }
+}
+
+Future<bool?> showSubjectPurchaseSheet(BuildContext context, Map<String, dynamic> course) {
+  final plans = (course['plans'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+  Map<String, dynamic>? selected = plans.isEmpty
+      ? null
+      : plans.firstWhere((item) => item['recommended'] == true, orElse: () => plans.last);
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (context, setLocal) {
+          final payable = selected?['amountInr'] ?? course['priceInr'];
+          final days = selected?['validityDays'] ?? course['validityDays'];
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text('Purchase Subject', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(20)),
+                      child: const Text('Premium', style: TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w700, fontSize: 12)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(course['title']?.toString() ?? 'Subject', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                if ((course['className']?.toString() ?? '').isNotEmpty)
+                  Text(course['className'].toString(), style: const TextStyle(color: Color(0xFF64748B))),
+                const SizedBox(height: 8),
+                Text(
+                  (course['description']?.toString().isNotEmpty == true)
+                      ? course['description'].toString()
+                      : 'Video lectures, notes and practice for this subject.',
+                  style: const TextStyle(color: Color(0xFF475569), height: 1.4),
+                ),
+                const SizedBox(height: 16),
+                const Text('Select your subscription plan', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                if (plans.isEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(course['lifetime'] == true ? 'Lifetime access' : '${course['validityDays'] ?? ''} days'),
+                    trailing: Text(money(payable), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  )
+                else
+                  for (final plan in plans)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: selected?['id'] == plan['id'] ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          onTap: () => setLocal(() => selected = plan),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                Icon(selected?['id'] == plan['id'] ? Icons.radio_button_checked : Icons.radio_button_off, color: const Color(0xFF2563EB)),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(plan['name']?.toString() ?? 'Plan', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      Text('${plan['validityDays']} days access', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+                                    ],
+                                  ),
+                                ),
+                                Text(money(plan['amountInr']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Text(selected?['name']?.toString() ?? (days == null ? 'Selected plan' : '$days Days'), style: const TextStyle(color: Color(0xFF64748B))),
+                    const Spacer(),
+                    Text(money(payable), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text('Access starts after payment is verified. Expiry is counted in calendar days from confirmation.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12, height: 1.35)),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), backgroundColor: const Color(0xFF2563EB)),
+                    child: const Text('Proceed to Payment'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
 }

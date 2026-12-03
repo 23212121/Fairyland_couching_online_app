@@ -34,7 +34,7 @@ class SchoolManagementShell extends ConsumerWidget {
   }
 
   static SchoolTopTab _topTabForPath(String path, Map<String, String> query) {
-    if (path.contains('/classes') || path.contains('/exams')) {
+    if (path.contains('/classes') || path.contains('/exams') || path.contains('/homework')) {
       return SchoolTopTab.classes;
     }
     if (path.contains('/students') || path.contains('/admission') || path.contains('/records/student')) {

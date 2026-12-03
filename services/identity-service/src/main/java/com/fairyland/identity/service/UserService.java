@@ -59,8 +59,13 @@ public class UserService {
           : users.findByRoleOrderByCreatedAtDesc(role);
       return found.stream().map(UserService::toResponse).toList();
     }
-    if (actor.role() == Role.TEACHER && role == Role.STUDENT) {
-      return users.findByRoleOrderByCreatedAtDesc(Role.STUDENT).stream().map(UserService::toResponse).toList();
+    if (actor.role() == Role.TEACHER) {
+      if (role == Role.STUDENT) {
+        return users.findByRoleOrderByCreatedAtDesc(Role.STUDENT).stream().map(UserService::toResponse).toList();
+      }
+      if (role == null || role == Role.TEACHER) {
+        return List.of(toResponse(load(actor.id())));
+      }
     }
     throw new ApiException(HttpStatus.FORBIDDEN, "You cannot list accounts");
   }

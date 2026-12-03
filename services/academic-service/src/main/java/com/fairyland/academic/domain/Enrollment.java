@@ -28,8 +28,14 @@ public class Enrollment {
   @Column(nullable = false)
   private UUID studentId;
 
-  @Column(nullable = false)
   private UUID paymentId;
+
+  private UUID planId;
+
+  private Instant expiresAt;
+
+  @Column(length = 16)
+  private String status;
 
   @Column(nullable = false)
   private Instant enrolledAt;

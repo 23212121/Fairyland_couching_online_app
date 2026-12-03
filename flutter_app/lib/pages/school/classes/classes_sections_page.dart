@@ -34,13 +34,16 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   @override
   void initState() {
     super.initState();
-    loadCatalogBase().then((_) {
-      if (!mounted) return;
-      _pickInitial();
-      ref.read(apiProvider).users(role: 'STUDENT').then((users) {
-        if (mounted) setState(() => studentUsers = users);
-      }).catchError((_) {});
-    });
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    await loadCatalogBase();
+    if (!mounted) return;
+    _applySelection(fromRoute: true, load: true);
+    loadStudentAccounts(ref.read(apiProvider), schoolWide: catalogAdmin).then((users) {
+      if (mounted) setState(() => studentUsers = users);
+    }).catchError((_) {});
   }
 
   @override
@@ -57,26 +60,23 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
 
   void _syncFromRoute() {
     if (!consumeRouteChange()) return;
+    _applySelection(fromRoute: true, load: true);
+  }
+
+  void _applySelection({required bool fromRoute, required bool load}) {
+    if (!mounted) return;
     final qp = GoRouterState.of(context).uri.queryParameters;
-    final nextClass = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
-    final nextSection = qp['sectionId'];
-    final classChanged = nextClass != classId;
-    final sectionChanged = nextSection != selectedSectionId;
-    if (!classChanged && !sectionChanged) return;
+    final requested = qp['classId'];
+    final known = catalogClasses.any((c) => c['id']?.toString() == requested);
+    final nextClass = known
+        ? requested
+        : (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    final nextSection = fromRoute ? qp['sectionId'] : selectedSectionId;
     setState(() {
       classId = nextClass;
       selectedSectionId = nextSection;
     });
-    loadSections();
-  }
-
-  void _pickInitial() {
-    if (!mounted) return;
-    final qp = GoRouterState.of(context).uri.queryParameters;
-    classId = qp['classId'] ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
-    selectedSectionId = qp['sectionId'];
-    setState(() {});
-    loadSections();
+    if (load) loadSections();
   }
 
   Map<String, dynamic>? get _selectedClass {
@@ -137,8 +137,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   }
 
   Future<void> loadSections() async {
-    final id = classId;
-    if (id == null) {
+    if (catalogClasses.isEmpty) {
       if (mounted) {
         setState(() {
           sections = [];
@@ -153,7 +152,17 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
       sectionsError = null;
     });
     try {
-      final rows = await ref.read(apiProvider).classCatalogSections(id);
+      final api = ref.read(apiProvider);
+      final List<Map<String, dynamic>> rows;
+      if (classId == null) {
+        final lists = await Future.wait([
+          for (final c in catalogClasses)
+            if (c['id'] != null) api.classCatalogSections(c['id'].toString()),
+        ]);
+        rows = [for (final list in lists) ...list];
+      } else {
+        rows = await api.classCatalogSections(classId!);
+      }
       if (!mounted) return;
       setState(() {
         sections = rows;
@@ -198,18 +207,85 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
     }
   }
 
+  String _nextSectionName() {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    final used = {
+      for (final s in sections) (s['name']?.toString() ?? '').trim().toUpperCase(),
+    };
+    for (var i = 0; i < letters.length; i++) {
+      final letter = letters[i];
+      if (!used.contains(letter)) return letter;
+    }
+    return 'S${sections.length + 1}';
+  }
+
   Future<void> _addSection() async {
-    final id = classId;
-    if (id == null) return;
+    final id = classId ?? (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    if (id == null) {
+      showMessage(context, 'Create a class under Classes → Manage first.');
+      return;
+    }
+    classId = id;
     final saved = await showDialog<Map<String, dynamic>>(
       context: context,
       useRootNavigator: true,
-      builder: (context) => SectionEditorDialog(teachers: teachers),
+      builder: (context) => SectionEditorDialog(teachers: teachers, initialName: _nextSectionName()),
     );
     if (saved == null) return;
     try {
-      await ref.read(apiProvider).createClassCatalogSection(id, saved);
+      final created = await ref.read(apiProvider).createClassCatalogSection(id, saved);
+      selectedSectionId = created['id']?.toString();
       await loadSections();
+      if (mounted) showMessage(context, 'Section ${saved['name'] ?? ''} created.');
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
+  }
+
+  Future<void> _assignTeacher(Map<String, dynamic> section) async {
+    final teacherIds = {for (final t in teachers) t['id']?.toString()};
+    var teacherId = teacherIds.contains(section['classTeacherId']?.toString()) ? section['classTeacherId']?.toString() : null;
+    final picked = await showDialog<String?>(
+      context: context,
+      useRootNavigator: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('Assign class teacher · Section ${section['name'] ?? ''}'),
+          content: SizedBox(
+            width: 420,
+            child: AppDropdownField<String>(
+              label: 'Class teacher',
+              value: teacherId ?? '__none__',
+              hint: const Text('Not assigned'),
+              items: [
+                const DropdownMenuItem(value: '__none__', child: Text('Not assigned')),
+                for (final t in teachers)
+                  if (t['id'] != null)
+                    DropdownMenuItem(value: t['id'].toString(), child: Text(t['fullName']?.toString() ?? t['email']?.toString() ?? 'Teacher')),
+              ],
+              onChanged: (v) => setLocal(() => teacherId = (v == null || v == '__none__') ? null : v),
+            ),
+          ),
+          actions: classesDialogActions(
+            context: ctx,
+            onCancel: () => Navigator.pop(ctx),
+            onConfirm: () => Navigator.pop(ctx, teacherId ?? ''),
+            confirmLabel: 'Assign',
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    try {
+      await ref.read(apiProvider).updateClassCatalogSection(section['id'].toString(), {
+        'name': section['name'],
+        'room': section['room'],
+        'maxCapacity': section['maxCapacity'] ?? 50,
+        'classTeacherId': picked.isEmpty ? null : picked,
+        'status': section['status'] ?? 'ACTIVE',
+      });
+      await loadSections();
+      if (mounted) showMessage(context, picked.isEmpty ? 'Class teacher cleared.' : 'Class teacher assigned.');
     } catch (err) {
       if (mounted) showMessage(context, errorText(err));
     }
@@ -259,6 +335,10 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
       studentUsers: studentUsers,
       excludeUserIds: _enrolledUserIdsInSelectedSection,
       sectionLabel: label,
+      catalogClasses: catalogClasses,
+      sections: sections,
+      initialClassId: classId,
+      catalogEnrollments: sidebarStudents,
     );
     if (ok && mounted) {
       await loadSections();
@@ -302,7 +382,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               FilledButton(
                 onPressed: () {
                   loadCatalogBase().then((_) {
-                    if (mounted) _pickInitial();
+                    if (mounted) _applySelection(fromRoute: true, load: true);
                   });
                 },
                 child: const Text('Retry'),
@@ -324,11 +404,13 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
         children: [
           _topBar(context, cls),
           if (catalogClasses.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 24),
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
               child: EmptyView(
-                title: 'No classes yet',
-                detail: 'Create a class under Classes → Manage, then manage sections here.',
+                title: catalogAdmin ? 'No classes yet' : 'No classes assigned',
+                detail: catalogAdmin
+                    ? 'Create a class under Classes → Manage, then manage sections here.'
+                    : 'Only sections assigned to you appear here. Ask an administrator to assign a class or subject.',
               ),
             )
           else ...[
@@ -373,7 +455,6 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
       child: LayoutBuilder(
         builder: (context, c) {
-          final narrow = c.maxWidth < 720;
           final title = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -388,7 +469,9 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               ),
               const SizedBox(height: 6),
               Text(
-                'Manage sections, class teachers and student capacity.',
+                catalogAdmin
+                    ? 'Manage sections, class teachers and student capacity.'
+                    : 'Sections assigned to you. Students in those sections are listed here.',
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
               ),
               if (cls != null) ...[
@@ -400,30 +483,15 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               ],
             ],
           );
-          final addBtn = FilledButton.icon(
-            onPressed: classId == null ? null : _addSection,
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF111827),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            ),
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add Section'),
-          );
-          if (narrow) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [title, const SizedBox(height: 12), addBtn],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: title),
-              const SizedBox(width: 12),
-              addBtn,
-            ],
-          );
+          final addBtn = catalogAdmin
+              ? FilledButton.icon(
+                  onPressed: catalogClasses.isEmpty ? null : _addSection,
+                  style: classesHeaderButtonStyle(),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add Section'),
+                )
+              : null;
+          return classesHeaderBar(context: context, constraints: c, title: title, action: addBtn);
         },
       ),
     );
@@ -512,44 +580,51 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
           LayoutBuilder(
             builder: (context, c) {
               final stacked = c.maxWidth < 640;
+              const allValue = '__all__';
               final classIds = {for (final item in catalogClasses) item['id']?.toString()};
-              final classValue = classIds.contains(classId) ? classId : (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
-              final classField = AppDropdownField<String?>(
+              final classValue = classIds.contains(classId) ? classId : allValue;
+              final classField = AppDropdownField<String>(
                 label: 'Class',
                 value: classValue,
                 isExpanded: true,
-                isRequired: catalogClasses.isNotEmpty,
                 hint: const Text('All classes'),
                 items: [
+                  const DropdownMenuItem<String>(value: allValue, child: Text('All classes')),
                   for (final item in catalogClasses)
                     if (item['id'] != null) DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? '')),
                 ],
                 onChanged: (v) {
-                  setState(() => classId = v);
+                  setState(() {
+                    classId = (v == null || v == allValue) ? null : v;
+                    selectedSectionId = null;
+                  });
                   loadSections();
                 },
               );
-              final teacherField = AppDropdownField<String?>(
+              final teacherIds = {for (final t in teachers) t['id']?.toString()};
+              final teacherValue = teacherIds.contains(_teacherFilter) ? _teacherFilter! : allValue;
+              final teacherField = AppDropdownField<String>(
                 label: 'Teacher',
-                value: _teacherFilter,
+                value: teacherValue,
                 hint: const Text('All teachers'),
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('All teachers')),
-                  for (final t in teachers) DropdownMenuItem(value: t['id'].toString(), child: Text(t['fullName']?.toString() ?? 'Teacher')),
+                  const DropdownMenuItem(value: allValue, child: Text('All teachers')),
+                  for (final t in teachers)
+                    if (t['id'] != null) DropdownMenuItem(value: t['id'].toString(), child: Text(t['fullName']?.toString() ?? 'Teacher')),
                 ],
-                onChanged: (v) => setState(() => _teacherFilter = v),
+                onChanged: (v) => setState(() => _teacherFilter = (v == null || v == allValue) ? null : v),
               );
-              final capacityField = AppDropdownField<String?>(
+              final capacityField = AppDropdownField<String>(
                 label: 'Capacity',
-                value: _capacityFilter,
+                value: _capacityFilter ?? allValue,
                 hint: const Text('All capacity statuses'),
                 items: const [
-                  DropdownMenuItem(value: null, child: Text('All capacity statuses')),
+                  DropdownMenuItem(value: allValue, child: Text('All capacity statuses')),
                   DropdownMenuItem(value: 'AVAILABLE', child: Text('Seats available')),
                   DropdownMenuItem(value: 'NEARLY_FULL', child: Text('Nearly full')),
                   DropdownMenuItem(value: 'FULL', child: Text('Full')),
                 ],
-                onChanged: (v) => setState(() => _capacityFilter = v),
+                onChanged: (v) => setState(() => _capacityFilter = (v == null || v == allValue) ? null : v),
               );
               if (stacked) {
                 return Column(
@@ -596,7 +671,12 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
       return const SizedBox(height: 160, child: Center(child: CircularProgressIndicator()));
     }
     if (sections.isEmpty) {
-      return const EmptyView(title: 'No sections', detail: 'Create your first section for this class.');
+      return EmptyView(
+        title: 'No sections',
+        detail: catalogClasses.isEmpty
+            ? 'Create a class under Classes → Manage, then add sections here.'
+            : 'Use Add Section to create the first section, then assign a teacher and students.',
+      );
     }
     final rows = _filteredSections;
     if (rows.isEmpty) {
@@ -713,28 +793,41 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               const SizedBox(height: 14),
               LayoutBuilder(
                 builder: (context, c) {
-                  final stack = c.maxWidth < 420;
                   final viewBtn = OutlinedButton(
                     onPressed: () {
                       _selectSection(s['id']?.toString());
-                      if (MediaQuery.sizeOf(context).width >= 1100) return;
-                      _addStudentToSelectedSection();
+                      if (catalogAdmin) _addStudentToSelectedSection();
                     },
-                    child: const Text('View'),
+                    child: const Text('Students'),
                   );
-                  final editBtn = FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
-                    onPressed: () => _editSection(s),
-                    child: const Text('Edit Section'),
-                  );
-                  if (stack) {
-                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [viewBtn, const SizedBox(height: 8), editBtn]);
+                  final assignBtn = catalogAdmin
+                      ? OutlinedButton(
+                          onPressed: () => _assignTeacher(s),
+                          child: const Text('Teacher'),
+                        )
+                      : null;
+                  final editBtn = catalogAdmin
+                      ? FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
+                          onPressed: () => _editSection(s),
+                          child: const Text('Edit'),
+                        )
+                      : null;
+                  if (c.maxWidth < 520) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        viewBtn,
+                        if (assignBtn != null) ...[const SizedBox(height: 8), assignBtn],
+                        if (editBtn != null) ...[const SizedBox(height: 8), editBtn],
+                      ],
+                    );
                   }
                   return Row(
                     children: [
                       Expanded(child: viewBtn),
-                      const SizedBox(width: 10),
-                      Expanded(child: editBtn),
+                      if (assignBtn != null) ...[const SizedBox(width: 8), Expanded(child: assignBtn)],
+                      if (editBtn != null) ...[const SizedBox(width: 8), Expanded(child: editBtn)],
                     ],
                   );
                 },
@@ -857,11 +950,12 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
             child: Row(
               children: [
                 const Expanded(child: Text('Students in section', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-                TextButton.icon(
-                  onPressed: _addStudentToSelectedSection,
-                  icon: const Icon(Icons.person_add_alt_1, size: 18),
-                  label: const Text('Add'),
-                ),
+                if (catalogAdmin)
+                  TextButton.icon(
+                    onPressed: _addStudentToSelectedSection,
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    label: const Text('Add'),
+                  ),
               ],
             ),
           ),
@@ -923,12 +1017,13 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                   ),
                 ),
-                FilledButton.icon(
-                  onPressed: _addStudentToSelectedSection,
-                  style: FilledButton.styleFrom(backgroundColor: SchoolTheme.primaryBlue, visualDensity: VisualDensity.compact),
-                  icon: const Icon(Icons.person_add_alt_1, size: 18),
-                  label: const Text('Add student'),
-                ),
+                if (catalogAdmin)
+                  FilledButton.icon(
+                    onPressed: _addStudentToSelectedSection,
+                    style: FilledButton.styleFrom(backgroundColor: SchoolTheme.primaryBlue, visualDensity: VisualDensity.compact),
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    label: const Text('Add student'),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -989,17 +1084,20 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    OutlinedButton.icon(onPressed: _addSection, icon: const Icon(Icons.add, size: 18), label: const Text('Create Section')),
-                    OutlinedButton.icon(
-                      onPressed: () => context.go('${ClassesMenu.prefix}/teachers${classId != null ? '?classId=$classId' : ''}'),
-                      icon: const Icon(Icons.badge_outlined, size: 18),
-                      label: const Text('Assign Teachers'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _addStudentToSelectedSection,
-                      icon: const Icon(Icons.group_add_outlined, size: 18),
-                      label: const Text('Add student to section'),
-                    ),
+                    if (catalogAdmin)
+                      OutlinedButton.icon(onPressed: _addSection, icon: const Icon(Icons.add, size: 18), label: const Text('Create Section')),
+                    if (catalogAdmin)
+                      OutlinedButton.icon(
+                        onPressed: () => context.go('${ClassesMenu.prefix}/teachers${classId != null ? '?classId=$classId' : ''}'),
+                        icon: const Icon(Icons.badge_outlined, size: 18),
+                        label: const Text('Assign Teachers'),
+                      ),
+                    if (catalogAdmin)
+                      OutlinedButton.icon(
+                        onPressed: _addStudentToSelectedSection,
+                        icon: const Icon(Icons.group_add_outlined, size: 18),
+                        label: const Text('Add student to section'),
+                      ),
                     OutlinedButton.icon(
                       onPressed: () => context.go('${ClassesMenu.prefix}/students${classId != null && selectedSectionId != null ? '?classId=$classId&sectionId=$selectedSectionId' : classId != null ? '?classId=$classId' : ''}'),
                       icon: const Icon(Icons.list_alt_outlined, size: 18),

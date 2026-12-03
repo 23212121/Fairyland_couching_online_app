@@ -7,6 +7,7 @@ import '../../format.dart';
 import '../../session.dart';
 import '../../widgets.dart';
 import 'school_dashboard_widgets.dart';
+import 'school_hrm_attendance_page.dart';
 import 'school_theme.dart';
 
 mixin SchoolModuleLoader<T extends ConsumerStatefulWidget> on ConsumerState<T> {
@@ -123,54 +124,11 @@ class _SchoolAdmissionsModulePageState extends ConsumerState<SchoolAdmissionsMod
   }
 }
 
-class SchoolAttendanceModulePage extends ConsumerStatefulWidget {
+class SchoolAttendanceModulePage extends StatelessWidget {
   const SchoolAttendanceModulePage({super.key});
 
   @override
-  ConsumerState<SchoolAttendanceModulePage> createState() => _SchoolAttendanceModulePageState();
-}
-
-class _SchoolAttendanceModulePageState extends ConsumerState<SchoolAttendanceModulePage> with SchoolModuleLoader {
-  @override
-  void initState() {
-    super.initState();
-    loadDashboard();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final session = ref.watch(sessionProvider);
-    if (!canSchoolDashboard(session.role)) return _denied();
-    return dashBody((ctx, data) {
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth > 900;
-            final cards = [
-              studentAttendanceCard(
-                ctx,
-                data,
-                onViewReport: () => context.push('${SchoolTheme.managePrefix}/records/student?section=attendance'),
-                showLateAsUnmarked: false,
-              ),
-              teacherAttendanceCard(
-                ctx,
-                data,
-                onManage: () => context.push('${SchoolTheme.managePrefix}/records/teacher?section=attendance'),
-              ),
-            ];
-            if (wide) {
-              return IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [Expanded(child: cards[0]), const SizedBox(width: 12), Expanded(child: cards[1])],
-                ),
-              );
-            }
-            return Column(children: [cards[0], const SizedBox(height: 12), cards[1]]);
-          },
-        );
-      });
-  }
+  Widget build(BuildContext context) => const SchoolHrmAttendancePage();
 }
 
 class SchoolExamsModulePage extends ConsumerStatefulWidget {
@@ -284,6 +242,14 @@ class _SchoolSettingsModulePageState extends ConsumerState<SchoolSettingsModuleP
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push('${SchoolTheme.managePrefix}/rights'),
                   ),
+                if (admin)
+                  ListTile(
+                    leading: const Icon(Icons.location_on_outlined),
+                    title: const Text('Clock location'),
+                    subtitle: const Text('Set the campus pin. Employees Clock-IN / Clock-OUT only there'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.go('${SchoolTheme.managePrefix}/clock-location'),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.schedule_outlined),
                   title: const Text('Class periods'),
@@ -291,6 +257,14 @@ class _SchoolSettingsModulePageState extends ConsumerState<SchoolSettingsModuleP
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.go('${SchoolTheme.managePrefix}/class-time'),
                 ),
+                if (admin)
+                  ListTile(
+                    leading: const Icon(Icons.assignment_ind_outlined),
+                    title: const Text('Teacher assignment rules'),
+                    subtitle: const Text('Self-assign, approval, workload limits, conflict handling'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.go('${SchoolTheme.managePrefix}/classes/assignments'),
+                  ),
               ],
             ),
           ),
@@ -313,8 +287,8 @@ class SchoolModulesCatalogPage extends ConsumerWidget {
     _Mod('Classes & subjects', 'Sections, allocation', '${SchoolTheme.managePrefix}/classes/dashboard', true),
     _Mod('Timetable', 'Weekly schedules', '${SchoolTheme.managePrefix}/class-time', true),
     _Mod('Student attendance', 'Present, absent, late', '${SchoolTheme.managePrefix}/attendance', true),
-    _Mod('Staff attendance & leave', 'Check-in, leave workflow', '/hrm/home', true),
-    _Mod('Homework & assignments', 'Create and submit work', '/menus', true),
+    _Mod('Staff attendance & leave', 'Check-in, leave workflow', '${SchoolTheme.managePrefix}/attendance', true),
+    _Mod('Homework & assignments', 'Create and submit work', '${SchoolTheme.managePrefix}/homework', true),
     _Mod('Study materials', 'Videos, PDFs, menus', '/menus', true),
     _Mod('Examinations', 'Tests, marks, results', '${SchoolTheme.managePrefix}/exams', true),
     _Mod('Report cards', 'Grades, PDF templates', null, false),
@@ -326,7 +300,7 @@ class SchoolModulesCatalogPage extends ConsumerWidget {
     _Mod('Inventory & assets', 'Stock, assets', null, false),
     _Mod('Notifications', 'Announcements, FCM', '/menu/helpdesk', true),
     _Mod('Parent–teacher chat', 'Secure messaging', null, false),
-    _Mod('Events & calendar', 'Holidays, PTM', null, false),
+    _Mod('Events & calendar', 'Holidays, PTM', '${SchoolTheme.managePrefix}/events', true),
     _Mod('Certificates & documents', 'TC, bonafide', null, false),
     _Mod('Discipline & welfare', 'Incidents, awards', null, false),
     _Mod('Role-based access', 'Menu permissions', '/school/rights', true),
@@ -376,7 +350,7 @@ class _Mod {
 }
 
 Widget _denied() {
-  return const Scaffold(body: EmptyView(title: 'School access only', detail: 'Sign in as a teacher or administrator.'));
+  return const EmptyView(title: 'School access only', detail: 'Sign in as a teacher or administrator.');
 }
 
 Widget _actionCard(BuildContext context, IconData icon, String title, String subtitle, VoidCallback onTap) {

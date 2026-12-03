@@ -162,7 +162,7 @@ class _ClassTimetablePageState extends ConsumerState<ClassTimetablePage> {
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     if (!canSchoolDashboard(session.role)) {
-      return const EmptyView(title: 'School access only', detail: 'Sign in as an administrator.');
+      return const EmptyView(title: 'School access only', detail: 'Sign in as a teacher or administrator.');
     }
     if (loading && teachers.isEmpty) {
       return const Center(child: CircularProgressIndicator());
@@ -179,9 +179,12 @@ class _ClassTimetablePageState extends ConsumerState<ClassTimetablePage> {
             const SizedBox(height: 12),
           ],
           Text(
-            'Add class times and assign a teacher for each subject and class. Teacher id is stored in the database for reporting.',
+            isAdmin(session.role)
+                ? 'Add class times and assign a teacher for each subject and class.'
+                : 'Your class timetable. Only slots assigned to you are shown.',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
           ),
+          if (isAdmin(session.role)) ...[
           const SizedBox(height: 16),
           SchoolDashCard(
             title: 'New class time',
@@ -285,11 +288,20 @@ class _ClassTimetablePageState extends ConsumerState<ClassTimetablePage> {
               ],
             ),
           ),
+          ],
           const SizedBox(height: 20),
-          Text('Scheduled slots', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Text(
+            isAdmin(session.role) ? 'Scheduled slots' : 'Your class times',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
           const SizedBox(height: 8),
           if (periods.isEmpty)
-            const EmptyView(title: 'No class times yet', detail: 'Use the form above to add the first slot.')
+            EmptyView(
+              title: 'No class times yet',
+              detail: isAdmin(session.role)
+                  ? 'Use the form above to add the first slot.'
+                  : 'When an administrator assigns your subject times, they appear here.',
+            )
           else
             for (final row in periods)
               Card(
@@ -304,15 +316,19 @@ class _ClassTimetablePageState extends ConsumerState<ClassTimetablePage> {
                     '${row['teacherName'] ?? 'Teacher'}\n${_clock(row['startTime'])} – ${_clock(row['endTime'])}',
                   ),
                   isThreeLine: true,
-                  trailing: IconButton(
-                    tooltip: 'Remove',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(row['id'].toString()),
-                  ),
+                  trailing: isAdmin(session.role)
+                      ? IconButton(
+                          tooltip: 'Remove',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _delete(row['id'].toString()),
+                        )
+                      : null,
                 ),
               ),
-          const SizedBox(height: 20),
-          classTimetableCard(context, dashData),
+          if (isAdmin(session.role)) ...[
+            const SizedBox(height: 20),
+            classTimetableCard(context, dashData),
+          ],
         ],
       ),
     );

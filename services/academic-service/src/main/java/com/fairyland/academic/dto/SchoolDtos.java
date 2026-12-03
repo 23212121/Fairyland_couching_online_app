@@ -22,7 +22,10 @@ public final class SchoolDtos {
       @NotBlank String subjectName,
       @NotBlank String className,
       @NotBlank String startTime,
-      @NotBlank String endTime) {}
+      @NotBlank String endTime,
+      String sectionName,
+      String days,
+      String room) {}
 
   public record PeriodView(
       UUID id,
@@ -30,8 +33,13 @@ public final class SchoolDtos {
       String teacherName,
       String subjectName,
       String className,
+      String sectionName,
       String startTime,
-      String endTime) {}
+      String endTime,
+      String days,
+      String room,
+      String status,
+      int durationMinutes) {}
 
   public record AttendanceRequest(@NotNull LocalDate day, boolean present) {}
 
@@ -109,7 +117,29 @@ public final class SchoolDtos {
       DashboardAttendance teacherAttendance,
       DashboardFees fees,
       DashboardExams exams,
-      List<DashboardTimetableRow> timetable) {}
+      List<DashboardTimetableRow> timetable,
+      TeacherDashboard teacher) {}
+
+  public record TeacherSectionStudentBar(String className, String sectionName, int students) {}
+
+  public record TeacherDashboard(
+      int totalStudents,
+      int presentCount,
+      int absentCount,
+      int pendingCount,
+      int presentPercent,
+      int workingMinutes,
+      String workingHours,
+      String clockInTime,
+      String clockOutTime,
+      boolean clockedIn,
+      int assignedClassesToday,
+      int assignedClassMinutes,
+      String assignedClassHours,
+      boolean extraClassAssigned,
+      int extraClassCount,
+      String extraClassLabel,
+      List<TeacherSectionStudentBar> sectionStudents) {}
 
   public record DashboardCounts(int students, int teachers, int admissions, int classes) {}
 

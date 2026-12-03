@@ -122,6 +122,8 @@ class Api {
 
   Future<List<Map<String, dynamic>>> myCourses() async => asList((await dio.get('/api/me/courses')).data);
 
+  Future<Map<String, dynamic>> courseLibrary() async => asMap((await dio.get('/api/me/course-library')).data);
+
   Future<Map<String, dynamic>> course(String id) async => asMap((await dio.get('/api/courses/$id')).data);
 
   Future<Map<String, dynamic>> saveCourse(Map<String, dynamic> body, {String? id}) async {
@@ -214,6 +216,8 @@ class Api {
   Future<List<Map<String, dynamic>>> menuVideos() async => asList((await dio.get('/api/menus/videos')).data);
 
   Future<List<Map<String, dynamic>>> portalVideos() async => asList((await dio.get('/api/portal/videos')).data);
+
+  Future<Map<String, dynamic>> coachingHome() async => asMap((await dio.get('/api/portal/home')).data);
 
   Future<Map<String, dynamic>> portalUploadMenu() async => asMap((await dio.get('/api/portal/upload-menu')).data);
 
@@ -412,6 +416,42 @@ class Api {
 
   Future<void> scheduleClass(Map<String, dynamic> body) async => dio.post('/api/classes', data: body);
 
+  Future<Map<String, dynamic>> liveClassHub() async => asMap((await dio.get('/api/classes/hub')).data);
+
+  Future<Map<String, dynamic>> liveClassCard(String id) async => asMap((await dio.get('/api/classes/$id/card')).data);
+
+  Future<Map<String, dynamic>> startLiveClass(String id) async => asMap((await dio.post('/api/classes/$id/start')).data);
+
+  Future<Map<String, dynamic>> pauseLiveClass(String id) async => asMap((await dio.post('/api/classes/$id/pause')).data);
+
+  Future<Map<String, dynamic>> resumeLiveClass(String id) async => asMap((await dio.post('/api/classes/$id/resume')).data);
+
+  Future<Map<String, dynamic>> endLiveClass(String id) async => asMap((await dio.post('/api/classes/$id/end')).data);
+
+  Future<Map<String, dynamic>> cancelLiveClass(String id) async => asMap((await dio.post('/api/classes/$id/cancel')).data);
+
+  Future<void> leaveLiveClass(String id) async {
+    await dio.post('/api/classes/$id/leave');
+  }
+
+  Future<Map<String, dynamic>> setLiveClassChat(String id, bool enabled) async =>
+      asMap((await dio.patch('/api/classes/$id/chat', queryParameters: {'enabled': enabled})).data);
+
+  Future<List<Map<String, dynamic>>> liveClassMessages(String id) async =>
+      asList((await dio.get('/api/classes/$id/messages')).data);
+
+  Future<List<Map<String, dynamic>>> liveClassMyMessages(String id) async =>
+      asList((await dio.get('/api/classes/$id/messages/my')).data);
+
+  Future<Map<String, dynamic>> sendLiveClassMessage(String id, String message) async =>
+      asMap((await dio.post('/api/classes/$id/messages', data: {'message': message})).data);
+
+  Future<Map<String, dynamic>> replyLiveClassMessage(String id, String messageId, String message) async =>
+      asMap((await dio.post('/api/classes/$id/messages/$messageId/reply', data: {'message': message})).data);
+
+  Future<List<Map<String, dynamic>>> liveClassAttendance(String id) async =>
+      asList((await dio.get('/api/classes/$id/attendance')).data);
+
   Future<Map<String, dynamic>> joinClass(String id) async => asMap((await dio.post('/api/classes/$id/token')).data);
 
   Future<List<Map<String, dynamic>>> recordings(String subjectId) async {
@@ -499,12 +539,24 @@ class Api {
 
   Future<List<Map<String, dynamic>>> classPeriods(String id) async => asList((await dio.get('/api/school/teachers/$id/periods')).data);
 
-  Future<void> addClassPeriod(String id, String subjectName, String className, String startTime, String endTime) async {
+  Future<void> addClassPeriod(
+    String id,
+    String subjectName,
+    String className,
+    String startTime,
+    String endTime, {
+    String? sectionName,
+    String? days,
+    String? room,
+  }) async {
     await dio.post('/api/school/teachers/$id/periods', data: {
       'subjectName': subjectName,
       'className': className,
       'startTime': startTime,
       'endTime': endTime,
+      if (sectionName != null && sectionName.isNotEmpty) 'sectionName': sectionName,
+      if (days != null && days.isNotEmpty) 'days': days,
+      if (room != null && room.isNotEmpty) 'room': room,
     });
   }
 
@@ -761,6 +813,71 @@ class Api {
     })).data);
   }
 
+  Future<Map<String, dynamic>> studentProfile(String id) async =>
+      asMap((await dio.get('/api/school/students/manage/$id')).data);
+
+  Future<Map<String, dynamic>> studentProfileByUser(String userId) async =>
+      asMap((await dio.get('/api/school/students/manage/by-user/$userId')).data);
+
+  Future<Map<String, dynamic>> updateStudentStatus(String id, String status) async =>
+      asMap((await dio.put('/api/school/students/manage/$id/status', data: {'status': status})).data);
+
+  Future<void> promoteClassCatalogEnrollment(String enrollmentId, String toClassId, {String? toSectionId}) async {
+    await dio.post('/api/school/class-catalog/enrollments/$enrollmentId/promote', data: {
+      'toClassId': toClassId,
+      if (toSectionId != null) 'toSectionId': toSectionId,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> promoteClassCatalogClass(String classId, String toClassId, {String? toSectionId}) async =>
+      asList((await dio.post('/api/school/class-catalog/classes/$classId/promote', data: {
+        'toClassId': toClassId,
+        if (toSectionId != null) 'toSectionId': toSectionId,
+      })).data);
+
+  Future<void> withdrawClassCatalogEnrollment(String enrollmentId) async {
+    await dio.post('/api/school/class-catalog/enrollments/$enrollmentId/withdraw');
+  }
+
+  Future<List<Map<String, dynamic>>> schoolHomework() async {
+    try {
+      return asList((await dio.get('/api/school/ops/homework')).data);
+    } on DioException catch (err) {
+      final code = err.response?.statusCode;
+      if (code == null || code == 404 || code >= 500) return [];
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> createSchoolHomework(Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/ops/homework', data: body)).data);
+
+  Future<Map<String, dynamic>> submitSchoolHomework(String id, String answerText) async =>
+      asMap((await dio.post('/api/school/ops/homework/$id/submit', data: {'answerText': answerText})).data);
+
+  Future<List<Map<String, dynamic>>> schoolHomeworkSubmissions(String id) async =>
+      asList((await dio.get('/api/school/ops/homework/$id/submissions')).data);
+
+  Future<void> gradeSchoolHomework(String homeworkId, String studentUserId, int marks, String remarks) async {
+    await dio.post('/api/school/ops/homework/$homeworkId/students/$studentUserId/grade', data: {
+      'marks': marks,
+      'remarks': remarks,
+    });
+  }
+
+  Future<void> closeSchoolHomework(String id) async => dio.post('/api/school/ops/homework/$id/close');
+
+  Future<List<Map<String, dynamic>>> schoolEvents({String? from, String? to}) async =>
+      asList((await dio.get('/api/school/ops/events', queryParameters: {
+        if (from != null) 'from': from,
+        if (to != null) 'to': to,
+      })).data);
+
+  Future<Map<String, dynamic>> createSchoolEvent(Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/ops/events', data: body)).data);
+
+  Future<void> deleteSchoolEvent(String id) async => dio.delete('/api/school/ops/events/$id');
+
   Future<Map<String, dynamic>> schoolDashboard({DateTime? date}) async {
     final query = <String, dynamic>{};
     if (date != null) {
@@ -825,6 +942,22 @@ class Api {
   Future<Map<String, dynamic>> hrmAttendanceSite() async =>
       asMap((await dio.get('/api/school/hrm/attendance/site')).data);
 
+  Future<Map<String, dynamic>> hrmCampusSite() async => asMap((await dio.get('/api/school/hrm/site')).data);
+
+  Future<Map<String, dynamic>> hrmSaveCampusSite({
+    required String schoolName,
+    required double latitude,
+    required double longitude,
+    required int radiusMeters,
+  }) async {
+    return asMap((await dio.post('/api/school/hrm/site', data: {
+      'schoolName': schoolName,
+      'latitude': latitude,
+      'longitude': longitude,
+      'radiusMeters': radiusMeters,
+    })).data);
+  }
+
   Future<Map<String, dynamic>> hrmWifiHandshake({
     String reportedWifiSsid = '',
     String clientPlatform = 'MOBILE',
@@ -849,16 +982,77 @@ class Api {
     })).data);
   }
 
-  Future<Map<String, dynamic>> hrmClockOut() async => asMap((await dio.post('/api/school/hrm/attendance/out')).data);
+  Future<Map<String, dynamic>> hrmClockOut({double? latitude, double? longitude}) async =>
+      asMap((await dio.post('/api/school/hrm/attendance/out', data: {
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+      })).data);
+
+  Future<void> hrmMarkPresent(String day) async {
+    await dio.post('/api/school/hrm/attendance/mark-present', data: {'day': day});
+  }
+
+  Future<void> hrmAdjustAttendance({required String day, required String inTime, String? outTime, String? note}) async {
+    await dio.post('/api/school/hrm/attendance/adjust', data: {
+      'day': day,
+      'inTime': inTime,
+      if (outTime != null && outTime.isNotEmpty) 'outTime': outTime,
+      if (note != null && note.isNotEmpty) 'note': note,
+    });
+  }
 
   Future<Map<String, dynamic>> hrmLeave() async => asMap((await dio.get('/api/school/hrm/leave')).data);
 
-  Future<void> requestLeave(String leaveType, String fromDate, String toDate, String reason) async {
+  Future<void> requestLeave(
+    String leaveType,
+    String fromDate,
+    String toDate,
+    String reason, {
+    String duration = 'FULL',
+    String contactDetails = '',
+    String handoverNotes = '',
+  }) async {
     await dio.post('/api/school/hrm/leave', data: {
       'leaveType': leaveType,
       'fromDate': fromDate,
       'toDate': toDate,
       if (reason.isNotEmpty) 'reason': reason,
+      'duration': duration,
+      if (contactDetails.isNotEmpty) 'contactDetails': contactDetails,
+      if (handoverNotes.isNotEmpty) 'handoverNotes': handoverNotes,
+    });
+  }
+
+  Future<Map<String, dynamic>> hrmAdminOverview() async => asMap((await dio.get('/api/school/hrm/admin/overview')).data);
+
+  Future<Map<String, dynamic>> hrmAdminDaily({String? day}) async =>
+      asMap((await dio.get('/api/school/hrm/admin/attendance', queryParameters: {if (day != null) 'day': day})).data);
+
+  Future<Map<String, dynamic>> hrmAdminMonth(int year, int month) async =>
+      asMap((await dio.get('/api/school/hrm/admin/attendance/month', queryParameters: {'year': year, 'month': month})).data);
+
+  Future<Map<String, dynamic>> hrmAdminLeaveCalendar(int year, int month) async =>
+      asMap((await dio.get('/api/school/hrm/admin/leave-calendar', queryParameters: {'year': year, 'month': month})).data);
+
+  Future<List<Map<String, dynamic>>> hrmAdminCorrections() async =>
+      asList((await dio.get('/api/school/hrm/admin/corrections')).data);
+
+  Future<List<Map<String, dynamic>>> hrmMyCorrections() async =>
+      asList((await dio.get('/api/school/hrm/attendance/corrections')).data);
+
+  Future<void> hrmRequestCorrection(String day, {String? inTime, String? outTime, String reason = ''}) async {
+    await dio.post('/api/school/hrm/attendance/correction', data: {
+      'day': day,
+      if (inTime != null && inTime.isNotEmpty) 'requestedIn': inTime,
+      if (outTime != null && outTime.isNotEmpty) 'requestedOut': outTime,
+      if (reason.isNotEmpty) 'reason': reason,
+    });
+  }
+
+  Future<void> hrmDecideCorrection(String id, String status, String remarks) async {
+    await dio.post('/api/school/hrm/admin/corrections/$id/decision', data: {
+      'status': status,
+      if (remarks.isNotEmpty) 'remarks': remarks,
     });
   }
 
@@ -961,6 +1155,10 @@ class Api {
     await dio.post('/api/school/hrm/leave-admin/$id/reopen', data: {'remarks': remarks});
   }
 
+  Future<void> hrmLeaveAdminRevise(String id, String remarks) async {
+    await dio.post('/api/school/hrm/leave-admin/$id/revise', data: {'remarks': remarks});
+  }
+
   Future<Map<String, dynamic>> hrmManage() async => asMap((await dio.get('/api/school/hrm/manage')).data);
 
   Future<void> saveLeavePolicy(String name, int days) async {
@@ -975,7 +1173,488 @@ class Api {
     await dio.post('/api/school/hrm/wfh/$id/decision', data: {'status': status, if (remarks.isNotEmpty) 'remarks': remarks});
   }
 
+  Future<Map<String, dynamic>> assignmentTimetable({String? className, String? teacherId}) async {
+    try {
+      return asMap((await dio.get('/api/school/assignments/timetable', queryParameters: {
+        if (className != null && className.isNotEmpty) 'className': className,
+        if (teacherId != null && teacherId.isNotEmpty) 'teacherId': teacherId,
+      })).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      try {
+        return _timetableFromPeriods(await allClassPeriods(), className: className, teacherId: teacherId);
+      } catch (_) {
+        throw err;
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> saveAssignment(Map<String, dynamic> body) async {
+    final payload = {
+      ...body,
+      if (body['startTime'] is String) 'startTime': _padClock(body['startTime'] as String),
+      if (body['endTime'] is String) 'endTime': _padClock(body['endTime'] as String),
+    };
+    try {
+      return asMap((await dio.post('/api/school/assignments', data: payload)).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      await addClassPeriod(
+        payload['teacherId'].toString(),
+        payload['subjectName'] as String,
+        payload['className'] as String,
+        payload['startTime'] as String,
+        payload['endTime'] as String,
+        sectionName: payload['sectionName'] as String?,
+        days: payload['days'] as String?,
+        room: payload['room'] as String?,
+      );
+      return {'saved': true, 'message': 'Assigned'};
+    }
+  }
+
+  Future<Map<String, dynamic>> rescheduleAssignment(String id, Map<String, dynamic> body) async {
+    final payload = {
+      ...body,
+      if (body['startTime'] is String) 'startTime': _padClock(body['startTime'] as String),
+      if (body['endTime'] is String) 'endTime': _padClock(body['endTime'] as String),
+    };
+    try {
+      return asMap((await dio.post('/api/school/assignments/$id/reschedule', data: payload)).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      throw err;
+    }
+  }
+
+  Future<void> removeAssignment(String id) async {
+    try {
+      await dio.delete('/api/school/assignments/$id');
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      await deleteClassPeriod(id);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> assignmentHistory(String id) async =>
+      asList((await dio.get('/api/school/assignments/$id/history')).data);
+
+  Future<List<Map<String, dynamic>>> availableClasses() async {
+    try {
+      return asList((await dio.get('/api/school/assignments/available')).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      return _availableFromCatalog();
+    }
+  }
+
+  Future<Map<String, dynamic>> requestAvailableClass(Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/assignments/available/request', data: body)).data);
+
+  Future<List<Map<String, dynamic>>> assignmentRequests() async {
+    try {
+      return asList((await dio.get('/api/school/assignments/requests')).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      return [];
+    }
+  }
+
+  Future<Map<String, dynamic>> reviewAssignmentRequest(String id, String decision, {String? note}) async =>
+      asMap((await dio.post('/api/school/assignments/requests/$id/review', data: {
+        'decision': decision,
+        if (note != null) 'note': note,
+      })).data);
+
+  Future<Map<String, dynamic>> assignmentSettings() async {
+    try {
+      return asMap((await dio.get('/api/school/assignments/settings')).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      return {
+        'allowSelfAssign': true,
+        'requireAdminApproval': true,
+        'maxClassesPerTeacher': 8,
+        'maxHoursPerDay': 6,
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> saveAssignmentSettings(Map<String, dynamic> body) async {
+    try {
+      return asMap((await dio.put('/api/school/assignments/settings', data: body)).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      return {
+        'allowSelfAssign': body['allowSelfAssign'] ?? true,
+        'requireAdminApproval': body['requireAdminApproval'] ?? true,
+        'maxClassesPerTeacher': body['maxClassesPerTeacher'] ?? 8,
+        'maxHoursPerDay': body['maxHoursPerDay'] ?? 6,
+      };
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _availableFromCatalog() async {
+    final classes = await classCatalogClasses();
+    List<Map<String, dynamic>> periods = [];
+    try {
+      periods = await allClassPeriods();
+    } catch (_) {}
+    final covered = <String>{
+      for (final row in periods)
+        '${row['className']}|${row['sectionName']}|${row['subjectName']}'.toLowerCase(),
+    };
+    final rows = <Map<String, dynamic>>[];
+    for (final grade in classes) {
+      final classId = grade['id']?.toString();
+      if (classId == null) continue;
+      final className = grade['name']?.toString() ?? 'Class';
+      List<Map<String, dynamic>> sections = [];
+      List<Map<String, dynamic>> subjects = [];
+      try {
+        sections = await classCatalogSections(classId);
+        subjects = await classCatalogSubjects(classId);
+      } catch (_) {
+        continue;
+      }
+      for (final subject in subjects) {
+        for (final section in sections) {
+          final sectionName = section['name']?.toString() ?? '';
+          final subjectName = subject['subjectName']?.toString() ?? '';
+          if (covered.contains('$className|$sectionName|$subjectName'.toLowerCase()) ||
+              covered.contains('$className-$sectionName|$subjectName'.toLowerCase())) {
+            continue;
+          }
+          rows.add({
+            'className': className,
+            'sectionName': sectionName,
+            'subjectName': subjectName,
+            'classId': classId,
+            'sectionId': section['id'],
+            'subjectId': subject['id'],
+            'suggestedStart': '09:00',
+            'suggestedEnd': '10:00',
+            'eligible': true,
+          });
+        }
+      }
+    }
+    return rows;
+  }
+
+  Future<List<Map<String, dynamic>>> classPerformance() async {
+    try {
+      return asList((await dio.get('/api/school/assignments/performance')).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      return _performanceFromCatalog();
+    }
+  }
+
+  Future<Map<String, dynamic>> classPerformanceDetail(String studentId, {String? subject}) async {
+    try {
+      return asMap((await dio.get('/api/school/assignments/performance/$studentId', queryParameters: {
+        if (subject != null && subject.isNotEmpty) 'subject': subject,
+      })).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err) && err.response?.statusCode != 404) rethrow;
+      return _performanceDetailFromNotes(studentId, subject);
+    }
+  }
+
+  Future<Map<String, dynamic>> updateClassPerformance(Map<String, dynamic> body) async {
+    try {
+      return asMap((await dio.put('/api/school/assignments/performance', data: body)).data);
+    } on DioException catch (err) {
+      if (!_assignmentApiDown(err)) rethrow;
+      final marks = body['testMarks'] is int ? body['testMarks'] as int : int.tryParse('${body['testMarks'] ?? ''}');
+      final max = body['testMax'] is int ? body['testMax'] as int : int.tryParse('${body['testMax'] ?? ''}') ?? 100;
+      final band = _bandFromMarks(marks, max);
+      final payload = {
+        ...body,
+        'testMarks': marks,
+        'testMax': max,
+        'performanceBand': body['performanceBand'] ?? band,
+        'homeworkStatus': (body['homeworkStatus']?.toString().isNotEmpty == true) ? body['homeworkStatus'] : 'PENDING',
+      };
+      try {
+        await addPerformance(
+          body['studentUserId'].toString(),
+          'FL_CLASS_PERF:${jsonEncode(payload)}',
+          _ratingFromMarks(marks, max),
+        );
+      } catch (_) {
+        throw err;
+      }
+      return payload;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _performanceFromCatalog() async {
+    var students = <Map<String, dynamic>>[];
+    try {
+      final page = await studentManagementSearch(size: 100);
+      students = [
+        for (final item in page['items'] as List? ?? [])
+          if (item is Map)
+            {
+              'userId': item['userId'],
+              'fullName': item['fullName'],
+              'className': item['className'],
+              'section': item['section'],
+              'attendancePercent': item['attendancePercent'],
+            },
+      ];
+    } catch (_) {
+      try {
+        final classes = await classCatalogClasses();
+        for (final grade in classes) {
+          final classId = grade['id']?.toString();
+          if (classId == null) continue;
+          try {
+            final data = await classCatalogStudentsPage(classId, size: 100);
+            for (final item in data['content'] as List? ?? []) {
+              if (item is! Map) continue;
+              students.add({
+                'userId': item['studentUserId'],
+                'fullName': item['studentName'],
+                'className': item['className'] ?? grade['name'],
+                'section': item['sectionName'],
+                'attendancePercent': null,
+              });
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+    List<Map<String, dynamic>> subjectRows = [];
+    try {
+      subjectRows = await classCatalogAllSubjects();
+    } catch (_) {}
+    List<Map<String, dynamic>> periods = [];
+    try {
+      periods = await allClassPeriods();
+    } catch (_) {}
+    final rows = <Map<String, dynamic>>[];
+    for (final student in students) {
+      final userId = student['userId']?.toString();
+      final name = student['fullName']?.toString() ?? 'Student';
+      final className = student['className']?.toString() ?? '';
+      final section = student['section']?.toString() ?? '';
+      final attendance = student['attendancePercent'];
+      var classSubjects = subjectRows
+          .where((row) => (row['className']?.toString() ?? '').toLowerCase() == className.toLowerCase())
+          .toList();
+      if (classSubjects.isEmpty) {
+        classSubjects = periods
+            .where((row) =>
+                className.isNotEmpty &&
+                '${row['className']} ${row['sectionName'] ?? ''}'.toLowerCase().contains(className.toLowerCase()))
+            .toList();
+      }
+      final saved = <String, Map<String, dynamic>>{};
+      if (userId != null) {
+        try {
+          for (final note in await personPerformance(userId)) {
+            final parsed = _parseClassPerfNote(note['note']?.toString());
+            if (parsed == null) continue;
+            saved.putIfAbsent(parsed['subjectName']?.toString() ?? '', () => parsed);
+          }
+        } catch (_) {}
+      }
+      if (classSubjects.isEmpty) {
+        rows.add(_perfRow(userId, name, className, section, 'General', attendance, saved['General'] ?? saved['']));
+        continue;
+      }
+      final seen = <String>{};
+      for (final subject in classSubjects) {
+        final subjectName = subject['subjectName']?.toString() ?? 'Subject';
+        if (!seen.add(subjectName.toLowerCase())) continue;
+        rows.add(_perfRow(userId, name, className, section, subjectName, attendance, saved[subjectName]));
+      }
+    }
+    return rows;
+  }
+
+  Future<Map<String, dynamic>> _performanceDetailFromNotes(String studentId, String? subject) async {
+    List<Map<String, dynamic>> notes = [];
+    try {
+      notes = await personPerformance(studentId);
+    } catch (_) {}
+    Map<String, dynamic>? current;
+    final history = <Map<String, dynamic>>[];
+    for (final note in notes) {
+      final parsed = _parseClassPerfNote(note['note']?.toString());
+      if (parsed == null) continue;
+      if (subject != null &&
+          subject.isNotEmpty &&
+          (parsed['subjectName']?.toString() ?? '').toLowerCase() != subject.toLowerCase()) {
+        continue;
+      }
+      current ??= parsed;
+      history.add({
+        'fieldName': 'update',
+        'newValue':
+            '${parsed['testMarks'] ?? '—'} · ${parsed['homeworkStatus'] ?? ''} · ${parsed['remarks'] ?? ''}'.trim(),
+        'previousValue': null,
+        'teacherName': 'Teacher',
+        'createdAt': note['createdAt'],
+      });
+    }
+    return {
+      'summary': current ?? {},
+      'improvementAreas': current?['improvementAreas'],
+      'history': history,
+    };
+  }
+
+  Map<String, dynamic> _perfRow(
+    String? userId,
+    String name,
+    String className,
+    String section,
+    String subjectName,
+    Object? attendance,
+    Map<String, dynamic>? saved,
+  ) {
+    return {
+      'id': saved?['id'],
+      'studentUserId': userId,
+      'studentName': name,
+      'className': className,
+      'sectionName': saved?['sectionName'] ?? section,
+      'subjectName': subjectName,
+      'attendancePercent': saved?['attendancePercent'] ?? attendance,
+      'testMarks': saved?['testMarks'],
+      'testMax': saved?['testMax'] ?? 100,
+      'homeworkStatus': saved?['homeworkStatus'] ?? 'PENDING',
+      'performanceBand': saved?['performanceBand'] ?? '—',
+      'remarks': saved?['remarks'],
+      'improvementAreas': saved?['improvementAreas'],
+    };
+  }
+
+  Map<String, dynamic>? _parseClassPerfNote(String? note) {
+    const prefix = 'FL_CLASS_PERF:';
+    if (note == null || !note.startsWith(prefix)) return null;
+    try {
+      return asMap(jsonDecode(note.substring(prefix.length)));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _bandFromMarks(int? marks, int max) {
+    if (marks == null || max <= 0) return '—';
+    final pct = (marks * 100 / max).round();
+    if (pct >= 90) return 'Excellent';
+    if (pct >= 75) return 'Good';
+    if (pct >= 50) return 'Average';
+    return 'Needs improvement';
+  }
+
+  int _ratingFromMarks(int? marks, int max) {
+    if (marks == null || max <= 0) return 3;
+    final pct = (marks * 100 / max).round();
+    if (pct >= 90) return 5;
+    if (pct >= 75) return 4;
+    if (pct >= 50) return 3;
+    if (pct >= 35) return 2;
+    return 1;
+  }
+
   String _name(String path) => path.split(Platform.pathSeparator).last;
+
+  bool _assignmentApiDown(DioException err) {
+    final code = err.response?.statusCode;
+    return code == null || code == 404 || code >= 500;
+  }
+
+  String _padClock(String raw) {
+    final match = RegExp(r'(\d{1,2})\s*[:.]\s*(\d{2})').firstMatch(raw.trim());
+    if (match == null) return raw.trim();
+    return '${match.group(1)!.padLeft(2, '0')}:${match.group(2)}';
+  }
+
+  Map<String, dynamic> _timetableFromPeriods(
+    List<Map<String, dynamic>> periods, {
+    String? className,
+    String? teacherId,
+  }) {
+    var rows = [
+      for (final row in periods) Map<String, dynamic>.from(row),
+    ];
+    if (className != null && className.trim().isNotEmpty) {
+      final needle = className.trim().toLowerCase();
+      rows = rows
+          .where((row) => '${row['className']} ${row['sectionName'] ?? ''}'.toLowerCase().contains(needle))
+          .toList();
+    }
+    if (teacherId != null && teacherId.trim().isNotEmpty) {
+      rows = rows.where((row) => row['teacherId']?.toString() == teacherId).toList();
+    }
+    rows.sort((a, b) => '${a['startTime']}'.compareTo('${b['startTime']}'));
+    const days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    final byStart = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      byStart.putIfAbsent('${row['startTime']}|${row['endTime']}', () => []).add(row);
+    }
+    final slots = <Map<String, dynamic>>[];
+    var index = 1;
+    for (final entry in byStart.entries) {
+      final times = entry.key.split('|');
+      slots.add({
+        'label': '$index',
+        'startTime': times.first,
+        'endTime': times.length > 1 ? times[1] : '',
+        'cellsByDay': [
+          for (final day in days) _cellForDay(entry.value, day),
+        ],
+      });
+      index += 1;
+    }
+    return {
+      'stats': {
+        'totalPeriods': rows.length,
+        'totalTeachers': rows.map((row) => row['teacherId']).toSet().length,
+        'totalRooms': rows
+            .map((row) => row['room'])
+            .where((room) => room != null && room.toString().trim().isNotEmpty)
+            .toSet()
+            .length,
+        'substitutionsToday': 0,
+        'conflicts': 0,
+        'publishedStatus': 'Published',
+      },
+      'days': days,
+      'slots': slots,
+      'assignments': rows,
+    };
+  }
+
+  Map<String, dynamic> _cellForDay(List<Map<String, dynamic>> rows, String day) {
+    Map<String, dynamic>? match;
+    for (final row in rows) {
+      final days = (row['days']?.toString() ?? 'MON,TUE,WED,THU,FRI,SAT').toUpperCase();
+      if (days.contains(day)) {
+        match = row;
+        break;
+      }
+    }
+    if (match == null) return {'kind': 'EMPTY', 'substitution': false};
+    return {
+      'id': match['id'],
+      'subjectName': match['subjectName'],
+      'teacherName': match['teacherName'],
+      'className': match['className'],
+      'sectionName': match['sectionName'],
+      'room': match['room'],
+      'startTime': match['startTime'],
+      'endTime': match['endTime'],
+      'kind': 'LECTURE',
+      'substitution': false,
+    };
+  }
 }
 
 final apiProvider = Provider<Api>((ref) => Api(ref.read(sessionProvider)));

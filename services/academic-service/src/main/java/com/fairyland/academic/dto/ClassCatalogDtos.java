@@ -163,6 +163,8 @@ public final class ClassCatalogDtos {
 
   public record TransferStudentRequest(@NotNull UUID toSectionId) {}
 
+  public record PromoteStudentRequest(@NotNull UUID toClassId, UUID toSectionId) {}
+
   public record EnrollmentView(
       UUID id,
       UUID sectionId,

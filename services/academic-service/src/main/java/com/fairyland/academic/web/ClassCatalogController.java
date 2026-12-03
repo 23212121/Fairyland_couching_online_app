@@ -21,6 +21,7 @@ import com.fairyland.academic.dto.ClassCatalogDtos.SectionView;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
+import com.fairyland.academic.dto.ClassCatalogDtos.PromoteStudentRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
 import com.fairyland.academic.service.ClassCatalogService;
 import com.fairyland.academic.service.ExtraClassService;
@@ -251,5 +252,22 @@ public class ClassCatalogController {
   public EnrollmentView transfer(
       @PathVariable UUID id, @Valid @RequestBody TransferStudentRequest body, HttpServletRequest request) {
     return catalog.transferStudent(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/enrollments/{id}/promote")
+  public EnrollmentView promote(
+      @PathVariable UUID id, @Valid @RequestBody PromoteStudentRequest body, HttpServletRequest request) {
+    return catalog.promoteStudent(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/classes/{id}/promote")
+  public List<EnrollmentView> promoteClass(
+      @PathVariable UUID id, @Valid @RequestBody PromoteStudentRequest body, HttpServletRequest request) {
+    return catalog.promoteClass(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/enrollments/{id}/withdraw")
+  public EnrollmentView withdraw(@PathVariable UUID id, HttpServletRequest request) {
+    return catalog.withdrawStudent(CurrentUsers.require(request), id);
   }
 }

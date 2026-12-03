@@ -5,7 +5,10 @@ import com.fairyland.academic.dto.HrmDtos.AnnouncementView;
 import com.fairyland.academic.dto.HrmDtos.ApproverView;
 import com.fairyland.academic.dto.HrmDtos.AttendanceSiteView;
 import com.fairyland.academic.dto.HrmDtos.AttendanceView;
+import com.fairyland.academic.dto.HrmDtos.CampusSiteRequest;
+import com.fairyland.academic.dto.HrmDtos.CampusSiteView;
 import com.fairyland.academic.dto.HrmDtos.ClockInRequest;
+import com.fairyland.academic.dto.HrmDtos.ClockOutRequest;
 import com.fairyland.academic.dto.HrmDtos.WifiHandshakeRequest;
 import com.fairyland.academic.dto.HrmDtos.WifiHandshakeResponse;
 import com.fairyland.academic.dto.HrmDtos.BoardView;
@@ -36,6 +39,14 @@ import com.fairyland.academic.dto.HrmDtos.LeaveAdminBoard;
 import com.fairyland.academic.dto.HrmDtos.PartialApproveRequest;
 import com.fairyland.academic.dto.HrmDtos.RejectLeaveRequest;
 import com.fairyland.academic.dto.HrmDtos.ReopenLeaveRequest;
+import com.fairyland.academic.dto.HrmDtos.AdminOverview;
+import com.fairyland.academic.dto.HrmDtos.AttendanceCorrectionRequest;
+import com.fairyland.academic.dto.HrmDtos.AttendanceCorrectionView;
+import com.fairyland.academic.dto.HrmDtos.CorrectionDecisionRequest;
+import com.fairyland.academic.dto.HrmDtos.DailyAttendanceBoard;
+import com.fairyland.academic.dto.HrmDtos.LeaveCalendarBoard;
+import com.fairyland.academic.dto.HrmDtos.MonthlyRegister;
+import com.fairyland.academic.service.HrmAdminService;
 import com.fairyland.academic.service.HrmLeaveAdminService;
 import com.fairyland.academic.service.HrmService;
 import com.fairyland.web.CurrentUsers;
@@ -43,11 +54,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.time.LocalDate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -55,11 +68,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class HrmController {
   private final HrmService hrm;
   private final HrmLeaveAdminService leaveAdminService;
+  private final HrmAdminService adminService;
 
   @Autowired
-  public HrmController(HrmService hrm, HrmLeaveAdminService leaveAdminService) {
+  public HrmController(HrmService hrm, HrmLeaveAdminService leaveAdminService, HrmAdminService adminService) {
     this.hrm = hrm;
     this.leaveAdminService = leaveAdminService;
+    this.adminService = adminService;
   }
 
   @GetMapping
@@ -77,6 +92,16 @@ public class HrmController {
     return hrm.attendanceSite(CurrentUsers.require(request));
   }
 
+  @GetMapping("/site")
+  public CampusSiteView campusSite(HttpServletRequest request) {
+    return hrm.campusSite(CurrentUsers.require(request));
+  }
+
+  @PostMapping("/site")
+  public CampusSiteView saveCampusSite(@RequestBody CampusSiteRequest body, HttpServletRequest request) {
+    return hrm.saveCampusSite(CurrentUsers.require(request), body);
+  }
+
   @PostMapping("/attendance/wifi-handshake")
   public WifiHandshakeResponse wifiHandshake(@RequestBody WifiHandshakeRequest body, HttpServletRequest request) {
     return hrm.wifiHandshake(CurrentUsers.require(request), body, request);
@@ -88,8 +113,19 @@ public class HrmController {
   }
 
   @PostMapping("/attendance/out")
-  public AttendanceView clockOut(HttpServletRequest request) {
-    return hrm.clockOut(CurrentUsers.require(request));
+  public AttendanceView clockOut(@RequestBody(required = false) ClockOutRequest body, HttpServletRequest request) {
+    return hrm.clockOut(CurrentUsers.require(request), body);
+  }
+
+  @PostMapping("/attendance/mark-present")
+  public AttendanceView markPresent(@RequestBody com.fairyland.academic.dto.HrmDtos.AttendanceDayRequest body, HttpServletRequest request) {
+    return hrm.markPresent(CurrentUsers.require(request), body.day());
+  }
+
+  @PostMapping("/attendance/adjust")
+  public AttendanceView adjustLogs(
+      @RequestBody com.fairyland.academic.dto.HrmDtos.AttendanceAdjustRequest body, HttpServletRequest request) {
+    return hrm.adjustLogs(CurrentUsers.require(request), body);
   }
 
   @PostMapping("/wfh")
@@ -229,5 +265,55 @@ public class HrmController {
   @PostMapping("/leave-admin/{id}/reopen")
   public LeaveView leaveAdminReopen(@PathVariable UUID id, @RequestBody ReopenLeaveRequest body, HttpServletRequest request) {
     return leaveAdminService.reopen(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/leave-admin/{id}/revise")
+  public LeaveView leaveAdminRevise(@PathVariable UUID id, @RequestBody ReopenLeaveRequest body, HttpServletRequest request) {
+    return leaveAdminService.requestRevision(CurrentUsers.require(request), id, body);
+  }
+
+  @GetMapping("/admin/overview")
+  public AdminOverview adminOverview(HttpServletRequest request) {
+    return adminService.overview(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/admin/attendance")
+  public DailyAttendanceBoard adminDaily(
+      @RequestParam(required = false) LocalDate day, HttpServletRequest request) {
+    return adminService.daily(CurrentUsers.require(request), day);
+  }
+
+  @GetMapping("/admin/attendance/month")
+  public MonthlyRegister adminMonth(
+      @RequestParam int year, @RequestParam int month, HttpServletRequest request) {
+    return adminService.monthly(CurrentUsers.require(request), year, month);
+  }
+
+  @GetMapping("/admin/leave-calendar")
+  public LeaveCalendarBoard adminLeaveCalendar(
+      @RequestParam int year, @RequestParam int month, HttpServletRequest request) {
+    return adminService.calendar(CurrentUsers.require(request), year, month);
+  }
+
+  @GetMapping("/admin/corrections")
+  public List<AttendanceCorrectionView> adminCorrections(HttpServletRequest request) {
+    return adminService.corrections(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/attendance/corrections")
+  public List<AttendanceCorrectionView> myCorrections(HttpServletRequest request) {
+    return adminService.myCorrections(CurrentUsers.require(request));
+  }
+
+  @PostMapping("/attendance/correction")
+  public AttendanceCorrectionView requestCorrection(
+      @RequestBody AttendanceCorrectionRequest body, HttpServletRequest request) {
+    return adminService.requestCorrection(CurrentUsers.require(request), body);
+  }
+
+  @PostMapping("/admin/corrections/{id}/decision")
+  public AttendanceCorrectionView decideCorrection(
+      @PathVariable UUID id, @RequestBody CorrectionDecisionRequest body, HttpServletRequest request) {
+    return adminService.decideCorrection(CurrentUsers.require(request), id, body);
   }
 }

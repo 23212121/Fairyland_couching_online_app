@@ -22,6 +22,7 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
   List<Map<String, dynamic>> rows = [];
   bool loading = true;
   String? error;
+  String subjectFilter = 'All';
 
   @override
   void initState() {
@@ -74,7 +75,39 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
     }
   }
 
-  Widget _buildBody(BuildContext context, {required bool canUpload, required bool embedded}) {
+  List<String> get _subjects {
+    final names = <String>{};
+    for (final row in rows) {
+      final name = row['subjectName']?.toString().trim();
+      if (name != null && name.isNotEmpty) names.add(name);
+    }
+    final list = names.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return ['All', ...list];
+  }
+
+  List<Map<String, dynamic>> get _visibleRows {
+    if (subjectFilter == 'All') return rows;
+    return [
+      for (final row in rows)
+        if ((row['subjectName']?.toString() ?? '') == subjectFilter) row,
+    ];
+  }
+
+  Map<String, List<Map<String, dynamic>>> _grouped(List<Map<String, dynamic>> items) {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final row in items) {
+      final key = (row['subjectName']?.toString().trim().isNotEmpty == true)
+          ? row['subjectName'].toString()
+          : 'Other videos';
+      groups.putIfAbsent(key, () => []).add(row);
+    }
+    return groups;
+  }
+
+  Widget _buildBody(BuildContext context, {required bool canUpload, required bool embedded, required bool student}) {
+    final visible = _visibleRows;
+    final groups = _grouped(visible);
+    final subjectNames = _subjects;
     return loading
         ? Center(child: CircularProgressIndicator(color: embedded ? StudentCoachColors.header : null))
         : RefreshIndicator(
@@ -88,48 +121,76 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
                   Text(error!, style: const TextStyle(color: AppColors.error)),
                   const SizedBox(height: 12),
                 ],
-                if (!embedded)
-                  Text(
-                    'All portal videos — study menus and course uploads. Use H.264 MP4 for best playback in the browser.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
+                Text(
+                  student
+                      ? 'Videos for subjects assigned to you. New uploads also appear in Inbox.'
+                      : 'Videos grouped by subject. Students only see subjects assigned to their class and section.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 12),
+                if (subjectNames.length > 2)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final name in subjectNames)
+                        ChoiceChip(
+                          label: Text(name),
+                          selected: subjectFilter == name,
+                          onSelected: (_) => setState(() => subjectFilter = name),
+                        ),
+                    ],
                   ),
-                if (!embedded) const SizedBox(height: 16),
+                if (subjectNames.length > 2) const SizedBox(height: 12),
                 if (rows.isEmpty)
-                  const EmptyView(
-                    title: 'No videos yet',
-                    detail: 'Teachers and admins can upload from Upload video in the menu.',
+                  EmptyView(
+                    title: student ? 'No videos for your subjects yet' : 'No videos yet',
+                    detail: student
+                        ? 'When your teacher uploads a video for a subject assigned to you, it will show here.'
+                        : 'Upload from Upload video and choose class, section, and subject so assigned students can watch.',
                   )
+                else if (visible.isEmpty)
+                  const EmptyView(title: 'No videos in this subject', detail: 'Choose another subject or upload a video.')
                 else
-                  for (final row in rows)
-                    Card(
-                      color: Colors.white,
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: StudentCoachColors.header.withValues(alpha: 0.1),
-                          child: Icon(
-                            row['source']?.toString().toUpperCase() == 'MENU'
-                                ? Icons.video_library_outlined
-                                : Icons.menu_book_outlined,
-                            color: StudentCoachColors.header,
-                          ),
-                        ),
-                        title: Text(row['title']?.toString() ?? 'Video'),
-                        subtitle: Text(
-                          '${row['subtitle'] ?? ''}\n${videoQualityLabel(
-                            fileName: row['fileName']?.toString(),
-                            contentType: row['contentType']?.toString(),
-                            sizeBytes: row['sizeBytes'] as num?,
-                          )}',
-                        ),
-                        isThreeLine: true,
-                        trailing: IconButton(
-                          tooltip: 'Play',
-                          icon: const Icon(Icons.play_circle_outline, color: StudentCoachColors.header),
-                          onPressed: () => play(row),
-                        ),
-                        onTap: () => play(row),
+                  for (final entry in groups.entries) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                      child: Text(
+                        '${entry.key} · ${entry.value.length} video${entry.value.length == 1 ? '' : 's'}',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
+                    for (final row in entry.value)
+                      Card(
+                        color: Colors.white,
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: StudentCoachColors.header.withValues(alpha: 0.1),
+                            child: Icon(
+                              row['source']?.toString().toUpperCase() == 'MENU'
+                                  ? Icons.video_library_outlined
+                                  : Icons.menu_book_outlined,
+                              color: StudentCoachColors.header,
+                            ),
+                          ),
+                          title: Text(row['title']?.toString() ?? 'Video'),
+                          subtitle: Text(
+                            '${row['subtitle'] ?? ''}\n${videoQualityLabel(
+                              fileName: row['fileName']?.toString(),
+                              contentType: row['contentType']?.toString(),
+                              sizeBytes: row['sizeBytes'] as num?,
+                            )}',
+                          ),
+                          isThreeLine: true,
+                          trailing: IconButton(
+                            tooltip: 'Play',
+                            icon: const Icon(Icons.play_circle_outline, color: StudentCoachColors.header),
+                            onPressed: () => play(row),
+                          ),
+                          onTap: () => play(row),
+                        ),
+                      ),
+                  ],
               ],
             ),
           );
@@ -140,11 +201,12 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
     final role = ref.watch(sessionProvider).role;
     final canUpload = isAdmin(role) || role == 'TEACHER';
     final embedded = widget.embeddedInStudentShell;
+    final student = role == 'STUDENT';
 
     if (embedded) {
       return ColoredBox(
         color: StudentCoachColors.pageBg,
-        child: _buildBody(context, canUpload: canUpload, embedded: true),
+        child: _buildBody(context, canUpload: canUpload, embedded: true, student: student),
       );
     }
 
@@ -169,7 +231,7 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
               label: const Text('Upload video'),
             )
           : null,
-      body: _buildBody(context, canUpload: canUpload, embedded: false),
+      body: _buildBody(context, canUpload: canUpload, embedded: false, student: student),
     );
   }
 }

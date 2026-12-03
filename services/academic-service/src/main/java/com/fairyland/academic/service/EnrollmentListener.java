@@ -2,11 +2,14 @@ package com.fairyland.academic.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.fairyland.academic.domain.Course;
 import com.fairyland.academic.domain.Enrollment;
 import com.fairyland.academic.repo.CourseRepository;
 import com.fairyland.academic.repo.EnrollmentRepository;
 import com.fairyland.common.events.DomainEvents.PaymentCapturedEvent;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.ExchangeTypes;
@@ -39,21 +42,48 @@ public class EnrollmentListener {
   @Transactional
   public void onPayment(String payload) throws Exception {
     PaymentCapturedEvent event = objectMapper.readValue(payload, PaymentCapturedEvent.class);
-    if (enrollments.existsByPaymentId(event.paymentId()) || enrollments.existsByCourseIdAndStudentId(event.courseId(), event.studentId())) {
+    if (enrollments.existsByPaymentId(event.paymentId())) {
       return;
     }
-    if (!courses.existsById(event.courseId())) {
+    Course course = courses.findById(event.courseId()).orElse(null);
+    if (course == null) {
       log.error("Payment {} captured for missing course {}", event.paymentId(), event.courseId());
+      return;
+    }
+    Instant expiresAt = expiry(course);
+    var existing = enrollments.findByCourseIdAndStudentId(event.courseId(), event.studentId());
+    if (existing.isPresent()) {
+      Enrollment enrollment = existing.get();
+      enrollment.setPaymentId(event.paymentId());
+      enrollment.setExpiresAt(expiresAt);
+      enrollment.setStatus("ACTIVE");
+      enrollments.save(enrollment);
       return;
     }
     Enrollment enrollment = new Enrollment();
     enrollment.setCourseId(event.courseId());
     enrollment.setStudentId(event.studentId());
     enrollment.setPaymentId(event.paymentId());
+    enrollment.setExpiresAt(expiresAt);
+    enrollment.setStatus("ACTIVE");
     try {
       enrollments.saveAndFlush(enrollment);
     } catch (DataIntegrityViolationException ex) {
       log.info("Enrollment already exists for payment {}", event.paymentId());
     }
+  }
+
+  static Instant expiry(Course course) {
+    Instant now = Instant.now();
+    if (course.isLifetime() || course.isFree()) {
+      return course.getEndAt();
+    }
+    if (course.getValidityDays() != null && course.getValidityDays() > 0) {
+      return now.plus(course.getValidityDays(), ChronoUnit.DAYS);
+    }
+    if (course.getValidityMonths() != null && course.getValidityMonths() > 0) {
+      return now.plus(course.getValidityMonths() * 30L, ChronoUnit.DAYS);
+    }
+    return course.getEndAt();
   }
 }

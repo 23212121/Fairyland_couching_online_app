@@ -36,6 +36,35 @@ public class LiveClass {
   @Column(nullable = false)
   private UUID teacherId;
 
+  @Column(length = 255)
+  private String topic;
+
+  @Column(length = 2000)
+  private String description;
+
+  @Column(length = 120)
+  private String className;
+
+  @Column(length = 64)
+  private String sectionName;
+
+  @Column(length = 24)
+  private String accessType;
+
+  @Column(length = 24)
+  private String status;
+
+  @Column(length = 24)
+  private String studentSelection;
+
+  private Boolean recordingEnabled;
+
+  private Boolean chatEnabled;
+
+  private Instant startedAt;
+
+  private Instant endedAt;
+
   @Column(nullable = false)
   private boolean reminderSent;
 
@@ -49,6 +78,21 @@ public class LiveClass {
     }
     if (createdAt == null) {
       createdAt = Instant.now();
+    }
+    if (accessType == null || accessType.isBlank()) {
+      accessType = "PAID";
+    }
+    if (status == null || status.isBlank()) {
+      status = "SCHEDULED";
+    }
+    if (studentSelection == null || studentSelection.isBlank()) {
+      studentSelection = "ALL";
+    }
+    if (recordingEnabled == null) {
+      recordingEnabled = Boolean.FALSE;
+    }
+    if (chatEnabled == null) {
+      chatEnabled = Boolean.TRUE;
     }
   }
 }

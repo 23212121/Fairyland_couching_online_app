@@ -9,7 +9,14 @@ import java.util.UUID;
 public final class HrmDtos {
   private HrmDtos() {}
 
-  public record LeaveRequest(String leaveType, LocalDate fromDate, LocalDate toDate, String reason) {}
+  public record LeaveRequest(
+      String leaveType,
+      LocalDate fromDate,
+      LocalDate toDate,
+      String reason,
+      String duration,
+      String contactDetails,
+      String handoverNotes) {}
 
   public record PolicyRequest(String name, Integer days) {}
 
@@ -111,7 +118,20 @@ public final class HrmDtos {
       String status,
       int workedMinutes,
       int shiftMinutes,
-      int workedPercent) {}
+      int workedPercent,
+      Double checkInLatitude,
+      Double checkInLongitude,
+      Integer serverDistanceMeters,
+      Boolean locationVerified,
+      Double checkOutLatitude,
+      Double checkOutLongitude,
+      Integer checkOutDistanceMeters,
+      Boolean checkOutLocationVerified,
+      String verificationNote) {}
+
+  public record AttendanceAdjustRequest(LocalDate day, LocalTime inTime, LocalTime outTime, String note) {}
+
+  public record AttendanceDayRequest(LocalDate day) {}
 
   public record AttendanceSiteView(
       String schoolName,
@@ -126,8 +146,21 @@ public final class HrmDtos {
       LocalTime outTime,
       String verificationDisclaimer) {}
 
+  public record CampusSiteView(
+      String schoolName,
+      double latitude,
+      double longitude,
+      int radiusMeters,
+      boolean saved,
+      Instant updatedAt,
+      String updatedBy) {}
+
+  public record CampusSiteRequest(String schoolName, Double latitude, Double longitude, Integer radiusMeters) {}
+
   public record ClockInRequest(
       Double latitude, Double longitude, String wifiHandshakeToken, String reportedWifiSsid) {}
+
+  public record ClockOutRequest(Double latitude, Double longitude) {}
 
   public record WifiHandshakeRequest(String reportedWifiSsid, String clientPlatform) {}
 
@@ -157,7 +190,84 @@ public final class HrmDtos {
       String managerName,
       boolean adminOverride,
       List<LeaveDayView> days,
-      List<LeaveAuditView> history) {}
+      List<LeaveAuditView> history,
+      String duration,
+      String contactDetails,
+      String handoverNotes) {}
+
+  public record AdminOverview(
+      int totalEmployees,
+      int presentToday,
+      int absentToday,
+      int onLeaveToday,
+      int lateArrivals,
+      int earlyDepartures,
+      int pendingLeave,
+      int missingPunches,
+      int weeklyOffs,
+      int holidaysToday,
+      List<AdminAttendanceRow> today,
+      List<LeaveView> pendingRequests,
+      List<LeaveView> onLeave,
+      List<LeaveView> upcomingLeaves,
+      List<DepartmentStat> departments) {}
+
+  public record DepartmentStat(String department, int employees, int present, int onLeave, int absent) {}
+
+  public record AdminAttendanceRow(
+      UUID personId,
+      String publicId,
+      String name,
+      String role,
+      String department,
+      String designation,
+      LocalTime inTime,
+      LocalTime outTime,
+      int workedMinutes,
+      String status,
+      String source) {}
+
+  public record DailyAttendanceBoard(LocalDate day, int present, int absent, int onLeave, int late, List<AdminAttendanceRow> rows) {}
+
+  public record MonthlyRegister(
+      int year,
+      int month,
+      List<LocalDate> days,
+      List<MonthlyEmployeeRow> employees) {}
+
+  public record MonthlyEmployeeRow(
+      UUID personId,
+      String name,
+      String department,
+      String designation,
+      List<String> codes,
+      int present,
+      int absent,
+      int leave,
+      int late,
+      int weeklyOff,
+      int holiday,
+      int percent) {}
+
+  public record LeaveCalendarBoard(int year, int month, List<LeaveCalendarDay> days) {}
+
+  public record LeaveCalendarDay(LocalDate day, int approved, int pending, List<LeaveView> items) {}
+
+  public record AttendanceCorrectionView(
+      UUID id,
+      UUID personId,
+      String personName,
+      LocalDate day,
+      LocalTime requestedIn,
+      LocalTime requestedOut,
+      String reason,
+      String status,
+      String adminRemarks,
+      Instant createdAt) {}
+
+  public record AttendanceCorrectionRequest(LocalDate day, LocalTime requestedIn, LocalTime requestedOut, String reason) {}
+
+  public record CorrectionDecisionRequest(String status, String remarks) {}
 
   public record LeaveAdminBoard(
       boolean canOverride,

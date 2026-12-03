@@ -9,6 +9,12 @@ const _objectiveTypes = ['Individual', 'Business', 'Department'];
 const _statuses = ['Not started', 'On track', 'At risk', 'Closed', 'Needs attention'];
 const _visibility = ['Individual', 'Team'];
 
+int _asInt(dynamic value, [int fallback = 0]) {
+  if (value is int) return value;
+  if (value is num) return value.round();
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
 class HrmPerformancePane extends ConsumerStatefulWidget {
   const HrmPerformancePane({
     super.key,
@@ -133,7 +139,7 @@ class _HrmPerformancePaneState extends ConsumerState<HrmPerformancePane> {
 
   Widget _objectivesBody() {
     final filtered = filteredObjectives();
-    final avg = widget.board['averageProgress'] as int? ?? 0;
+    final avg = _asInt(widget.board['averageProgress']);
     final grouped = <String, List<Map<String, dynamic>>>{};
     for (final row in filtered) {
       final key = row['timeframe']?.toString() ?? '—';
@@ -143,16 +149,18 @@ class _HrmPerformancePaneState extends ConsumerState<HrmPerformancePane> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const Text('My Objectives', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 12),
             DropdownButton<String>(
               value: timeframes.contains(timeframe) ? timeframe : 'All',
+              isDense: true,
               items: [for (final t in timeframes) DropdownMenuItem(value: t, child: Text(t == 'All' ? 'Active timeframes' : t))],
               onChanged: (value) => setState(() => timeframe = value ?? 'All'),
             ),
-            const Spacer(),
             FilledButton.icon(
               onPressed: openObjectiveForm,
               icon: const Icon(Icons.add),
@@ -183,13 +191,16 @@ class _HrmPerformancePaneState extends ConsumerState<HrmPerformancePane> {
               options: const ['All', ..._statuses],
               onChanged: (v) => setState(() => statusFilter = v),
             ),
-            SizedBox(
-              width: 220,
-              child: AppTextField(
-                label: 'Search',
-                controller: searchCtrl,
-                prefixIconData: Icons.search,
-                onChanged: (v) => setState(() => search = v),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220, minWidth: 160),
+              child: SizedBox(
+                width: 220,
+                child: AppTextField(
+                  label: 'Search',
+                  controller: searchCtrl,
+                  prefixIconData: Icons.search,
+                  onChanged: (v) => setState(() => search = v),
+                ),
               ),
             ),
             IconButton(
@@ -228,11 +239,11 @@ class _HrmPerformancePaneState extends ConsumerState<HrmPerformancePane> {
                   spacing: 16,
                   runSpacing: 8,
                   children: [
-                    _StatusLegend(label: 'Not started', count: widget.board['notStarted'] ?? 0, color: const Color(0xFF9AA3AD)),
-                    _StatusLegend(label: 'On track', count: widget.board['onTrack'] ?? 0, color: const Color(0xFF22A06B)),
-                    _StatusLegend(label: 'At risk', count: widget.board['atRisk'] ?? 0, color: const Color(0xFFE34935)),
-                    _StatusLegend(label: 'Closed', count: widget.board['closed'] ?? 0, color: const Color(0xFF1D7AFC)),
-                    _StatusLegend(label: 'Needs attention', count: widget.board['needsAttention'] ?? 0, color: const Color(0xFFE2B203)),
+                    _StatusLegend(label: 'Not started', count: _asInt(widget.board['notStarted']), color: const Color(0xFF9AA3AD)),
+                    _StatusLegend(label: 'On track', count: _asInt(widget.board['onTrack']), color: const Color(0xFF22A06B)),
+                    _StatusLegend(label: 'At risk', count: _asInt(widget.board['atRisk']), color: const Color(0xFFE34935)),
+                    _StatusLegend(label: 'Closed', count: _asInt(widget.board['closed']), color: const Color(0xFF1D7AFC)),
+                    _StatusLegend(label: 'Needs attention', count: _asInt(widget.board['needsAttention']), color: const Color(0xFFE2B203)),
                   ],
                 ),
               ),
@@ -267,7 +278,7 @@ class _HrmPerformancePaneState extends ConsumerState<HrmPerformancePane> {
 
   int _yearProgress(List<Map<String, dynamic>> rows) {
     if (rows.isEmpty) return 0;
-    final sum = rows.fold<int>(0, (a, r) => a + (r['progressPercent'] as int? ?? 0));
+    final sum = rows.fold<int>(0, (a, r) => a + _asInt(r['progressPercent']));
     return (sum / rows.length).round();
   }
 }
@@ -345,10 +356,11 @@ class _ObjectiveFormDialogState extends ConsumerState<_ObjectiveFormDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
     return Dialog(
-      insetPadding: const EdgeInsets.all(24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 720),
+        constraints: BoxConstraints(maxWidth: 640, maxHeight: height * 0.9),
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -481,8 +493,8 @@ class _ObjectiveRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final progress = row['progressPercent'] as int? ?? 0;
-    final target = row['targetPercent'] as int? ?? 100;
+    final progress = _asInt(row['progressPercent']);
+    final target = _asInt(row['targetPercent'], 100);
     final due = row['dueDate']?.toString() ?? '';
     final status = row['status']?.toString() ?? '';
     return Card(

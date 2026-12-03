@@ -79,6 +79,15 @@ public class HrmLeaveRequest {
   @Column(length = 160)
   private String lastActorName;
 
+  @Column(length = 20)
+  private String duration;
+
+  @Column(length = 80)
+  private String contactDetails;
+
+  @Column(length = 500)
+  private String handoverNotes;
+
   @Column(nullable = false)
   private Instant createdAt;
 

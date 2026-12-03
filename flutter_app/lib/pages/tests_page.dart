@@ -7,9 +7,12 @@ import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'question_paper.dart';
+import 'student_home_dashboard.dart';
 
 class TestsPage extends ConsumerStatefulWidget {
-  const TestsPage({super.key});
+  const TestsPage({super.key, this.embeddedInStudentShell = false});
+
+  final bool embeddedInStudentShell;
 
   @override
   ConsumerState<TestsPage> createState() => _TestsPageState();
@@ -111,18 +114,7 @@ class _TestsPageState extends ConsumerState<TestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: fairylandAppBar(
-        context,
-        title: staff ? 'Create Test' : 'Start test',
-        actions: [
-          if (staff) IconButton(tooltip: 'New test', onPressed: () async {
-            await context.push('/tests/new');
-            await load();
-          }, icon: const Icon(Icons.add)),
-        ],
-      ),
-      body: loading
+    final body = loading
           ? const Center(child: CircularProgressIndicator())
           : error != null
               ? EmptyView(title: error!)
@@ -187,7 +179,46 @@ class _TestsPageState extends ConsumerState<TestsPage> {
                             ),
                     ),
                   ],
+                );
+
+    if (widget.embeddedInStudentShell) {
+      return ColoredBox(
+        color: staff ? const Color(0xFFF8FAFC) : StudentCoachColors.pageBg,
+        child: Column(
+          children: [
+            if (staff)
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      await context.push('/tests/new');
+                      await load();
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('New test'),
+                  ),
                 ),
+              ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: fairylandAppBar(
+        context,
+        title: staff ? 'Create Test' : 'Start test',
+        actions: [
+          if (staff) IconButton(tooltip: 'New test', onPressed: () async {
+            await context.push('/tests/new');
+            await load();
+          }, icon: const Icon(Icons.add)),
+        ],
+      ),
+      body: body,
     );
   }
 }

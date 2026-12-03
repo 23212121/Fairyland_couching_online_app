@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
   boolean existsByCourseIdAndStudentId(UUID courseId, UUID studentId);
 
+  java.util.Optional<Enrollment> findByCourseIdAndStudentId(UUID courseId, UUID studentId);
+
   boolean existsByPaymentId(UUID paymentId);
 
   List<Enrollment> findByStudentId(UUID studentId);

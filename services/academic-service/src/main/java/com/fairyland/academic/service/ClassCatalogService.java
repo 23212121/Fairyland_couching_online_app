@@ -25,7 +25,9 @@ import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectTeacherLine;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
+import com.fairyland.academic.dto.ClassCatalogDtos.PromoteStudentRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
+import com.fairyland.academic.repo.StudentEnrollmentRepository;
 import com.fairyland.academic.repo.SchoolExtraClassRepository;
 import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
@@ -66,6 +68,7 @@ public class ClassCatalogService {
   private final SectionEnrollmentRepository enrollments;
   private final SectionSubjectTeacherRepository subjectTeachers;
   private final StudentRecordRepository studentRecords;
+  private final StudentEnrollmentRepository studentEnrollments;
   private final SchoolExtraClassRepository extraClasses;
   private final IdentityClient identity;
 
@@ -78,6 +81,7 @@ public class ClassCatalogService {
       SectionEnrollmentRepository enrollments,
       SectionSubjectTeacherRepository subjectTeachers,
       StudentRecordRepository studentRecords,
+      StudentEnrollmentRepository studentEnrollments,
       SchoolExtraClassRepository extraClasses,
       IdentityClient identity) {
     this.classes = classes;
@@ -87,15 +91,96 @@ public class ClassCatalogService {
     this.enrollments = enrollments;
     this.subjectTeachers = subjectTeachers;
     this.studentRecords = studentRecords;
+    this.studentEnrollments = studentEnrollments;
     this.extraClasses = extraClasses;
     this.identity = identity;
   }
 
+  public record TeacherAssignmentScope(
+      boolean fullAccess, Set<UUID> classIds, Set<UUID> sectionIds, Set<UUID> subjectIds) {
+    public static TeacherAssignmentScope all() {
+      return new TeacherAssignmentScope(true, Set.of(), Set.of(), Set.of());
+    }
+
+    public boolean allowsClass(UUID id) {
+      return fullAccess || (id != null && classIds.contains(id));
+    }
+
+    public boolean allowsSection(UUID id) {
+      return fullAccess || (id != null && sectionIds.contains(id));
+    }
+
+    public boolean allowsSubject(UUID id) {
+      return fullAccess || (id != null && subjectIds.contains(id));
+    }
+  }
+
+  public TeacherAssignmentScope assignmentScope(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    if (user.role().isAdmin()) {
+      return TeacherAssignmentScope.all();
+    }
+    Set<UUID> sectionIds = new HashSet<>();
+    Set<UUID> classIds = new HashSet<>();
+    Set<UUID> subjectIds = new HashSet<>();
+    for (SchoolGradeSection section : sections.findByClassTeacherId(user.id())) {
+      sectionIds.add(section.getId());
+      classIds.add(section.getClassId());
+    }
+    for (SectionSubjectTeacher link : subjectTeachers.findByTeacherId(user.id())) {
+      sectionIds.add(link.getSectionId());
+      subjectIds.add(link.getSubjectId());
+      sections.findById(link.getSectionId()).ifPresent(s -> classIds.add(s.getClassId()));
+    }
+    for (SchoolGradeSubject subject : subjects.findByDefaultTeacherId(user.id())) {
+      subjectIds.add(subject.getId());
+      classIds.add(subject.getClassId());
+      List<SectionSubjectTeacher> links = subjectTeachers.findBySubjectId(subject.getId());
+      if (links.isEmpty()) {
+        for (SchoolGradeSection section : sections.findByClassIdOrderByNameAsc(subject.getClassId())) {
+          sectionIds.add(section.getId());
+        }
+      } else {
+        for (SectionSubjectTeacher link : links) {
+          if (user.id().equals(link.getTeacherId())) {
+            sectionIds.add(link.getSectionId());
+          }
+        }
+      }
+    }
+    return new TeacherAssignmentScope(false, classIds, sectionIds, subjectIds);
+  }
+
+  public Set<UUID> assignedStudentUserIds(AuthenticatedUser user) {
+    TeacherAssignmentScope scope = assignmentScope(user);
+    if (scope.fullAccess()) {
+      return null;
+    }
+    Set<UUID> ids = new HashSet<>();
+    for (UUID sectionId : scope.sectionIds()) {
+      enrollments.findBySectionIdAndStatus(sectionId, "ACTIVE").forEach(e -> ids.add(e.getStudentUserId()));
+    }
+    return ids;
+  }
+
+  private void requireAssignedClass(TeacherAssignmentScope scope, UUID classId) {
+    if (!scope.allowsClass(classId)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This class is not assigned to you");
+    }
+  }
+
+  private void requireAssignedSection(TeacherAssignmentScope scope, UUID sectionId) {
+    if (!scope.allowsSection(sectionId)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This section is not assigned to you");
+    }
+  }
+
   public DashboardView dashboard(AuthenticatedUser user) {
     AccessGuard.requireTeacherOrAdmin(user);
-    Map<UUID, String> teacherNames = teacherNames();
+    TeacherAssignmentScope scope = assignmentScope(user);
     List<SchoolGradeClass> all = classes.findAllByOrderByAcademicYearDescNameAsc().stream()
         .filter(c -> !"ARCHIVED".equals(c.getStatus()))
+        .filter(c -> scope.allowsClass(c.getId()))
         .toList();
     int totalStudents = 0;
     Set<UUID> teacherIds = new HashSet<>();
@@ -103,7 +188,9 @@ public class ClassCatalogService {
     List<ClassStudentBar> bars = new ArrayList<>();
     List<IncompleteAssignmentRow> incomplete = new ArrayList<>();
     for (SchoolGradeClass grade : all) {
-      var gradeSections = sections.findByClassIdOrderByNameAsc(grade.getId());
+      var gradeSections = sections.findByClassIdOrderByNameAsc(grade.getId()).stream()
+          .filter(s -> scope.allowsSection(s.getId()))
+          .toList();
       int classStudents = 0;
       for (SchoolGradeSection section : gradeSections) {
         int count = (int) enrollments.countBySectionIdAndStatus(section.getId(), "ACTIVE");
@@ -122,7 +209,7 @@ public class ClassCatalogService {
       bars.add(new ClassStudentBar(grade.getName(), classStudents));
     }
     List<RecentClassRow> recent = all.stream()
-        .sorted(Comparator.comparing(SchoolGradeClass::getUpdatedAt).reversed())
+        .sorted(Comparator.comparing(SchoolGradeClass::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
         .limit(5)
         .map(c -> new RecentClassRow(c.getId(), c.getName(), c.getAcademicYear(), c.getUpdatedAt()))
         .toList();
@@ -143,6 +230,7 @@ public class ClassCatalogService {
       String status,
       boolean includeArchived) {
     AccessGuard.requireTeacherOrAdmin(user);
+    TeacherAssignmentScope scope = assignmentScope(user);
     List<SchoolGradeClass> rows = academicYear == null || academicYear.isBlank()
         ? classes.findAllByOrderByAcademicYearDescNameAsc()
         : classes.findByAcademicYearOrderByNameAsc(academicYear.trim());
@@ -151,10 +239,11 @@ public class ClassCatalogService {
     return rows.stream()
         .filter(c -> includeArchived || !"ARCHIVED".equals(c.getStatus()))
         .filter(c -> statusFilter == null || statusFilter.equals(c.getStatus()))
+        .filter(c -> scope.allowsClass(c.getId()))
         .filter(c -> q.isEmpty()
             || c.getName().toLowerCase().contains(q)
             || c.getCode().toLowerCase().contains(q))
-        .map(this::classView)
+        .map(c -> classView(c, scope))
         .toList();
   }
 
@@ -274,14 +363,19 @@ public class ClassCatalogService {
 
   public GradeClassView getClass(AuthenticatedUser user, UUID id) {
     AccessGuard.requireTeacherOrAdmin(user);
-    return classView(requireClass(id));
+    TeacherAssignmentScope scope = assignmentScope(user);
+    requireAssignedClass(scope, id);
+    return classView(requireClass(id), scope);
   }
 
   public List<SectionView> listSections(AuthenticatedUser user, UUID classId) {
     AccessGuard.requireTeacherOrAdmin(user);
+    TeacherAssignmentScope scope = assignmentScope(user);
+    requireAssignedClass(scope, classId);
     SchoolGradeClass grade = requireClass(classId);
     Map<UUID, String> teachers = teacherNames();
     return sections.findByClassIdOrderByNameAsc(classId).stream()
+        .filter(s -> scope.allowsSection(s.getId()))
         .map(s -> sectionView(grade, s, teachers))
         .toList();
   }
@@ -311,21 +405,26 @@ public class ClassCatalogService {
 
   public List<SubjectView> listSubjects(AuthenticatedUser user, UUID classId) {
     AccessGuard.requireTeacherOrAdmin(user);
+    TeacherAssignmentScope scope = assignmentScope(user);
+    requireAssignedClass(scope, classId);
     SchoolGradeClass grade = requireClass(classId);
     Map<UUID, String> names = teacherNames();
     Map<UUID, UUID> teacherBySubject = teacherBySubject();
     return subjects.findByClassIdOrderBySubjectNameAsc(classId).stream()
+        .filter(s -> scope.allowsSubject(s.getId()))
         .map(s -> subjectView(grade, s, names, teacherBySubject))
         .toList();
   }
 
   public List<SubjectView> listAllSubjects(AuthenticatedUser user) {
     AccessGuard.requireTeacherOrAdmin(user);
+    TeacherAssignmentScope scope = assignmentScope(user);
     Map<UUID, SchoolGradeClass> grades = classes.findAll().stream()
         .collect(Collectors.toMap(SchoolGradeClass::getId, g -> g));
     Map<UUID, String> names = teacherNames();
     Map<UUID, UUID> teacherBySubject = teacherBySubject();
     return subjects.findAll().stream()
+        .filter(s -> scope.allowsSubject(s.getId()))
         .sorted(Comparator.comparing(SchoolGradeSubject::getSubjectName, String.CASE_INSENSITIVE_ORDER))
         .map(s -> {
           SchoolGradeClass grade = grades.get(s.getClassId());
@@ -383,9 +482,16 @@ public class ClassCatalogService {
       int page,
       int size) {
     AccessGuard.requireTeacherOrAdmin(user);
+    TeacherAssignmentScope scope = assignmentScope(user);
+    requireAssignedClass(scope, classId);
     SchoolGradeClass grade = requireClass(classId);
-    List<SchoolGradeSection> classSections = sections.findByClassIdOrderByNameAsc(classId);
+    List<SchoolGradeSection> classSections = sections.findByClassIdOrderByNameAsc(classId).stream()
+        .filter(s -> scope.allowsSection(s.getId()))
+        .toList();
     if (classSections.isEmpty()) {
+      return new PagedClassEnrollments(List.of(), page, size, 0, 0);
+    }
+    if (sectionId != null && !scope.allowsSection(sectionId)) {
       return new PagedClassEnrollments(List.of(), page, size, 0, 0);
     }
     List<UUID> sectionIds = classSections.stream().map(SchoolGradeSection::getId).toList();
@@ -498,8 +604,106 @@ public class ClassCatalogService {
     return enrollmentViewFixed(grade, to, moved);
   }
 
+  @Transactional
+  public EnrollmentView promoteStudent(AuthenticatedUser user, UUID enrollmentId, PromoteStudentRequest body) {
+    AccessGuard.requireAdmin(user);
+    SectionEnrollment row = enrollments.findById(enrollmentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Enrollment not found"));
+    if (!"ACTIVE".equals(row.getStatus())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Only an active enrollment can be promoted");
+    }
+    return moveToClass(row, requireClass(body.toClassId()), body.toSectionId(), "PROMOTED");
+  }
+
+  @Transactional
+  public List<EnrollmentView> promoteClass(AuthenticatedUser user, UUID classId, PromoteStudentRequest body) {
+    AccessGuard.requireAdmin(user);
+    SchoolGradeClass from = requireClass(classId);
+    SchoolGradeClass toClass = requireClass(body.toClassId());
+    if (from.getId().equals(toClass.getId())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a different class for promotion");
+    }
+    List<EnrollmentView> moved = new ArrayList<>();
+    for (SchoolGradeSection section : sections.findByClassIdOrderByNameAsc(from.getId())) {
+      UUID targetSection = body.toSectionId();
+      if (targetSection == null) {
+        targetSection = sections.findByClassIdOrderByNameAsc(toClass.getId()).stream()
+            .filter(item -> item.getName().equalsIgnoreCase(section.getName()))
+            .map(SchoolGradeSection::getId)
+            .findFirst()
+            .orElse(null);
+      }
+      for (SectionEnrollment row : enrollments.findBySectionIdAndStatus(section.getId(), "ACTIVE")) {
+        moved.add(moveToClass(row, toClass, targetSection, "PROMOTED"));
+      }
+    }
+    return moved;
+  }
+
+  @Transactional
+  public EnrollmentView withdrawStudent(AuthenticatedUser user, UUID enrollmentId) {
+    AccessGuard.requireAdmin(user);
+    SectionEnrollment row = enrollments.findById(enrollmentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Enrollment not found"));
+    row.setStatus("WITHDRAWN");
+    enrollments.save(row);
+    syncAdmissionEnrollment(row.getStudentUserId(), null, null, "WITHDRAWN");
+    SchoolGradeSection section = requireSection(row.getSectionId());
+    return enrollmentViewFixed(requireClass(section.getClassId()), section, row);
+  }
+
+  private EnrollmentView moveToClass(SectionEnrollment row, SchoolGradeClass toClass, UUID toSectionId, String oldStatus) {
+    SchoolGradeSection from = requireSection(row.getSectionId());
+    if (from.getClassId().equals(toClass.getId())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Student is already in that class. Use section transfer instead.");
+    }
+    SchoolGradeSection to = resolveTargetSection(toClass, toSectionId, from.getName());
+    int active = (int) enrollments.countBySectionIdAndStatus(to.getId(), "ACTIVE");
+    if (active >= to.getMaxCapacity()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Target section is at capacity");
+    }
+    row.setStatus(oldStatus);
+    enrollments.save(row);
+    SectionEnrollment moved = new SectionEnrollment();
+    moved.setSectionId(to.getId());
+    moved.setStudentUserId(row.getStudentUserId());
+    moved.setStatus("ACTIVE");
+    enrollments.save(moved);
+    syncAdmissionEnrollment(row.getStudentUserId(), toClass.getName(), to.getName(), "ACTIVE");
+    return enrollmentViewFixed(toClass, to, moved);
+  }
+
+  private SchoolGradeSection resolveTargetSection(SchoolGradeClass toClass, UUID toSectionId, String fromSectionName) {
+    List<SchoolGradeSection> targets = sections.findByClassIdOrderByNameAsc(toClass.getId());
+    if (targets.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Create a section in the next class first");
+    }
+    if (toSectionId != null) {
+      SchoolGradeSection chosen = requireSection(toSectionId);
+      if (!chosen.getClassId().equals(toClass.getId())) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "That section is not in the target class");
+      }
+      return chosen;
+    }
+    return targets.stream()
+        .filter(item -> item.getName().equalsIgnoreCase(fromSectionName))
+        .findFirst()
+        .orElse(targets.get(0));
+  }
+
+  private void syncAdmissionEnrollment(UUID studentUserId, String className, String sectionName, String status) {
+    studentRecords.findByUserId(studentUserId).ifPresent(student ->
+        studentEnrollments.findByStudentId(student.getId()).ifPresent(enrollment -> {
+          if (className != null) enrollment.setClassName(className);
+          if (sectionName != null) enrollment.setBatchName(sectionName);
+          if (status != null) enrollment.setEnrollmentStatus(status);
+          studentEnrollments.save(enrollment);
+        }));
+  }
+
   public List<EnrollmentView> listEnrollments(AuthenticatedUser user, UUID sectionId) {
     AccessGuard.requireTeacherOrAdmin(user);
+    requireAssignedSection(assignmentScope(user), sectionId);
     SchoolGradeSection section = requireSection(sectionId);
     SchoolGradeClass grade = requireClass(section.getClassId());
     return enrollments.findBySectionIdAndStatus(sectionId, "ACTIVE").stream()
@@ -509,6 +713,12 @@ public class ClassCatalogService {
 
   public List<TeacherOption> teachers(AuthenticatedUser user) {
     AccessGuard.requireTeacherOrAdmin(user);
+    if (!user.role().isAdmin()) {
+      return identity.byRole(Role.TEACHER).stream()
+          .filter(t -> t.id().equals(user.id()))
+          .map(t -> new TeacherOption(t.id(), t.fullName(), t.email()))
+          .toList();
+    }
     return identity.byRole(Role.TEACHER).stream()
         .map(t -> new TeacherOption(t.id(), t.fullName(), t.email()))
         .toList();
@@ -548,7 +758,13 @@ public class ClassCatalogService {
   }
 
   private GradeClassView classView(SchoolGradeClass row) {
-    var gradeSections = sections.findByClassIdOrderByNameAsc(row.getId());
+    return classView(row, TeacherAssignmentScope.all());
+  }
+
+  private GradeClassView classView(SchoolGradeClass row, TeacherAssignmentScope scope) {
+    var gradeSections = sections.findByClassIdOrderByNameAsc(row.getId()).stream()
+        .filter(s -> scope.allowsSection(s.getId()))
+        .toList();
     int students = 0;
     int classTeachers = 0;
     Set<UUID> teachers = new HashSet<>();

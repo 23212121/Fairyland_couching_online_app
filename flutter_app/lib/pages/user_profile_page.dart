@@ -6,6 +6,7 @@ import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import '../widgets/profile_menu_button.dart';
 import 'student_home_dashboard.dart';
 
 String profileInitial(Session session) {
@@ -133,43 +134,17 @@ class _ProfileTile extends StatelessWidget {
   }
 }
 
-/// Top-right avatar for app bars; opens [UserProfilePage].
-class UserProfileAvatarButton extends ConsumerWidget {
+/// Top-right avatar for app bars; opens Setting, My app setting, and Log out.
+class UserProfileAvatarButton extends StatelessWidget {
   const UserProfileAvatarButton({super.key, this.lightOnDarkHeader = false});
 
   final bool lightOnDarkHeader;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(sessionProvider);
-    final initial = profileInitial(session);
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => context.push('/profile'),
-          customBorder: const CircleBorder(),
-          child: Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: lightOnDarkHeader ? Colors.white : StudentCoachColors.header, width: 2),
-            ),
-            child: CircleAvatar(
-              radius: 17,
-              backgroundColor: lightOnDarkHeader ? Colors.white : StudentCoachColors.header,
-              child: Text(
-                initial,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13,
-                  color: lightOnDarkHeader ? StudentCoachColors.header : Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      child: ProfileMenuButton(light: lightOnDarkHeader),
     );
   }
 }

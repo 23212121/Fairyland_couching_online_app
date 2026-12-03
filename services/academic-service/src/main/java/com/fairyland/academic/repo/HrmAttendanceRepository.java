@@ -13,4 +13,8 @@ public interface HrmAttendanceRepository extends JpaRepository<HrmAttendance, UU
   List<HrmAttendance> findByPersonIdOrderByDayDesc(UUID personId);
 
   List<HrmAttendance> findByDayGreaterThanEqual(LocalDate day);
+
+  List<HrmAttendance> findByDay(LocalDate day);
+
+  List<HrmAttendance> findByDayBetween(LocalDate start, LocalDate end);
 }

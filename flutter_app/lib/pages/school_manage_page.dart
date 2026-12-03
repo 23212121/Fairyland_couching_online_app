@@ -6,6 +6,7 @@ import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'school/school_theme.dart';
 
 class SchoolManagePage extends ConsumerStatefulWidget {
   const SchoolManagePage({super.key, required this.kind, this.initialSection, this.embeddedInSchoolManage = false});
@@ -54,12 +55,31 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
       error = null;
     });
     try {
-      final loaded = await ref.read(apiProvider).users(role: teacher ? 'TEACHER' : 'STUDENT');
+      final session = ref.read(sessionProvider);
+      var loaded = await ref.read(apiProvider).users(role: teacher ? 'TEACHER' : 'STUDENT');
+      if (teacher && !isAdmin(session.role)) {
+        loaded = loaded.where((item) => item['id']?.toString() == session.userId).toList();
+        if (loaded.isEmpty && session.userId != null) {
+          loaded = [
+            {
+              'id': session.userId,
+              'fullName': session.fullName ?? 'Teacher',
+              'email': session.email,
+            },
+          ];
+        }
+      }
       if (!mounted) return;
       setState(() {
         people = loaded;
         loadingPeople = false;
+        if (teacher && !isAdmin(session.role) && loaded.length == 1) {
+          person = loaded.first;
+        }
       });
+      if (teacher && !isAdmin(session.role) && loaded.length == 1 && widget.initialSection != null && widget.initialSection!.isNotEmpty) {
+        await openSection(widget.initialSection!);
+      }
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -253,7 +273,13 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
                   _OptionRow(
                     labels: hrm ? const ['Attendance', 'Performance', 'Inbox', 'Salary'] : (teacher ? const ['HRM', 'Subject', 'Classes time'] : const ['Class', 'Attendance', 'Fees']),
                     selected: _selectedLabel(hrm),
-                    onPick: (label) => openSection(_sectionFor(label)),
+                    onPick: (label) {
+                      if (!isAdmin(role) && (label == 'Attendance' || label == 'Performance')) {
+                        context.go('${SchoolTheme.managePrefix}/${label == 'Attendance' ? 'attendance' : 'performance'}');
+                        return;
+                      }
+                      openSection(_sectionFor(label));
+                    },
                   ),
                   const SizedBox(height: 16),
                   if (error != null) EmptyView(title: error!),
@@ -266,7 +292,7 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
                         title: const Text('Open full HRM'),
                         subtitle: const Text('Attendance, leave, performance, and inbox for this teacher account'),
                         trailing: const Icon(Icons.open_in_new),
-                        onTap: () => context.push('/hrm/home'),
+                        onTap: () => context.go('${SchoolTheme.managePrefix}/attendance'),
                       ),
                     ),
                     const Padding(
@@ -315,7 +341,10 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
     );
   }
 
-  bool get _canAdd => person != null && const {'subject', 'time', 'attendance', 'performance', 'salary', 'class', 'fees'}.contains(section);
+  bool get _canAdd =>
+      isAdmin(ref.read(sessionProvider).role) &&
+      person != null &&
+      const {'subject', 'time', 'attendance', 'performance', 'salary', 'class', 'fees'}.contains(section);
 
   String _selectedLabel(bool hrm) {
     if (hrm && section == 'hrm') return '';
@@ -361,7 +390,9 @@ class _SchoolManagePageState extends ConsumerState<SchoolManagePage> {
           child: ListTile(
             title: Text(_title(row)),
             subtitle: Text(_subtitle(row)),
-            trailing: section == 'subject' || section == 'time' ? IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => remove(row['id'].toString())) : null,
+            trailing: _canAdd && (section == 'subject' || section == 'time')
+                ? IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => remove(row['id'].toString()))
+                : null,
           ),
         ),
     ];

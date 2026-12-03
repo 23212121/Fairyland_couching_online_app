@@ -45,7 +45,7 @@ public class ChatService {
 
   public record MessageView(UUID id, UUID courseId, UUID senderId, String senderName, String body, Instant sentAt) {}
 
-  public record NotificationView(UUID id, String title, String body, boolean read, Instant createdAt) {}
+  public record NotificationView(UUID id, String title, String body, boolean read, Instant createdAt, String type) {}
 
   public List<MessageView> history(AuthenticatedUser user, UUID courseId) {
     ensureMember(user, courseId);
@@ -86,7 +86,7 @@ public class ChatService {
       target = userId;
     }
     return notifications.findTop100ByUserIdOrderByCreatedAtDesc(target).stream()
-        .map(item -> new NotificationView(item.getId(), item.getTitle(), item.getBody(), item.isRead(), item.getCreatedAt()))
+        .map(item -> new NotificationView(item.getId(), item.getTitle(), item.getBody(), item.isRead(), item.getCreatedAt(), item.getType()))
         .toList();
   }
 

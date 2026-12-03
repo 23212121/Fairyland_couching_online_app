@@ -5,6 +5,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fairyland.common.AccessState;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
+import com.fairyland.common.events.DomainEvents;
+import com.fairyland.common.events.DomainEvents.VideoPublishedEvent;
+import com.fairyland.common.messaging.EventPublisher;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.storage.ObjectStorage;
 import com.fairyland.common.storage.StorageStatus;
@@ -55,6 +58,7 @@ public class MaterialService {
   private final CourseService courses;
   private final AccessService access;
   private final ObjectStorage storage;
+  private final EventPublisher events;
 
   @Autowired
   public MaterialService(
@@ -64,7 +68,8 @@ public class MaterialService {
       SubjectRepository subjects,
       CourseService courses,
       AccessService access,
-      ObjectStorage storage) {
+      ObjectStorage storage,
+      EventPublisher events) {
     this.materials = materials;
     this.storedFiles = storedFiles;
     this.folders = folders;
@@ -72,6 +77,7 @@ public class MaterialService {
     this.courses = courses;
     this.access = access;
     this.storage = storage;
+    this.events = events;
   }
 
   public List<MaterialResponse> list(AuthenticatedUser user, UUID subjectId) {
@@ -202,7 +208,26 @@ public class MaterialService {
       material.setCoverContentType(contentType(image));
       material.setCoverStoredFileId(coverRow.getId());
     }
-    return toResponse(materials.save(material));
+    Material saved = materials.save(material);
+    if (videoFile(filename, contentType(file))) {
+      List<UUID> recipients = new ArrayList<>(courses.recipientIds(subject.getCourseId()));
+      recipients.remove(user.id());
+      if (!recipients.isEmpty()) {
+        try {
+          events.publish(
+              DomainEvents.VIDEO_PUBLISHED,
+              new VideoPublishedEvent(
+                  saved.getId(),
+                  saved.getTitle(),
+                  subject.getTitle(),
+                  courseTitle(subject.getCourseId()),
+                  recipients));
+        } catch (Exception ignored) {
+          // Upload already saved; notification is best-effort.
+        }
+      }
+    }
+    return toResponse(saved);
   }
 
   public Material open(AuthenticatedUser user, UUID id) {
@@ -332,6 +357,14 @@ public class MaterialService {
       return "IMAGE";
     }
     return "FILE";
+  }
+
+  private String courseTitle(UUID courseId) {
+    try {
+      return access.requireCourse(courseId).getTitle();
+    } catch (Exception ignored) {
+      return "Course";
+    }
   }
 
   static String safeName(String original) {

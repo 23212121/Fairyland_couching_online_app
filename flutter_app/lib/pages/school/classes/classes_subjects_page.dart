@@ -48,9 +48,11 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
         extraClassId = classId;
       });
       loadSubjects();
-      ref.read(apiProvider).users(role: 'STUDENT').then((users) {
-        if (mounted) setState(() => studentUsers = users);
-      }).catchError((_) {});
+      if (catalogAdmin) {
+        ref.read(apiProvider).users(role: 'STUDENT').then((users) {
+          if (mounted) setState(() => studentUsers = users);
+        }).catchError((_) {});
+      }
     });
   }
 
@@ -354,17 +356,24 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
           ] else if (loadingRows)
             const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
           else if (rows.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: EmptyView(title: 'No subjects', detail: 'Add a subject to define weekly workload. Timetable slots stay separate.'),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: EmptyView(
+                title: catalogAdmin ? 'No subjects' : 'No subjects assigned',
+                detail: catalogAdmin
+                    ? 'Add a subject to define weekly workload. Timetable slots stay separate.'
+                    : 'An administrator must assign you a subject or class teacher role first.',
+              ),
             )
           else
             for (final s in rows) ...[
               const SizedBox(height: 12),
               _subjectCard(s),
             ],
-          const SizedBox(height: 28),
-          _extraClassForm(),
+          if (catalogAdmin) ...[
+            const SizedBox(height: 28),
+            _extraClassForm(),
+          ],
           const SizedBox(height: 16),
           const Text('Extra class sessions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
           const SizedBox(height: 8),
@@ -383,7 +392,6 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
   Widget _header() {
     return LayoutBuilder(
       builder: (context, c) {
-        final narrow = c.maxWidth < 720;
         final title = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,28 +406,22 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
             ),
             const SizedBox(height: 6),
             Text(
-              'Academic year $_academicYear · Periods per week are workload, not timetable slots',
+              catalogAdmin
+                  ? 'Academic year $_academicYear · Periods per week are workload, not timetable slots'
+                  : 'Subjects assigned to you for $_academicYear. Other teachers’ subjects are hidden.',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
             ),
           ],
         );
-        final addBtn = FilledButton.icon(
-          onPressed: _addSubject,
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF111827),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add Subject'),
-        );
-        if (narrow) {
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [title, const SizedBox(height: 12), addBtn]);
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [Expanded(child: title), const SizedBox(width: 12), addBtn],
-        );
+        final addBtn = catalogAdmin
+            ? FilledButton.icon(
+                onPressed: _addSubject,
+                style: classesHeaderButtonStyle(),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add Subject'),
+              )
+            : null;
+        return classesHeaderBar(context: context, constraints: c, title: title, action: addBtn);
       },
     );
   }
@@ -516,6 +518,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
               return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: teacher), Expanded(child: hours)]);
             },
           ),
+          if (catalogAdmin) ...[
           const SizedBox(height: 14),
           Row(
             children: [
@@ -537,6 +540,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
               ),
             ],
           ),
+          ],
         ],
       ),
     );
@@ -770,6 +774,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
           const SizedBox(height: 4),
           Text('${row['sessionDate']}  ${row['startTime']}–${row['endTime']}  ·  ${row['teacherName']}  ·  ${row['purpose']}'),
           Text('Status $status · ${row['studentCount'] ?? 0} students', style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+          if (catalogAdmin) ...[
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -782,6 +787,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
               ],
             ],
           ),
+          ],
         ],
       ),
     );

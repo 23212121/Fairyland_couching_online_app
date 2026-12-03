@@ -22,6 +22,7 @@ class UploadVideoSession extends ChangeNotifier {
   String? sectionMenuId;
   String? subjectMenuId;
   String visibility = 'all';
+  bool notifyStudents = true;
   DateTime? publishAt;
   String workflowStatus = 'Draft';
   List<int>? thumbnailBytes;

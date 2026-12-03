@@ -70,7 +70,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
       await ref.read(apiProvider).login(email.text.trim(), password.text);
       if (!mounted) return;
-      context.go('/home');
+      context.go(signedInHomePath(ref.read(sessionProvider).role));
     } catch (error) {
 
       if (mounted) {

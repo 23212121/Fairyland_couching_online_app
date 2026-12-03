@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
+import '../router_utils.dart';
 import '../session.dart';
 import '../widgets.dart';
 
@@ -66,15 +67,13 @@ class _SupportInboxState extends ConsumerState<_SupportInbox> {
       if (student && !threads.any((row) => row['direct'] != true)) {'userName': 'Support team', 'direct': false, 'lastMessage': 'Message the school'},
       ...threads,
     ];
-    return Scaffold(
-      appBar: AppBar(backgroundColor: _green, foregroundColor: Colors.white, title: Text(student ? 'Chats' : 'Student chats')),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : error != null
-              ? EmptyView(title: error!)
-              : visible.isEmpty
-                  ? const EmptyView(title: 'No chats yet', detail: 'Open a student and choose Chat. The messages stay between you and that student.')
-                  : ListView.separated(
+    final body = loading
+        ? const Center(child: CircularProgressIndicator())
+        : error != null
+            ? EmptyView(title: error!)
+            : visible.isEmpty
+                ? const EmptyView(title: 'No chats yet', detail: 'Open a student and choose Chat. The messages stay between you and that student.')
+                : ListView.separated(
                       itemCount: visible.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, index) {
@@ -96,7 +95,28 @@ class _SupportInboxState extends ConsumerState<_SupportInbox> {
                           },
                         );
                       },
-                    ),
+                    );
+    if (inSchoolManageShell(context)) {
+      return ColoredBox(
+        color: Colors.white,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Text(
+                student ? 'Chats' : 'Student chats',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: _green, foregroundColor: Colors.white, title: Text(student ? 'Chats' : 'Student chats')),
+      body: body,
     );
   }
 }

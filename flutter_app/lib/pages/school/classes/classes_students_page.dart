@@ -36,9 +36,9 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     super.initState();
     loadCatalogBase().then((_) {
       if (!mounted) return;
-      _applyRouteParams();
+      setState(_applyRouteParams);
       reloadSections();
-      ref.read(apiProvider).users(role: 'STUDENT').then((users) {
+      loadStudentAccounts(ref.read(apiProvider), schoolWide: catalogAdmin).then((users) {
         if (mounted) setState(() => studentUsers = users);
       }).catchError((_) {});
     });
@@ -54,15 +54,14 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
   void _applyRouteParams() {
     final qp = GoRouterState.of(context).uri.queryParameters;
     final nextClass = qp['classId'];
-    final known = catalogClasses.any((c) => c['id']?.toString() == nextClass);
-    if (nextClass == null || nextClass.isEmpty) {
-      classId = null;
-    } else if (known) {
-      classId = nextClass;
-    } else {
-      classId = catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null;
-    }
-    sectionId = qp['sectionId'];
+    final knownClass = nextClass != null &&
+        nextClass.isNotEmpty &&
+        catalogClasses.any((c) => c['id']?.toString() == nextClass);
+    classId = knownClass
+        ? nextClass
+        : (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    final nextSection = qp['sectionId'];
+    sectionId = (nextSection != null && nextSection.isNotEmpty) ? nextSection : null;
   }
 
   @override
@@ -101,23 +100,18 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     });
     try {
       final api = ref.read(apiProvider);
-      if (classId != null) {
-        final secs = await api.classCatalogSections(classId!);
-        if (!mounted) return;
-        setState(() {
-          sections = secs;
-          if (sectionId != null && secs.isNotEmpty && !secs.any((s) => s['id']?.toString() == sectionId)) {
-            sectionId = null;
-          }
-        });
-      } else if (catalogClasses.isNotEmpty) {
+      if (catalogClasses.isNotEmpty) {
         final lists = await Future.wait([
           for (final c in catalogClasses)
             if (c['id'] != null) api.classCatalogSections(c['id'].toString()),
         ]);
         if (!mounted) return;
+        final secs = [for (final list in lists) ...list];
         setState(() {
-          sections = [for (final list in lists) ...list];
+          sections = secs;
+          if (sectionId != null && secs.isNotEmpty && !secs.any((s) => s['id']?.toString() == sectionId)) {
+            sectionId = null;
+          }
         });
       } else if (mounted) {
         setState(() => sections = []);
@@ -166,7 +160,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
       } catch (err) {
         lastErr = err;
       }
-      final rows = _mergeRows(catalogRows, manageRows);
+      final rows = _visibleRows(_mergeRows(catalogRows, manageRows));
       if (rows.isEmpty && lastErr != null) throw lastErr;
 
       if (!mounted) return;
@@ -210,6 +204,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
       if (fromCatalog) {
         existing['className'] = row['className'] ?? existing['className'];
         existing['sectionName'] = row['sectionName'] ?? existing['sectionName'];
+        existing['sectionId'] = row['sectionId'] ?? existing['sectionId'];
         existing['status'] = row['status'] ?? existing['status'];
         existing['studentName'] = row['studentName'] ?? existing['studentName'];
         existing['studentCode'] = row['studentCode'] ?? existing['studentCode'];
@@ -229,13 +224,21 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
       put(row, fromCatalog: true);
     }
     for (final row in manageRows) {
-      if (classId != null) {
-        final id = row['studentUserId']?.toString();
-        if (id == null || !byUser.containsKey(id)) continue;
-      }
       put(row, fromCatalog: false);
     }
     return byUser.values.toList();
+  }
+
+  List<Map<String, dynamic>> _visibleRows(List<Map<String, dynamic>> rows) {
+    if (sectionId != null) {
+      return rows.where((e) => e['sectionId']?.toString() == sectionId).toList();
+    }
+    if (classId == null) return rows;
+    return rows.where((e) {
+      final rowClassId = e['classId']?.toString();
+      if (rowClassId != null) return rowClassId == classId;
+      return e['sectionId'] != null;
+    }).toList();
   }
 
   Future<List<Map<String, dynamic>>> _searchManagement(Api api) async {
@@ -285,7 +288,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
       for (final id in ids)
         () async {
           try {
-            return await api.classCatalogStudentsPage(
+            final data = await api.classCatalogStudentsPage(
               id,
               sectionId: classId == id ? sectionId : (ids.length == 1 ? sectionId : null),
               status: statusFilter,
@@ -293,22 +296,32 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
               page: ids.length == 1 ? page : 0,
               size: ids.length == 1 ? _pageSize : 100,
             );
+            return {'classId': id, 'page': data};
           } catch (_) {
-            return <String, dynamic>{'content': <dynamic>[], 'totalElements': 0, 'totalPages': 0};
+            return {
+              'classId': id,
+              'page': <String, dynamic>{'content': <dynamic>[], 'totalElements': 0, 'totalPages': 0},
+            };
           }
         }(),
     ]);
     final merged = <Map<String, dynamic>>[];
     var elements = 0;
-    for (final data in pages) {
+    for (final entry in pages) {
+      final catalogClassId = entry['classId']?.toString();
+      final data = entry['page'] as Map<String, dynamic>;
       elements += (data['totalElements'] as num?)?.toInt() ?? 0;
-      merged.addAll(_asMaps(data['content'] ?? data['items']));
+      for (final row in _asMaps(data['content'] ?? data['items'])) {
+        merged.add({...row, if (catalogClassId != null) 'classId': catalogClassId});
+      }
     }
     if (sectionId != null && ids.length > 1) {
       merged.removeWhere((e) => e['sectionId']?.toString() != sectionId);
     }
     totalElements = ids.length == 1 ? elements : merged.length;
-    totalPages = ids.length == 1 ? ((pages.first['totalPages'] as num?)?.toInt() ?? 0) : (merged.isEmpty ? 0 : 1);
+    totalPages = ids.length == 1
+        ? (((pages.first['page'] as Map)['totalPages'] as num?)?.toInt() ?? 0)
+        : (merged.isEmpty ? 0 : 1);
     return [
       for (final row in merged)
         {
@@ -317,6 +330,8 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
           'studentName': row['studentName'] ?? 'Student',
           'studentCode': row['studentCode'],
           'className': row['className'],
+          'classId': row['classId'],
+          'sectionId': row['sectionId'],
           'sectionName': row['sectionName'],
           'status': row['status'] ?? 'ACTIVE',
           'paymentStatus': row['paymentStatus'] ?? 'PAID',
@@ -367,21 +382,61 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
   }
 
   Future<void> _addStudent() async {
-    final sid = sectionId;
-    if (sid != null) {
-      final sectionName = sections.where((s) => s['id']?.toString() == sid).map((s) => s['name']?.toString()).firstOrNull;
-      final ok = await showSectionEnrollStudentDialog(
-        context: context,
-        ref: ref,
-        sectionId: sid,
-        studentUsers: studentUsers,
-        sectionLabel: sectionName == null ? null : 'Section $sectionName',
-      );
-      if (ok && mounted) await loadEnrollments(resetPage: true);
+    if (sections.isEmpty && classId != null) {
+      showMessage(context, 'Create a section under Classes → Sections first, then assign students.');
       return;
     }
-    if (!mounted) return;
-    context.go('${SchoolTheme.managePrefix}/admission');
+    final sid = sectionId;
+    final sectionName = sid == null
+        ? null
+        : sections.where((s) => s['id']?.toString() == sid).map((s) => s['name']?.toString()).firstOrNull;
+    final ok = await showSectionEnrollStudentDialog(
+      context: context,
+      ref: ref,
+      sectionId: sid,
+      studentUsers: studentUsers,
+      sectionLabel: sectionName == null ? null : 'Section $sectionName',
+      catalogClasses: catalogClasses,
+      sections: sections,
+      initialClassId: classId,
+      catalogEnrollments: enrollments,
+      excludeUserIds: {
+        for (final row in enrollments)
+          if (sid != null && row['sectionId']?.toString() == sid) row['studentUserId']?.toString(),
+      }.whereType<String>().toSet(),
+    );
+    if (ok && mounted) await loadEnrollments(resetPage: true);
+  }
+
+  Future<void> _assignStudentSection(Map<String, dynamic> row) async {
+    if (sections.isEmpty) {
+      showMessage(context, 'Create a section under Classes → Sections first.');
+      return;
+    }
+    final userId = row['studentUserId']?.toString();
+    final named = [
+      if (userId != null)
+        {
+          'id': userId,
+          'fullName': row['studentName'] ?? 'Student',
+        },
+      ...studentUsers,
+    ];
+    final ok = await showSectionEnrollStudentDialog(
+      context: context,
+      ref: ref,
+      studentUsers: named,
+      catalogClasses: catalogClasses,
+      sections: sections,
+      initialClassId: classId ?? row['classId']?.toString(),
+      currentEnrollmentId: row['id']?.toString(),
+      currentSectionId: row['sectionId']?.toString(),
+      catalogEnrollments: enrollments,
+    );
+    if (ok && mounted) {
+      await loadEnrollments(resetPage: true);
+      if (mounted) showMessage(context, 'Student assigned to section.');
+    }
   }
 
   void _resetFilters() {
@@ -396,34 +451,70 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
   }
 
   void _viewProfile(Map<String, dynamic> row) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(row['studentName']?.toString() ?? 'Student'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Admission no. ${row['studentCode'] ?? '—'}'),
-            Text('Class / Section  ${_classSectionLabel(row)}'),
-            Text('Roll number  ${row['rollNumber'] ?? '—'}'),
-            Text('Status  ${_titleCase(row['status']?.toString())}'),
-            Text('Fee status  ${_titleCase(row['paymentStatus']?.toString())}'),
-            if (row['parentName'] != null) Text('Parent  ${row['parentName']} · ${row['parentPhone'] ?? ''}'),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.go('${SchoolTheme.managePrefix}/students');
-            },
-            child: const Text('Open profile'),
-          ),
-        ],
-      ),
+    final userId = row['studentUserId']?.toString() ?? row['userId']?.toString();
+    final recordId = row['sectionId'] == null ? row['id']?.toString() : null;
+    if (userId != null && userId.isNotEmpty) {
+      context.push('${SchoolTheme.managePrefix}/students/user/$userId');
+      return;
+    }
+    if (recordId != null && recordId.isNotEmpty) {
+      context.push('${SchoolTheme.managePrefix}/students/$recordId');
+      return;
+    }
+    showMessage(context, 'This student does not have a profile record yet.');
+  }
+
+  Future<void> _promoteStudent(Map<String, dynamic> row) async {
+    final enrollmentId = row['sectionId'] == null ? null : row['id']?.toString();
+    final fromClassId = row['classId']?.toString() ?? classId;
+    if (enrollmentId == null || fromClassId == null) {
+      showMessage(context, 'Open a class section to promote this student.');
+      return;
+    }
+    final target = await pickPromotionTarget(
+      fromClassId: fromClassId,
+      fromClassName: row['className']?.toString() ?? 'class',
     );
+    if (target == null) return;
+    try {
+      await ref.read(apiProvider).promoteClassCatalogEnrollment(
+            enrollmentId,
+            target.toClassId,
+            toSectionId: target.toSectionId,
+          );
+      if (mounted) {
+        showMessage(context, 'Student promoted');
+        await loadEnrollments(resetPage: true);
+      }
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
+  }
+
+  Future<void> _promoteClass() async {
+    if (classId == null) {
+      showMessage(context, 'Choose a class first');
+      return;
+    }
+    final current = catalogClasses.where((row) => row['id']?.toString() == classId).toList();
+    final target = await pickPromotionTarget(
+      fromClassId: classId!,
+      fromClassName: current.isEmpty ? 'class' : current.first['name']?.toString() ?? 'class',
+    );
+    if (target == null) return;
+    try {
+      final moved = await ref.read(apiProvider).promoteClassCatalogClass(
+            classId!,
+            target.toClassId,
+            toSectionId: target.toSectionId,
+          );
+      if (mounted) {
+        showMessage(context, moved.isEmpty ? 'No active students to promote' : 'Promoted ${moved.length} student${moved.length == 1 ? '' : 's'}');
+        await loadEnrollments(resetPage: true);
+      }
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
   }
 
   String _classSectionLabel(Map<String, dynamic> row) {
@@ -535,9 +626,13 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
               child: Center(child: CircularProgressIndicator()),
             )
           else if (enrollments.isEmpty)
-            const EmptyView(
+            EmptyView(
               title: 'No students',
-              detail: 'Add a student or pick another class/section.',
+              detail: sectionId != null
+                  ? 'No students in this section yet. Tap Add Student to enroll someone here.'
+                  : (classId != null
+                      ? 'No students in this class yet. Tap Add Student or choose All Classes.'
+                      : 'Add a student or pick another class/section.'),
             )
           else
             for (final row in enrollments) ...[
@@ -555,7 +650,6 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
   Widget _topBar(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
-        final narrow = c.maxWidth < 720;
         final title = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -570,35 +664,34 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
             ),
             const SizedBox(height: 6),
             Text(
-              'Academic Year $_academicYear · All enrolled students',
+              catalogAdmin
+                  ? 'Academic Year $_academicYear · All enrolled students'
+                  : 'Academic Year $_academicYear · Students in your assigned sections only',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
             ),
           ],
         );
-        final addBtn = FilledButton.icon(
-          onPressed: _addStudent,
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF111827),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add Student'),
-        );
-        if (narrow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [title, const SizedBox(height: 12), addBtn],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: title),
-            const SizedBox(width: 12),
-            addBtn,
-          ],
-        );
+        final addBtn = catalogAdmin
+            ? Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (classId != null)
+                    OutlinedButton.icon(
+                      onPressed: _promoteClass,
+                      icon: const Icon(Icons.upgrade, size: 18),
+                      label: const Text('Promote class'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: _addStudent,
+                    style: classesHeaderButtonStyle(),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add Student'),
+                  ),
+                ],
+              )
+            : null;
+        return classesHeaderBar(context: context, constraints: c, title: title, action: addBtn);
       },
     );
   }
@@ -656,59 +749,60 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
         LayoutBuilder(
           builder: (context, c) {
             final stacked = c.maxWidth < 640;
+            const allValue = '__all__';
             final classIds = {for (final item in catalogClasses) item['id']?.toString()};
-            final classValue = classIds.contains(classId) ? classId : null;
-            final classField = AppDropdownField<String?>(
+            final classValue = classIds.contains(classId) ? classId! : allValue;
+            final classField = AppDropdownField<String>(
               value: classValue,
               hint: const Text('All Classes'),
               items: [
-                const DropdownMenuItem(value: null, child: Text('All Classes')),
+                const DropdownMenuItem(value: allValue, child: Text('All Classes')),
                 for (final item in catalogClasses)
                   if (item['id'] != null)
                     DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? 'Class')),
               ],
               onChanged: (v) {
                 setState(() {
-                  classId = v;
+                  classId = (v == null || v == allValue) ? null : v;
                   sectionId = null;
                 });
                 reloadSections();
               },
             );
             final classSections = classId == null
-                ? const <Map<String, dynamic>>[]
+                ? sections
                 : sections.where((s) => s['classId']?.toString() == classId).toList();
             final sectionIds = {for (final s in classSections) s['id']?.toString()};
-            final sectionValue = sectionIds.contains(sectionId) ? sectionId : null;
-            final sectionField = AppDropdownField<String?>(
+            final sectionValue = sectionIds.contains(sectionId) ? sectionId! : allValue;
+            final sectionField = AppDropdownField<String>(
               value: sectionValue,
               hint: const Text('All Sections'),
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('All Sections')),
+                const DropdownMenuItem(value: allValue, child: Text('All Sections')),
                 for (final s in classSections)
                   if (s['id'] != null)
-                    DropdownMenuItem<String?>(
+                    DropdownMenuItem(
                       value: s['id'].toString(),
                       child: Text('Section ${s['name']}'),
                     ),
               ],
               onChanged: (v) {
-                setState(() => sectionId = v);
+                setState(() => sectionId = (v == null || v == allValue) ? null : v);
                 loadEnrollments(resetPage: true);
               },
             );
-            final statusField = AppDropdownField<String?>(
-              value: statusFilter,
+            final statusField = AppDropdownField<String>(
+              value: statusFilter ?? allValue,
               hint: const Text('All Statuses'),
               items: const [
-                DropdownMenuItem(value: null, child: Text('All Statuses')),
+                DropdownMenuItem(value: allValue, child: Text('All Statuses')),
                 DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
                 DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
                 DropdownMenuItem(value: 'TRANSFERRED', child: Text('Transferred')),
                 DropdownMenuItem(value: 'GRADUATED', child: Text('Graduated')),
               ],
               onChanged: (v) {
-                setState(() => statusFilter = v);
+                setState(() => statusFilter = (v == null || v == allValue) ? null : v);
                 loadEnrollments(resetPage: true);
               },
             );
@@ -870,19 +964,28 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
                   child: const Text('View Profile'),
                 ),
               ),
+              if (catalogAdmin) ...[
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () => context.go('${SchoolTheme.managePrefix}/admission'),
+                  onPressed: () => _assignStudentSection(row),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  child: const Text('Edit Student'),
+                  child: const Text('Assign section'),
                 ),
               ),
+              ],
             ],
           ),
+          if (catalogAdmin && row['sectionId'] != null && (row['status']?.toString() ?? 'ACTIVE').toUpperCase() == 'ACTIVE') ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () => _promoteStudent(row),
+              child: const Text('Promote to next class'),
+            ),
+          ],
         ],
       ),
     );

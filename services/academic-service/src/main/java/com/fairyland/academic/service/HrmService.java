@@ -12,7 +12,11 @@ import com.fairyland.academic.domain.HrmWifiChallenge;
 import com.fairyland.academic.domain.HrmWfhRequest;
 import com.fairyland.academic.dto.HrmDtos.AnnouncementRequest;
 import com.fairyland.academic.dto.HrmDtos.AttendanceSiteView;
+import com.fairyland.academic.dto.HrmDtos.CampusSiteRequest;
+import com.fairyland.academic.dto.HrmDtos.CampusSiteView;
+import com.fairyland.academic.domain.HrmSchoolSite;
 import com.fairyland.academic.dto.HrmDtos.ClockInRequest;
+import com.fairyland.academic.dto.HrmDtos.ClockOutRequest;
 import com.fairyland.academic.dto.HrmDtos.WifiHandshakeRequest;
 import com.fairyland.academic.dto.HrmDtos.WifiHandshakeResponse;
 import com.fairyland.academic.dto.HrmDtos.AnnouncementView;
@@ -51,6 +55,7 @@ import com.fairyland.academic.repo.HrmReviewRepository;
 import com.fairyland.academic.repo.HrmWifiChallengeRepository;
 import com.fairyland.academic.repo.HrmWfhRepository;
 import com.fairyland.academic.repo.HrmLeaveDayRepository;
+import com.fairyland.academic.repo.HrmSchoolSiteRepository;
 import com.fairyland.academic.domain.HrmLeaveDay;
 import com.fairyland.academic.util.ClientIpUtils;
 import com.fairyland.academic.util.GeoUtils;
@@ -99,6 +104,7 @@ public class HrmService {
   private final HrmWifiChallengeRepository wifiChallenges;
   private final HrmLeaveDayRepository leaveDays;
   private final HrmLeaveAdminService leaveAdmin;
+  private final HrmSchoolSiteRepository schoolSites;
   private final FairylandProperties properties;
 
   @Autowired
@@ -115,6 +121,7 @@ public class HrmService {
       HrmWifiChallengeRepository wifiChallenges,
       HrmLeaveDayRepository leaveDays,
       HrmLeaveAdminService leaveAdmin,
+      HrmSchoolSiteRepository schoolSites,
       FairylandProperties properties) {
     this.attendance = attendance;
     this.leave = leave;
@@ -128,6 +135,7 @@ public class HrmService {
     this.wifiChallenges = wifiChallenges;
     this.leaveDays = leaveDays;
     this.leaveAdmin = leaveAdmin;
+    this.schoolSites = schoolSites;
     this.properties = properties;
   }
 
@@ -166,19 +174,55 @@ public class HrmService {
   public AttendanceSiteView attendanceSite(AuthenticatedUser user) {
     staff(user);
     FairylandProperties.School site = properties.getSchool();
+    CampusFence campus = campus();
     HrmAttendance today = attendance.findByPersonIdAndDay(user.id(), LocalDate.now()).orElse(null);
     return new AttendanceSiteView(
-        site.getName(),
-        site.getLatitude(),
-        site.getLongitude(),
-        site.getRadiusMeters(),
+        campus.schoolName(),
+        campus.latitude(),
+        campus.longitude(),
+        campus.radiusMeters(),
         site.isWifiVerificationRequired(),
         allowedSsids(site),
         campusIpVerificationEnabled(site),
         today != null && today.getInTime() != null,
         today == null ? null : today.getInTime(),
         today == null ? null : today.getOutTime(),
-        "Server validates GPS and network (mobile Wi-Fi or web campus IP / approved network). Client checks can be spoofed; official attendance is recorded only after server verification.");
+        "Server validates GPS against the campus pin set by admin. Clock-in and clock-out work only inside that radius. Network checks can be spoofed on the client; official attendance is recorded only after server verification.");
+  }
+
+  public CampusSiteView campusSite(AuthenticatedUser user) {
+    AccessGuard.requireAdmin(user);
+    return campusView();
+  }
+
+  @Transactional
+  public CampusSiteView saveCampusSite(AuthenticatedUser user, CampusSiteRequest body) {
+    AccessGuard.requireAdmin(user);
+    if (body == null || body.latitude() == null || body.longitude() == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Latitude and longitude are required");
+    }
+    double lat = body.latitude();
+    double lng = body.longitude();
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid latitude and longitude");
+    }
+    int radius = body.radiusMeters() == null ? 100 : body.radiusMeters();
+    if (radius < 20 || radius > 2000) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Permitted radius must be between 20 and 2000 metres");
+    }
+    String name =
+        body.schoolName() == null || body.schoolName().isBlank()
+            ? properties.getSchool().getName()
+            : body.schoolName().trim();
+    HrmSchoolSite row = schoolSites.findFirstByOrderByUpdatedAtDesc().orElseGet(HrmSchoolSite::new);
+    row.setSchoolName(name);
+    row.setLatitude(lat);
+    row.setLongitude(lng);
+    row.setRadiusMeters(radius);
+    row.setUpdatedBy(
+        user.fullName() != null && !user.fullName().isBlank() ? user.fullName() : user.email());
+    schoolSites.save(row);
+    return campusView();
   }
 
   @Transactional
@@ -232,27 +276,14 @@ public class HrmService {
       throw new ApiException(HttpStatus.CONFLICT, "Already clocked in");
     }
     FairylandProperties.School site = properties.getSchool();
-    boolean mustValidateLocation = user.role() == Role.TEACHER || site.isStrictGeofence();
     Double lat = body == null ? null : body.latitude();
     Double lng = body == null ? null : body.longitude();
-    if (mustValidateLocation && (lat == null || lng == null)) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Location is required for clock-in");
-    }
-    boolean locationOk = true;
-    int distanceM = 0;
-    if (lat != null && lng != null) {
-      distanceM = (int) Math.round(GeoUtils.distanceMeters(lat, lng, site.getLatitude(), site.getLongitude()));
-      locationOk = distanceM <= site.getRadiusMeters();
-      row.setCheckInLatitude(lat);
-      row.setCheckInLongitude(lng);
-      row.setServerDistanceMeters(distanceM);
-      row.setLocationVerified(locationOk);
-    }
-    if (mustValidateLocation && !locationOk) {
-      throw new ApiException(
-          HttpStatus.BAD_REQUEST,
-          "You are outside the permitted school area (" + distanceM + " m from campus, limit " + site.getRadiusMeters() + " m)");
-    }
+    CampusFence campus = campus();
+    int distanceM = requireInsideCampus(lat, lng, campus, "Clock-in");
+    row.setCheckInLatitude(lat);
+    row.setCheckInLongitude(lng);
+    row.setServerDistanceMeters(distanceM);
+    row.setLocationVerified(true);
     boolean wifiOk = true;
     String ssid = body == null || body.reportedWifiSsid() == null ? null : body.reportedWifiSsid().trim();
     if (site.isWifiVerificationRequired()) {
@@ -275,20 +306,14 @@ public class HrmService {
     }
     row.setWifiVerified(wifiOk);
     row.setReportedWifiSsid(ssid);
-    row.setVerificationNote(
-        "loc="
-            + (locationOk ? "ok" : "fail")
-            + ",dist="
-            + distanceM
-            + "m,wifi="
-            + (wifiOk ? "ok" : "fail"));
+    row.setVerificationNote("loc=ok,dist=" + distanceM + "m,wifi=" + (wifiOk ? "ok" : "fail"));
     row.setInTime(LocalTime.now().withNano(0));
     row.setStatus("Present");
     return attendanceView(attendance.save(row));
   }
 
   @Transactional
-  public AttendanceView clockOut(AuthenticatedUser user) {
+  public AttendanceView clockOut(AuthenticatedUser user, ClockOutRequest body) {
     staff(user);
     HrmAttendance row = attendance.findByPersonIdAndDay(user.id(), LocalDate.now())
         .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Clock in first"));
@@ -298,7 +323,63 @@ public class HrmService {
     if (row.getOutTime() != null) {
       throw new ApiException(HttpStatus.CONFLICT, "Already clocked out");
     }
+    Double lat = body == null ? null : body.latitude();
+    Double lng = body == null ? null : body.longitude();
+    CampusFence campus = campus();
+    int distanceM = requireInsideCampus(lat, lng, campus, "Clock-out");
+    row.setCheckOutLatitude(lat);
+    row.setCheckOutLongitude(lng);
+    row.setCheckOutDistanceMeters(distanceM);
+    row.setCheckOutLocationVerified(true);
     row.setOutTime(LocalTime.now().withNano(0));
+    String note = row.getVerificationNote() == null ? "" : row.getVerificationNote() + "; ";
+    row.setVerificationNote(note + "outLoc=ok,outDist=" + distanceM + "m");
+    return attendanceView(attendance.save(row));
+  }
+
+  @Transactional
+  public AttendanceView markPresent(AuthenticatedUser user, LocalDate day) {
+    staff(user);
+    if (day == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Day is required");
+    }
+    if (day.isAfter(LocalDate.now())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot mark future days");
+    }
+    HrmAttendance row = attendance.findByPersonIdAndDay(user.id(), day).orElseGet(HrmAttendance::new);
+    row.setPersonId(user.id());
+    row.setDay(day);
+    row.setStatus("Present");
+    if (row.getInTime() == null) {
+      row.setInTime(LocalTime.of(10, 0));
+    }
+    return attendanceView(attendance.save(row));
+  }
+
+  @Transactional
+  public AttendanceView adjustLogs(AuthenticatedUser user, com.fairyland.academic.dto.HrmDtos.AttendanceAdjustRequest body) {
+    staff(user);
+    LocalDate day = requiredDate(body.day(), "Day is required");
+    if (day.isAfter(LocalDate.now())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot adjust future days");
+    }
+    LocalTime in = body.inTime();
+    LocalTime out = body.outTime();
+    if (in == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Clock-in time is required");
+    }
+    if (out != null && out.isBefore(in)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Clock-out must be after clock-in");
+    }
+    HrmAttendance row = attendance.findByPersonIdAndDay(user.id(), day).orElseGet(HrmAttendance::new);
+    row.setPersonId(user.id());
+    row.setDay(day);
+    row.setInTime(in.withNano(0));
+    row.setOutTime(out == null ? null : out.withNano(0));
+    row.setStatus("Present");
+    if (body.note() != null && !body.note().isBlank()) {
+      row.setVerificationNote(clean(body.note(), 500));
+    }
     return attendanceView(attendance.save(row));
   }
 
@@ -307,7 +388,7 @@ public class HrmService {
     List<HrmLeaveRequest> rows = mine(user);
     return new LeaveBoard(
         balances(user),
-        rows.stream().filter(row -> "Pending".equals(row.getStatus())).map(this::leaveView).toList(),
+        rows.stream().filter(row -> "Pending".equals(row.getStatus()) || "RevisionRequested".equals(row.getStatus()) || "CancelRequested".equals(row.getStatus())).map(this::leaveView).toList(),
         rows.stream().filter(row -> !"Pending".equals(row.getStatus())).map(this::leaveView).toList());
   }
 
@@ -320,7 +401,31 @@ public class HrmService {
     if (to.isBefore(from)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "To date must be on or after From date");
     }
-    int days = (int) ChronoUnit.DAYS.between(from, to) + 1;
+    String duration = body.duration() == null || body.duration().isBlank() ? "FULL" : body.duration().trim().toUpperCase();
+    if ("FIRST_HALF".equals(duration) || "SECOND_HALF".equals(duration)) {
+      if (!from.equals(to)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Half-day leave must be a single date");
+      }
+    }
+    Set<LocalDate> holidayDates = holidays.findAllByOrderByHolidayDateAsc().stream()
+        .map(HrmHoliday::getHolidayDate)
+        .filter(java.util.Objects::nonNull)
+        .collect(java.util.stream.Collectors.toSet());
+    int days = workingLeaveDays(from, to, holidayDates);
+    if (days == 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Those dates are weekly offs or holidays. Leave is not deducted for them.");
+    }
+    if ("FIRST_HALF".equals(duration) || "SECOND_HALF".equals(duration)) {
+      days = Math.max(1, days);
+    }
+    for (HrmLeaveRequest existing : mine(user)) {
+      if ("Cancelled".equals(existing.getStatus()) || "Rejected".equals(existing.getStatus()) || "Withdrawn".equals(existing.getStatus())) {
+        continue;
+      }
+      if (!existing.getToDate().isBefore(from) && !existing.getFromDate().isAfter(to)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "This overlaps an existing " + existing.getStatus().toLowerCase() + " leave request");
+      }
+    }
     BalanceView balance = balances(user).stream().filter(item -> item.leaveType().equals(type)).findFirst().orElseThrow();
     if (days > balance.available()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only " + balance.available() + " " + type + " days are available");
@@ -336,10 +441,23 @@ public class HrmService {
     row.setDepartment(HrmLeaveAdminService.departmentFor(user.role()));
     row.setPublicCode(leaveAdmin.nextCode());
     row.setReason(clean(body.reason(), 500));
+    row.setDuration(duration);
+    row.setContactDetails(clean(body.contactDetails(), 80));
+    row.setHandoverNotes(clean(body.handoverNotes(), 500));
     row.setStatus("Pending");
     HrmLeaveRequest saved = leave.save(row);
     leaveAdmin.onSubmitted(user, saved);
     return leaveView(saved);
+  }
+
+  private static int workingLeaveDays(LocalDate from, LocalDate to, Set<LocalDate> holidayDates) {
+    int count = 0;
+    for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
+      if (day.getDayOfWeek() == java.time.DayOfWeek.SATURDAY || day.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) continue;
+      if (holidayDates.contains(day)) continue;
+      count++;
+    }
+    return count;
   }
 
   @Transactional
@@ -538,7 +656,10 @@ public class HrmService {
     if (!owner && !user.role().isAdmin()) {
       throw new ApiException(HttpStatus.FORBIDDEN, "You can only cancel your own leave");
     }
-    if (!"Pending".equals(row.getStatus()) && !"Approved".equals(row.getStatus()) && !"PartiallyApproved".equals(row.getStatus())) {
+    if (!"Pending".equals(row.getStatus())
+        && !"Approved".equals(row.getStatus())
+        && !"PartiallyApproved".equals(row.getStatus())
+        && !"RevisionRequested".equals(row.getStatus())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only pending or approved leave can be cancelled");
     }
     LocalDate start = row.getApprovedFromDate() != null ? row.getApprovedFromDate() : row.getFromDate();
@@ -546,6 +667,12 @@ public class HrmService {
         && start != null
         && start.isBefore(LocalDate.now())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Past leave cannot be cancelled");
+    }
+    if (("Approved".equals(row.getStatus()) || "PartiallyApproved".equals(row.getStatus())) && owner && !user.role().isAdmin()) {
+      leaveAdmin.onCancelRequested(user, row);
+      row.setStatus("CancelRequested");
+      row.setApproverRemarks("Cancellation requested by employee");
+      return leaveView(leave.save(row));
     }
     leaveAdmin.onEmployeeCancel(user, row);
     row.setStatus("Cancelled");
@@ -614,7 +741,11 @@ public class HrmService {
   private List<BalanceView> balances(AuthenticatedUser user) {
     int year = LocalDate.now().getYear();
     List<HrmLeaveRequest> counted = mine(user).stream()
-        .filter(row -> "Approved".equals(row.getStatus()) || "Pending".equals(row.getStatus()) || "PartiallyApproved".equals(row.getStatus()))
+        .filter(row -> "Approved".equals(row.getStatus())
+            || "Pending".equals(row.getStatus())
+            || "PartiallyApproved".equals(row.getStatus())
+            || "RevisionRequested".equals(row.getStatus())
+            || "CancelRequested".equals(row.getStatus()))
         .toList();
     return policyRows().stream().map(policy -> {
       int used = 0;
@@ -628,7 +759,8 @@ public class HrmService {
           continue;
         }
         used += (int) dayRows.stream()
-            .filter(item -> "Approved".equals(item.getDayStatus()) || ("Requested".equals(item.getDayStatus()) && "Pending".equals(row.getStatus())))
+            .filter(item -> "Approved".equals(item.getDayStatus())
+                || ("Requested".equals(item.getDayStatus()) && ("Pending".equals(row.getStatus()) || "RevisionRequested".equals(row.getStatus()))))
             .count();
       }
       int quota = policy.getDays();
@@ -703,6 +835,72 @@ public class HrmService {
       throw new ApiException(HttpStatus.FORBIDDEN, "Only a teacher or administrator can open HRM");
     }
   }
+
+  private CampusFence campus() {
+    FairylandProperties.School yaml = properties.getSchool();
+    return schoolSites
+        .findFirstByOrderByUpdatedAtDesc()
+        .map(
+            row ->
+                new CampusFence(
+                    row.getSchoolName(),
+                    row.getLatitude(),
+                    row.getLongitude(),
+                    row.getRadiusMeters() == null ? yaml.getRadiusMeters() : row.getRadiusMeters(),
+                    true,
+                    row.getUpdatedAt(),
+                    row.getUpdatedBy()))
+        .orElseGet(
+            () ->
+                new CampusFence(
+                    yaml.getName(),
+                    yaml.getLatitude(),
+                    yaml.getLongitude(),
+                    yaml.getRadiusMeters(),
+                    false,
+                    null,
+                    null));
+  }
+
+  private CampusSiteView campusView() {
+    CampusFence fence = campus();
+    return new CampusSiteView(
+        fence.schoolName(),
+        fence.latitude(),
+        fence.longitude(),
+        fence.radiusMeters(),
+        fence.saved(),
+        fence.updatedAt(),
+        fence.updatedBy());
+  }
+
+  private static int requireInsideCampus(Double lat, Double lng, CampusFence campus, String action) {
+    if (lat == null || lng == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Location is required for " + action.toLowerCase(Locale.ROOT));
+    }
+    int distanceM = (int) Math.round(GeoUtils.distanceMeters(lat, lng, campus.latitude(), campus.longitude()));
+    if (distanceM > campus.radiusMeters()) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "You are outside the permitted school area ("
+              + distanceM
+              + " m from campus, limit "
+              + campus.radiusMeters()
+              + " m). "
+              + action
+              + " is allowed only at the location set by admin.");
+    }
+    return distanceM;
+  }
+
+  private record CampusFence(
+      String schoolName,
+      double latitude,
+      double longitude,
+      int radiusMeters,
+      boolean saved,
+      Instant updatedAt,
+      String updatedBy) {}
 
   private static List<String> allowedSsids(FairylandProperties.School site) {
     if (site.getAllowedWifiSsids() == null || site.getAllowedWifiSsids().isBlank()) {
@@ -799,7 +997,16 @@ public class HrmService {
         row.getStatus(),
         worked,
         SHIFT_MINUTES,
-        percent);
+        percent,
+        row.getCheckInLatitude(),
+        row.getCheckInLongitude(),
+        row.getServerDistanceMeters(),
+        row.getLocationVerified(),
+        row.getCheckOutLatitude(),
+        row.getCheckOutLongitude(),
+        row.getCheckOutDistanceMeters(),
+        row.getCheckOutLocationVerified(),
+        row.getVerificationNote());
   }
 
   private int workedMinutes(HrmAttendance row) {

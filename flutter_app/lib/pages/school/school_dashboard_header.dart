@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../session.dart';
 import 'school_theme.dart';
 
@@ -11,7 +12,6 @@ class SchoolDashboardHeader extends StatelessWidget {
     required this.selectedDate,
     required this.onPickDate,
     required this.onYearChanged,
-    this.onProfile,
   });
 
   final Session session;
@@ -20,14 +20,15 @@ class SchoolDashboardHeader extends StatelessWidget {
   final DateTime selectedDate;
   final VoidCallback onPickDate;
   final ValueChanged<String?> onYearChanged;
-  final VoidCallback? onProfile;
 
   @override
   Widget build(BuildContext context) {
     final name = session.fullName?.split(' ').first ?? 'Admin';
     final role = session.role == 'TEACHER' ? 'Teacher' : 'Admin';
     final dateLabel = '${selectedDate.day}/${selectedDate.month}/${selectedDate.year}';
-    return Container(
+    return SizedBox(
+      width: double.infinity,
+      child: Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -36,7 +37,10 @@ class SchoolDashboardHeader extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 900;
+          final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : MediaQuery.sizeOf(context).width;
+          final compact = width < 900;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -55,11 +59,15 @@ class SchoolDashboardHeader extends StatelessWidget {
                     ),
                   ),
                   if (!compact) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => context.go('/home'),
+                      icon: const Icon(Icons.cast_for_education_outlined, size: 18),
+                      label: const Text('Coaching home'),
+                    ),
+                    const SizedBox(width: 8),
                     _yearDropdown(),
                     const SizedBox(width: 8),
                     IconButton(onPressed: onPickDate, icon: const Icon(Icons.calendar_today_outlined), tooltip: 'Select date'),
-                    IconButton(onPressed: () {}, icon: Badge(label: const Text('3'), child: const Icon(Icons.notifications_outlined))),
-                    IconButton(onPressed: onProfile, icon: const Icon(Icons.account_circle_outlined)),
                   ],
                 ],
               ),
@@ -69,9 +77,13 @@ class SchoolDashboardHeader extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    OutlinedButton.icon(
+                      onPressed: () => context.go('/home'),
+                      icon: const Icon(Icons.cast_for_education_outlined, size: 18),
+                      label: const Text('Coaching'),
+                    ),
                     _yearDropdown(),
                     OutlinedButton.icon(onPressed: onPickDate, icon: const Icon(Icons.calendar_today_outlined, size: 18), label: const Text('Date')),
-                    IconButton(onPressed: () {}, icon: Badge(label: const Text('3'), child: const Icon(Icons.notifications_outlined))),
                   ],
                 ),
               ],
@@ -79,6 +91,7 @@ class SchoolDashboardHeader extends StatelessWidget {
           );
         },
       ),
+    ),
     );
   }
 

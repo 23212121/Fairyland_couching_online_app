@@ -58,6 +58,8 @@ public class SchoolDashboardService {
   private final StaffPerformanceRepository performance;
   private final ClassPeriodRepository periods;
   private final TeacherSubjectRepository subjects;
+  private final TeacherDashboardService teacherDashboard;
+  private final ClassCatalogService classCatalog;
 
   public SchoolDashboardService(
       IdentityClient identity,
@@ -69,7 +71,9 @@ public class SchoolDashboardService {
       StudentFeeAccountRepository feeAccounts,
       StaffPerformanceRepository performance,
       ClassPeriodRepository periods,
-      TeacherSubjectRepository subjects) {
+      TeacherSubjectRepository subjects,
+      TeacherDashboardService teacherDashboard,
+      ClassCatalogService classCatalog) {
     this.identity = identity;
     this.classes = classes;
     this.admissions = admissions;
@@ -80,17 +84,34 @@ public class SchoolDashboardService {
     this.performance = performance;
     this.periods = periods;
     this.subjects = subjects;
+    this.teacherDashboard = teacherDashboard;
+    this.classCatalog = classCatalog;
   }
 
   public DashboardView dashboard(AuthenticatedUser user, LocalDate date) {
     AccessGuard.requireTeacherOrAdmin(user);
     LocalDate day = date == null ? LocalDate.now() : date;
-    Set<UUID> studentIds = identity.byRole(Role.STUDENT).stream().map(UserInfo::id).collect(Collectors.toSet());
+    var teacher = teacherDashboard.build(user, day);
+    Set<UUID> studentIds;
+    if (teacher != null) {
+      studentIds = classCatalog.assignedStudentUserIds(user);
+      if (studentIds == null) {
+        studentIds = Set.of();
+      }
+    } else {
+      studentIds = identity.byRole(Role.STUDENT).stream().map(UserInfo::id).collect(Collectors.toSet());
+    }
     Set<UUID> teacherIds = identity.byRole(Role.TEACHER).stream().map(UserInfo::id).collect(Collectors.toSet());
-    DashboardCounts countRow = counts();
-    DashboardAttendance students = attendanceForGroup(day, studentIds, 82, 8, 6, 4);
-    DashboardAttendance teachers = attendanceForGroup(day, teacherIds, 85, 4, 6, 5);
-    DashboardFees feeRow = feeTotals();
+    DashboardCounts countRow = teacher == null
+        ? counts()
+        : new DashboardCounts(teacher.totalStudents(), 1, 0, teacher.assignedClassesToday());
+    DashboardAttendance students = teacher == null
+        ? attendanceForGroup(day, studentIds, 82, 8, 6, 4)
+        : realAttendance(day, studentIds);
+    DashboardAttendance teachers = teacher == null
+        ? attendanceForGroup(day, teacherIds, 85, 4, 6, 5)
+        : attendanceForGroup(day, Set.of(user.id()), 100, 0, 0, 0);
+    DashboardFees feeRow = teacher == null ? feeTotals() : emptyFees();
     return new DashboardView(
         countRow,
         summary(countRow, students, teachers, feeRow),
@@ -101,7 +122,44 @@ public class SchoolDashboardService {
         teachers,
         feeRow,
         examSummary(),
-        timetable());
+        timetable(user),
+        teacher);
+  }
+
+  private DashboardAttendance realAttendance(LocalDate today, Set<UUID> groupIds) {
+    int enrolledTotal = groupIds.size();
+    if (enrolledTotal == 0) {
+      return new DashboardAttendance(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+    List<StaffAttendance> todayRows =
+        attendance.findByDay(today).stream().filter(row -> groupIds.contains(row.getPersonId())).toList();
+    int present = (int) todayRows.stream().filter(StaffAttendance::isPresent).count();
+    int absent = (int) todayRows.stream().filter(row -> !row.isPresent()).count();
+    int pending = Math.max(0, enrolledTotal - todayRows.size());
+    return buildAttendance(enrolledTotal, present, absent, 0, pending, todayRows.size());
+  }
+
+  private static DashboardFees emptyFees() {
+    return new DashboardFees(
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        0,
+        0,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        BigDecimal.ZERO,
+        0,
+        0,
+        0);
   }
 
   private static String academicYear(LocalDate day) {
@@ -342,11 +400,13 @@ public class SchoolDashboardService {
         new DashboardSubjectBar("History", 74, 62, 66));
   }
 
-  private List<DashboardTimetableRow> timetable() {
-    List<ClassPeriod> all =
-        periods.findAll().stream().sorted(Comparator.comparing(ClassPeriod::getStartTime)).toList();
+  private List<DashboardTimetableRow> timetable(AuthenticatedUser user) {
+    List<ClassPeriod> source = user.role().isAdmin()
+        ? periods.findAll()
+        : periods.findByTeacherIdOrderByStartTimeAsc(user.id());
+    List<ClassPeriod> all = source.stream().sorted(Comparator.comparing(ClassPeriod::getStartTime)).toList();
     if (all.isEmpty()) {
-      return defaultTimetable();
+      return user.role().isAdmin() ? defaultTimetable() : List.of();
     }
     Map<String, List<ClassPeriod>> slots = new LinkedHashMap<>();
     for (ClassPeriod row : all) {

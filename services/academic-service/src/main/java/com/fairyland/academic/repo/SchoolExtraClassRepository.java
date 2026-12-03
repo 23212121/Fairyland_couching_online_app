@@ -13,5 +13,7 @@ public interface SchoolExtraClassRepository extends JpaRepository<SchoolExtraCla
 
   List<SchoolExtraClass> findByTeacherIdAndSessionDate(UUID teacherId, LocalDate sessionDate);
 
+  List<SchoolExtraClass> findByTeacherIdOrderBySessionDateDescStartTimeAsc(UUID teacherId);
+
   long countBySubjectId(UUID subjectId);
 }

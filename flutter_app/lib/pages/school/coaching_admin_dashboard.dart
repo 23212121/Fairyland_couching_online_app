@@ -218,19 +218,9 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
       _KpiCard(icon: Icons.menu_book_outlined, label: 'Total Courses', value: '$courseCount', trend: '+5%', color: const Color(0xFF8B5CF6)),
       _KpiCard(icon: Icons.videocam_outlined, label: 'Live Classes Today', value: '$liveToday', trend: '+33%', color: const Color(0xFFF97316)),
     ];
-    return LayoutBuilder(
-      builder: (context, c) {
-        final cols = c.maxWidth > 1000 ? 4 : (c.maxWidth > 600 ? 2 : 1);
-        return GridView.count(
-          crossAxisCount: cols,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: cols == 1 ? 2.6 : 1.55,
-          children: cards,
-        );
-      },
+    return ResponsiveTileGrid(
+      columnsForWidth: (w) => w > 1000 ? 4 : (w > 600 ? 2 : 1),
+      children: cards,
     );
   }
 
@@ -535,20 +525,16 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
     final actions = [
       _QuickAction('Add Student', Icons.person_add_alt_1_outlined, const Color(0xFF3B82F6), () => context.push('/school/admission')),
       _QuickAction('Add Teacher', Icons.person_add_outlined, const Color(0xFF22C55E), () => context.push('${SchoolTheme.managePrefix}/teachers?action=add')),
-      _QuickAction('Create Course', Icons.add_box_outlined, const Color(0xFF8B5CF6), () => context.push('/course-form')),
+      _QuickAction('Create Course', Icons.add_box_outlined, const Color(0xFF8B5CF6), () => context.push('/course-wizard')),
       _QuickAction('Schedule Class', Icons.event_outlined, const Color(0xFFF97316), () => context.push('/admin/schedule-class')),
       _QuickAction('Send Message', Icons.send_outlined, const Color(0xFFEC4899), () => context.push('/admin/broadcast')),
       _QuickAction('Generate Report', Icons.assessment_outlined, const Color(0xFF14B8A6), () => context.push('${SchoolTheme.managePrefix}/modules')),
     ];
     return SchoolDashCard(
       title: 'Quick Actions',
-      child: GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        childAspectRatio: 1.35,
+      child: ResponsiveTileGrid(
+        spacing: 10,
+        columnsForWidth: (w) => w > 520 ? 2 : 1,
         children: [
           for (final a in actions)
             Material(
@@ -557,13 +543,16 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: a.onTap,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(a.icon, color: a.color, size: 28),
-                    const SizedBox(height: 8),
-                    Text(a.label, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: a.color.withValues(alpha: 0.95))),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(a.icon, color: a.color, size: 28),
+                      const SizedBox(height: 8),
+                      Text(a.label, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: a.color.withValues(alpha: 0.95))),
+                    ],
+                  ),
                 ),
               ),
             ),

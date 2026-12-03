@@ -72,6 +72,11 @@ class CourseController {
     return courses.mine(CurrentUsers.require(request));
   }
 
+  @GetMapping("/api/me/course-library")
+  com.fairyland.academic.dto.AcademicDtos.CourseLibraryResponse library(HttpServletRequest request) {
+    return courses.library(CurrentUsers.require(request));
+  }
+
   @PostMapping("/api/courses")
   CourseDetail create(@Valid @RequestBody UpsertCourseRequest body, HttpServletRequest request) {
     return courses.create(CurrentUsers.require(request), body);
@@ -273,7 +278,14 @@ class InternalAcademicController {
   @GetMapping("/internal/courses/{id}")
   CourseInfo course(@PathVariable UUID id) {
     Course course = access.requireCourse(id);
-    return new CourseInfo(course.getId(), course.getTitle(), course.getPriceInr(), course.getStartAt(), course.getEndAt(), course.isPublished());
+    return new CourseInfo(
+        course.getId(),
+        course.getTitle(),
+        course.getPriceInr(),
+        course.getStartAt(),
+        course.getEndAt(),
+        course.isPublished(),
+        course.isFree());
   }
 
   @GetMapping("/internal/subjects/{id}")

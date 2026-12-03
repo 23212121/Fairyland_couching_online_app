@@ -82,14 +82,17 @@ public class PaymentService {
     if (!course.published()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This course is not open for enrollment");
     }
+    if (course.free() || course.priceInr() == null || course.priceInr().compareTo(BigDecimal.ZERO) <= 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This course is free. Open it from your subject library.");
+    }
     if (Instant.now().isAfter(course.endAt())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This course has ended");
     }
     AccessInfo access = academic.access(courseId, student.id(), student.role());
-    if (access.state().enrolled()) {
+    if (access.state() == AccessState.ACTIVE || access.state() == AccessState.NOT_STARTED) {
       throw new ApiException(HttpStatus.CONFLICT, "You already bought this course");
     }
-    if (access.state() != AccessState.NOT_ENROLLED) {
+    if (access.state() != AccessState.NOT_ENROLLED && access.state() != AccessState.ENDED) {
       throw new ApiException(HttpStatus.FORBIDDEN, "You cannot buy this course");
     }
     long paise = course.priceInr().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();

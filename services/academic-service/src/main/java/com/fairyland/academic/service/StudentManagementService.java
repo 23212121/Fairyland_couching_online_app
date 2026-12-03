@@ -5,17 +5,31 @@ import com.fairyland.academic.domain.StudentEnrollment;
 import com.fairyland.academic.domain.StudentFeeAccount;
 import com.fairyland.academic.domain.StudentGuardian;
 import com.fairyland.academic.domain.StudentRecord;
+import com.fairyland.academic.domain.SchoolGradeSection;
+import com.fairyland.academic.domain.SectionEnrollment;
+import com.fairyland.academic.dto.SchoolOpsDtos.AttendanceLine;
+import com.fairyland.academic.dto.SchoolOpsDtos.FeeLine;
+import com.fairyland.academic.dto.SchoolOpsDtos.PerformanceLine;
+import com.fairyland.academic.dto.SchoolOpsDtos.StudentProfile;
+import com.fairyland.academic.dto.SchoolOpsDtos.StudentStatusRequest;
 import com.fairyland.academic.dto.StudentManagementDtos.FilterOptions;
 import com.fairyland.academic.dto.StudentManagementDtos.PageResult;
 import com.fairyland.academic.dto.StudentManagementDtos.StudentRow;
 import com.fairyland.academic.dto.StudentManagementDtos.Summary;
+import com.fairyland.academic.repo.SchoolGradeClassRepository;
+import com.fairyland.academic.repo.SchoolGradeSectionRepository;
+import com.fairyland.academic.repo.SectionEnrollmentRepository;
 import com.fairyland.academic.repo.StaffAttendanceRepository;
+import com.fairyland.academic.repo.StaffPerformanceRepository;
 import com.fairyland.academic.repo.StudentEnrollmentRepository;
 import com.fairyland.academic.repo.StudentFeeAccountRepository;
+import com.fairyland.academic.repo.StudentFeeRepository;
 import com.fairyland.academic.repo.StudentGuardianRepository;
 import com.fairyland.academic.repo.StudentRecordRepository;
+import java.util.Set;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.Role;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -43,6 +57,12 @@ public class StudentManagementService {
   private final StudentFeeAccountRepository feeAccounts;
   private final StudentGuardianRepository guardians;
   private final StaffAttendanceRepository attendance;
+  private final StaffPerformanceRepository performance;
+  private final StudentFeeRepository feeLines;
+  private final SectionEnrollmentRepository sectionEnrollments;
+  private final SchoolGradeSectionRepository gradeSections;
+  private final SchoolGradeClassRepository gradeClasses;
+  private final ClassCatalogService classCatalog;
 
   @Autowired
   public StudentManagementService(
@@ -51,17 +71,34 @@ public class StudentManagementService {
       StudentEnrollmentRepository enrollments,
       StudentFeeAccountRepository feeAccounts,
       StudentGuardianRepository guardians,
-      StaffAttendanceRepository attendance) {
+      StaffAttendanceRepository attendance,
+      StaffPerformanceRepository performance,
+      StudentFeeRepository feeLines,
+      SectionEnrollmentRepository sectionEnrollments,
+      SchoolGradeSectionRepository gradeSections,
+      SchoolGradeClassRepository gradeClasses,
+      ClassCatalogService classCatalog) {
     this.entityManager = entityManager;
     this.students = students;
     this.enrollments = enrollments;
     this.feeAccounts = feeAccounts;
     this.guardians = guardians;
     this.attendance = attendance;
+    this.performance = performance;
+    this.feeLines = feeLines;
+    this.sectionEnrollments = sectionEnrollments;
+    this.gradeSections = gradeSections;
+    this.gradeClasses = gradeClasses;
+    this.classCatalog = classCatalog;
   }
 
   public Summary summary(AuthenticatedUser user) {
     requireStaff(user);
+    Set<UUID> allowedUserIds = allowedStudentUserIds(user);
+    if (allowedUserIds != null) {
+      long total = allowedUserIds.size();
+      return new Summary(total, total, BigDecimal.ZERO, 0, 0, 0);
+    }
     long total = students.count();
     long active = countActiveEnrollments();
     BigDecimal pending = sumOutstanding();
@@ -91,7 +128,106 @@ public class StudentManagementService {
         classes,
         sections,
         List.of("PAID", "PARTIAL", "PENDING", "UNPAID", "OVERDUE"),
-        List.of("ACTIVE", "INACTIVE", "COMPLETED", "DROPPED"));
+        List.of("ACTIVE", "INACTIVE", "COMPLETED", "DROPPED", "WITHDRAWN", "ALUMNI"));
+  }
+
+  public StudentProfile profileByUser(AuthenticatedUser user, UUID userId) {
+    StudentRecord s = students.findByUserId(userId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Student not found"));
+    return profile(user, s.getId());
+  }
+
+  public StudentProfile profile(AuthenticatedUser user, UUID studentId) {
+    requireStaff(user);
+    StudentRecord s = students.findById(studentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Student not found"));
+    Set<UUID> allowed = allowedStudentUserIds(user);
+    if (allowed != null && !allowed.contains(s.getUserId())) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This student is not in your assigned classes");
+    }
+    StudentEnrollment e = enrollments.findByStudentId(s.getId()).orElse(null);
+    StudentFeeAccount f = feeAccounts.findByStudentId(s.getId()).orElse(null);
+    StudentGuardian g = guardians.findByStudentId(s.getId()).orElse(null);
+    int attendancePct = attendancePercents(List.of(s.getUserId())).getOrDefault(s.getUserId(), 0);
+    List<AttendanceLine> attendanceLines = attendance.findByPersonIdOrderByDayDesc(s.getUserId()).stream()
+        .limit(40)
+        .map(row -> new AttendanceLine(row.getDay(), row.isPresent()))
+        .toList();
+    List<PerformanceLine> notes = performance.findByPersonIdOrderByCreatedAtDesc(s.getUserId()).stream()
+        .limit(20)
+        .map(row -> new PerformanceLine(row.getId(), row.getNote(), row.getCreatedAt()))
+        .toList();
+    List<FeeLine> fees = feeLines.findByStudentIdOrderByMonthDesc(s.getId()).stream()
+        .map(row -> new FeeLine(row.getId(), row.getMonth(), row.getAmount(), row.isPaid()))
+        .toList();
+    String catalogClass = null;
+    String catalogSection = null;
+    UUID catalogEnrollmentId = null;
+    SectionEnrollment active = sectionEnrollments.findByStudentUserIdAndStatus(s.getUserId(), "ACTIVE").stream()
+        .findFirst()
+        .orElse(null);
+    if (active != null) {
+      catalogEnrollmentId = active.getId();
+      SchoolGradeSection section = gradeSections.findById(active.getSectionId()).orElse(null);
+      if (section != null) {
+        catalogSection = section.getName();
+        catalogClass = gradeClasses.findById(section.getClassId()).map(c -> c.getName()).orElse(null);
+      }
+    }
+    return new StudentProfile(
+        s.getId(),
+        s.getUserId(),
+        s.getStudentCode(),
+        s.getFullName(),
+        s.getEmail(),
+        s.getPhone(),
+        s.getGender(),
+        s.getDateOfBirth(),
+        s.getAddress(),
+        s.getCity(),
+        s.getStateName(),
+        s.getPinCode(),
+        s.getAccountStatus(),
+        g == null ? null : g.getFullName(),
+        g == null ? null : g.getPhone(),
+        g == null ? null : g.getEmail(),
+        e == null ? null : e.getClassName(),
+        e == null ? null : e.getBatchName(),
+        e == null ? null : e.getAcademicSession(),
+        e == null ? null : e.getEnrollmentStatus(),
+        catalogClass,
+        catalogSection,
+        catalogEnrollmentId,
+        f == null ? "PENDING" : f.getPaymentStatus(),
+        f == null ? BigDecimal.ZERO : f.getNetFee(),
+        f == null ? BigDecimal.ZERO : f.getAmountReceived(),
+        f == null ? BigDecimal.ZERO : f.getOutstanding(),
+        attendancePct,
+        attendanceLines,
+        notes,
+        fees);
+  }
+
+  @Transactional
+  public StudentProfile updateStatus(AuthenticatedUser user, UUID studentId, StudentStatusRequest request) {
+    AccessGuard.requireAdmin(user);
+    StudentRecord s = students.findById(studentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Student not found"));
+    String status = request.status().trim().toUpperCase(Locale.ROOT);
+    if (!Set.of("ACTIVE", "INACTIVE", "COMPLETED", "DROPPED", "WITHDRAWN", "ALUMNI").contains(status)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown student status");
+    }
+    enrollments.findByStudentId(s.getId()).ifPresent(enrollment -> {
+      enrollment.setEnrollmentStatus(status);
+      enrollments.save(enrollment);
+    });
+    if (Set.of("WITHDRAWN", "ALUMNI", "DROPPED", "COMPLETED").contains(status)) {
+      for (SectionEnrollment row : sectionEnrollments.findByStudentUserIdAndStatus(s.getUserId(), "ACTIVE")) {
+        row.setStatus(status.equals("ALUMNI") ? "ALUMNI" : "WITHDRAWN");
+        sectionEnrollments.save(row);
+      }
+    }
+    return profile(user, studentId);
   }
 
   @Transactional(readOnly = true)
@@ -118,8 +254,12 @@ public class StudentManagementService {
     String fee = blankToNull(feeStatus);
     String enroll = blankToNull(enrollmentStatus);
 
-    long total = countSearch(trimmed, session, cls, sec, fee, enroll);
-    List<UUID> ids = searchIds(trimmed, session, cls, sec, fee, enroll, safePage, safeSize);
+    Set<UUID> allowedUserIds = allowedStudentUserIds(user);
+    if (allowedUserIds != null && allowedUserIds.isEmpty()) {
+      return new PageResult(List.of(), 0, safePage, safeSize, 0);
+    }
+    long total = countSearch(trimmed, session, cls, sec, fee, enroll, allowedUserIds);
+    List<UUID> ids = searchIds(trimmed, session, cls, sec, fee, enroll, allowedUserIds, safePage, safeSize);
     List<StudentRow> rows = new ArrayList<>();
     if (!ids.isEmpty()) {
       Map<UUID, StudentRecord> studentMap = new HashMap<>();
@@ -254,18 +394,36 @@ public class StudentManagementService {
     return received.multiply(BigDecimal.valueOf(100)).divide(net, 0, RoundingMode.HALF_UP).intValue();
   }
 
+  private Set<UUID> allowedStudentUserIds(AuthenticatedUser user) {
+    return user.role().isAdmin() ? null : classCatalog.assignedStudentUserIds(user);
+  }
+
   private long countSearch(
-      String q, String session, String cls, String sec, String fee, String enroll) {
-    Query query = entityManager.createNativeQuery(buildCountSql(q, session, cls, sec, fee, enroll));
-    bindSearch(query, q, session, cls, sec, fee, enroll);
+      String q,
+      String session,
+      String cls,
+      String sec,
+      String fee,
+      String enroll,
+      Set<UUID> allowedUserIds) {
+    Query query = entityManager.createNativeQuery(buildCountSql(q, session, cls, sec, fee, enroll, allowedUserIds));
+    bindSearch(query, q, session, cls, sec, fee, enroll, allowedUserIds);
     return ((Number) query.getSingleResult()).longValue();
   }
 
   @SuppressWarnings("unchecked")
   private List<UUID> searchIds(
-      String q, String session, String cls, String sec, String fee, String enroll, int page, int size) {
-    Query query = entityManager.createNativeQuery(buildSearchSql(q, session, cls, sec, fee, enroll));
-    bindSearch(query, q, session, cls, sec, fee, enroll);
+      String q,
+      String session,
+      String cls,
+      String sec,
+      String fee,
+      String enroll,
+      Set<UUID> allowedUserIds,
+      int page,
+      int size) {
+    Query query = entityManager.createNativeQuery(buildSearchSql(q, session, cls, sec, fee, enroll, allowedUserIds));
+    bindSearch(query, q, session, cls, sec, fee, enroll, allowedUserIds);
     query.setParameter("limit", size);
     query.setParameter("offset", (long) page * size);
     List<Object> raw = query.getResultList();
@@ -280,7 +438,15 @@ public class StudentManagementService {
     return ids;
   }
 
-  private void bindSearch(Query query, String q, String session, String cls, String sec, String fee, String enroll) {
+  private void bindSearch(
+      Query query,
+      String q,
+      String session,
+      String cls,
+      String sec,
+      String fee,
+      String enroll,
+      Set<UUID> allowedUserIds) {
     if (q != null) {
       query.setParameter("q", "%" + q.toLowerCase(Locale.ROOT) + "%");
     }
@@ -299,9 +465,13 @@ public class StudentManagementService {
     if (enroll != null) {
       query.setParameter("enrollmentStatus", enroll.toUpperCase(Locale.ROOT));
     }
+    if (allowedUserIds != null) {
+      query.setParameter("allowedUserIds", allowedUserIds);
+    }
   }
 
-  private String buildFilterClause(String q, String session, String cls, String sec, String fee, String enroll) {
+  private String buildFilterClause(
+      String q, String session, String cls, String sec, String fee, String enroll, Set<UUID> allowedUserIds) {
     StringBuilder sql = new StringBuilder();
     sql.append(" WHERE 1=1");
     if (q != null) {
@@ -324,10 +494,14 @@ public class StudentManagementService {
     if (enroll != null) {
       sql.append(" AND UPPER(e.enrollment_status) = :enrollmentStatus");
     }
+    if (allowedUserIds != null) {
+      sql.append(" AND s.user_id IN (:allowedUserIds)");
+    }
     return sql.toString();
   }
 
-  private String buildCountSql(String q, String session, String cls, String sec, String fee, String enroll) {
+  private String buildCountSql(
+      String q, String session, String cls, String sec, String fee, String enroll, Set<UUID> allowedUserIds) {
     return """
         SELECT COUNT(DISTINCT s.id)
         FROM students s
@@ -335,10 +509,11 @@ public class StudentManagementService {
         LEFT JOIN student_guardians g ON g.student_id = s.id
         LEFT JOIN student_fee_accounts f ON f.student_id = s.id
         """
-        + buildFilterClause(q, session, cls, sec, fee, enroll);
+        + buildFilterClause(q, session, cls, sec, fee, enroll, allowedUserIds);
   }
 
-  private String buildSearchSql(String q, String session, String cls, String sec, String fee, String enroll) {
+  private String buildSearchSql(
+      String q, String session, String cls, String sec, String fee, String enroll, Set<UUID> allowedUserIds) {
     return """
         SELECT s.id
         FROM students s
@@ -346,7 +521,7 @@ public class StudentManagementService {
         LEFT JOIN student_guardians g ON g.student_id = s.id
         LEFT JOIN student_fee_accounts f ON f.student_id = s.id
         """
-        + buildFilterClause(q, session, cls, sec, fee, enroll)
+        + buildFilterClause(q, session, cls, sec, fee, enroll, allowedUserIds)
         + " GROUP BY s.id ORDER BY MAX(s.created_at) DESC LIMIT :limit OFFSET :offset";
   }
 
