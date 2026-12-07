@@ -29,8 +29,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   List<Map<String, dynamic>> expired = [];
   List<Map<String, dynamic>> subjects = [];
   List<Map<String, dynamic>> subjectVideos = [];
-  List<Map<String, dynamic>> homework = [];
-  List<Map<String, dynamic>> events = [];
   Map<String, dynamic>? highlightClass;
   String? classLabel;
   int liveClassesToday = 0;
@@ -80,14 +78,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       List<Map<String, dynamic>> videos = [];
       try {
         videos = await api.portalVideos();
-      } catch (_) {}
-      var homeworkRows = <Map<String, dynamic>>[];
-      var eventRows = <Map<String, dynamic>>[];
-      try {
-        homeworkRows = await api.schoolHomework();
-      } catch (_) {}
-      try {
-        eventRows = await api.schoolEvents();
       } catch (_) {}
       final assignedSubjects = (coaching['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
       final place = [
@@ -145,8 +135,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         subjects = assignedSubjects;
         classLabel = place.isEmpty ? null : place;
         subjectVideos = videos;
-        homework = homeworkRows;
-        events = eventRows;
         highlightClass = featured;
         liveClassesToday = todayCount;
         assignmentsPending = pending;
@@ -340,56 +328,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
             ),
           const SizedBox(height: 24),
           _SectionHeader(
-            title: 'Homework',
-            onViewAll: () => context.push('/homework'),
-          ),
-          const SizedBox(height: 12),
-          if (homework.isEmpty)
-            _EmptyPanel(
-              message: 'No homework assigned yet',
-              action: 'Open homework',
-              onAction: () => context.push('/homework'),
-            )
-          else
-            Column(
-              children: [
-                for (final row in homework.take(3))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Material(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      child: ListTile(
-                        leading: const CircleAvatar(child: Icon(Icons.menu_book_outlined)),
-                        title: Text(row['title']?.toString() ?? 'Homework'),
-                        subtitle: Text('${row['className'] ?? ''} · ${row['myStatus'] ?? row['status'] ?? ''}'),
-                        onTap: () => context.push('/homework'),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          if (events.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            _SectionHeader(title: 'School events', onViewAll: () => context.push('/events')),
-            const SizedBox(height: 12),
-            for (final row in events.take(3))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  child: ListTile(
-                    leading: const CircleAvatar(child: Icon(Icons.event_outlined)),
-                    title: Text(row['title']?.toString() ?? 'Event'),
-                    subtitle: Text('${row['eventDate'] ?? ''} · ${row['eventType'] ?? ''}'),
-                    onTap: () => context.push('/events'),
-                  ),
-                ),
-              ),
-          ],
-          const SizedBox(height: 24),
-          _SectionHeader(
             title: 'Videos for your subjects',
             onViewAll: _openVideos,
           ),
@@ -539,11 +477,9 @@ class _WelcomeBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Container(
-            width: 88,
-            height: 88,
-            alignment: Alignment.center,
-            child: Icon(Icons.school_outlined, size: 72, color: StudentCoachColors.header.withValues(alpha: 0.45)),
+          const SizedBox(
+            width: 108,
+            child: FairylandLogo(height: 56),
           ),
         ],
       ),

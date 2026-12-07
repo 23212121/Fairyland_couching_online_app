@@ -132,6 +132,8 @@ class _AppTextFieldState extends State<AppTextField> {
       label: widget.label,
       hint: widget.hintText,
       isRequired: widget.isRequired,
+      seed: widget.controller?.text,
+      focused: _focusNode.hasFocus,
     );
   }
 
@@ -141,10 +143,13 @@ class _AppTextFieldState extends State<AppTextField> {
       hint: widget.hintText,
       isRequired: widget.isRequired,
     );
-    if (value != null) _applyWebValue(value);
+    if (value == null) return;
+    if (value.isEmpty && !_focusNode.hasFocus) return;
+    _applyWebValue(value);
   }
 
   void _applyWebValue(String value) {
+    if (value.isEmpty && !_focusNode.hasFocus) return;
     if (_lastWebValue == value) return;
     _lastWebValue = value;
     final controller = widget.controller;

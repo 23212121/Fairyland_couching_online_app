@@ -13,7 +13,10 @@ import com.fairyland.academic.domain.Subject;
 import com.fairyland.academic.dto.AcademicDtos.AnnouncementResponse;
 import com.fairyland.academic.dto.AcademicDtos.AssignTeacherRequest;
 import com.fairyland.academic.dto.AcademicDtos.CourseDetail;
+import com.fairyland.academic.dto.AcademicDtos.CoursePricingView;
 import com.fairyland.academic.dto.AcademicDtos.CourseSummary;
+import com.fairyland.academic.dto.AcademicDtos.EnrollmentView;
+import com.fairyland.common.dto.InternalDtos.CourseQuote;
 import com.fairyland.academic.dto.AcademicDtos.CreateAnnouncementRequest;
 import com.fairyland.academic.dto.AcademicDtos.CreateFolderRequest;
 import com.fairyland.academic.dto.AcademicDtos.FolderResponse;
@@ -36,6 +39,8 @@ import com.fairyland.web.FileResponses;
 import com.fairyland.web.MediaTypes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -86,6 +91,58 @@ class CourseController {
   CourseDetail get(@PathVariable UUID id, HttpServletRequest request) {
     return courses.get(CurrentUsers.require(request), id);
   }
+
+  @GetMapping({"/api/courses/{id}/pricing", "/api/coaching/courses/{id}/pricing"})
+  CoursePricingView pricing(@PathVariable UUID id, HttpServletRequest request) {
+    return courses.pricing(CurrentUsers.require(request), id);
+  }
+
+  @GetMapping("/api/coaching/courses")
+  List<CourseSummary> coachingList(HttpServletRequest request) {
+    return courses.list(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/api/coaching/courses/{id}")
+  CourseDetail coachingGet(@PathVariable UUID id, HttpServletRequest request) {
+    return courses.get(CurrentUsers.require(request), id);
+  }
+
+  @PostMapping("/api/coaching/enrollments/checkout")
+  EnrollmentView checkoutFree(@RequestBody CheckoutRequest body, HttpServletRequest request) {
+    return courses.enrollFree(CurrentUsers.require(request), body.courseId());
+  }
+
+  @GetMapping("/api/coaching/enrollments/my-courses")
+  List<EnrollmentView> myEnrollments(HttpServletRequest request) {
+    return courses.myEnrollments(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/api/coaching/enrollments/{enrollmentId}")
+  EnrollmentView enrollment(@PathVariable UUID enrollmentId, HttpServletRequest request) {
+    return courses.enrollment(CurrentUsers.require(request), enrollmentId);
+  }
+
+  @PostMapping("/api/admin/coaching/enrollments/{enrollmentId}/status")
+  EnrollmentView adminStatus(
+      @PathVariable UUID enrollmentId,
+      @RequestBody EnrollmentStatusRequest body,
+      HttpServletRequest request) {
+    return courses.setEnrollmentStatus(CurrentUsers.require(request), enrollmentId, body.status(), body.remarks());
+  }
+
+  @PostMapping("/api/admin/coaching/enrollments/{enrollmentId}/extend")
+  EnrollmentView extend(
+      @PathVariable UUID enrollmentId,
+      @RequestBody ExtendEnrollmentRequest body,
+      HttpServletRequest request) {
+    return courses.extend(CurrentUsers.require(request), enrollmentId, body.extraDays(), body.remarks());
+  }
+
+  record CheckoutRequest(@NotNull UUID courseId) {}
+
+  record EnrollmentStatusRequest(@NotBlank String status, String remarks) {}
+
+  record ExtendEnrollmentRequest(int extraDays, String remarks) {}
 
   @PutMapping("/api/courses/{id}")
   CourseDetail update(@PathVariable UUID id, @Valid @RequestBody UpsertCourseRequest body, HttpServletRequest request) {
@@ -286,6 +343,11 @@ class InternalAcademicController {
         course.getEndAt(),
         course.isPublished(),
         course.isFree());
+  }
+
+  @GetMapping("/internal/courses/{id}/quote")
+  CourseQuote quote(@PathVariable UUID id, @RequestParam(required = false) UUID planId) {
+    return courses.quote(id, planId);
   }
 
   @GetMapping("/internal/subjects/{id}")

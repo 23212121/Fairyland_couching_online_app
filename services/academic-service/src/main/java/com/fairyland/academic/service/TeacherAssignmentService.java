@@ -192,8 +192,16 @@ public class TeacherAssignmentService {
   public AssignResult assign(AuthenticatedUser user, AssignRequest body) {
     AccessGuard.requireAdmin(user);
     requireTeacher(body.teacherId());
-    String start = ScheduleConflictSupport.clock(body.startTime());
-    String end = ScheduleConflictSupport.clock(body.endTime());
+    String start;
+    String end;
+    try {
+      start = ScheduleConflictSupport.clock(
+          body.startTime() == null || body.startTime().isBlank() ? "09:00" : body.startTime());
+      end = ScheduleConflictSupport.clock(
+          body.endTime() == null || body.endTime().isBlank() ? "10:00" : body.endTime());
+    } catch (RuntimeException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use start and end times like 09:00 and 10:00");
+    }
     requireEndAfterStart(start, end);
     String days = ScheduleConflictSupport.normalizeDays(body.days());
     SettingsView settings = settings();
@@ -201,9 +209,6 @@ public class TeacherAssignmentService {
     if (teacherPeriods.size() >= settings.maxClassesPerTeacher()
         && (body.replacePeriodId() == null || !body.confirmReplace())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This teacher already has the maximum number of classes (" + settings.maxClassesPerTeacher() + ")");
-    }
-    if (hoursOnDays(teacherPeriods, days, start, end, null) > settings.maxHoursPerDay()) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "This assignment would exceed " + settings.maxHoursPerDay() + " teaching hours on an overlapping day");
     }
     Optional<ClassPeriod> overlap =
         ScheduleConflictSupport.overlapping(teacherPeriods, start, end, days, body.replacePeriodId());
@@ -266,6 +271,14 @@ public class TeacherAssignmentService {
           end,
           days);
       return new AssignResult(false, null, block, "Scheduling conflict detected");
+    }
+    UUID hoursExclude = body.replacePeriodId() != null && body.confirmReplace() ? body.replacePeriodId() : null;
+    if (hoursOnDays(teacherPeriods, days, start, end, hoursExclude) > settings.maxHoursPerDay()) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "This assignment would exceed "
+              + settings.maxHoursPerDay()
+              + " teaching hours on an overlapping day. Shorten an existing class or raise the hours limit.");
     }
     ClassPeriod saved = savePeriod(user, body.teacherId(), body.subjectName(), body.className(), body.sectionName(), start, end, days, body.room(), "ACTIVE");
     return new AssignResult(true, toRow(saved, teacherNames()), null, "Assigned");
@@ -650,7 +663,22 @@ public class TeacherAssignmentService {
             .orElse(null)
         : academicRecords.findByStudentUserIdAndTeacherIdAndSubjectName(studentId, teacherId, subjectName).orElse(null);
     if (record == null) {
-      throw new ApiException(HttpStatus.NOT_FOUND, "No performance record yet");
+      Map<UUID, String> names = studentNames();
+      PerformanceRow summary = new PerformanceRow(
+          null,
+          studentId,
+          names.getOrDefault(studentId, "Student"),
+          null,
+          null,
+          subjectName,
+          null,
+          null,
+          100,
+          "PENDING",
+          "—",
+          null,
+          null);
+      return new PerformanceDetail(summary, null, null, null, null, null, null, null, List.of());
     }
     Map<UUID, String> names = teacherNames();
     names.putAll(studentNames());
@@ -687,9 +715,23 @@ public class TeacherAssignmentService {
         throw new ApiException(HttpStatus.FORBIDDEN, "You can only update students in your assigned classes");
       }
     }
-    StudentAcademicRecord record = academicRecords
-        .findByStudentUserIdAndTeacherIdAndSubjectName(body.studentUserId(), teacherId, body.subjectName())
-        .orElseGet(StudentAcademicRecord::new);
+    StudentAcademicRecord record;
+    if (user.role().isAdmin()) {
+      record = academicRecords.findByStudentUserIdOrderByUpdatedAtDesc(body.studentUserId()).stream()
+          .filter(row -> body.subjectName() == null || body.subjectName().equalsIgnoreCase(row.getSubjectName()))
+          .findFirst()
+          .orElseGet(StudentAcademicRecord::new);
+      if (record.getTeacherId() != null) {
+        teacherId = record.getTeacherId();
+      } else {
+        UUID assigned = assignedTeacherId(body.className(), body.subjectName());
+        if (assigned != null) teacherId = assigned;
+      }
+    } else {
+      record = academicRecords
+          .findByStudentUserIdAndTeacherIdAndSubjectName(body.studentUserId(), teacherId, body.subjectName())
+          .orElseGet(StudentAcademicRecord::new);
+    }
     record.setStudentUserId(body.studentUserId());
     record.setTeacherId(teacherId);
     record.setClassName(body.className());
@@ -937,6 +979,18 @@ public class TeacherAssignmentService {
   private void requireTeacher(UUID teacherId) {
     boolean ok = identity.byRole(Role.TEACHER).stream().anyMatch(user -> user.id().equals(teacherId));
     if (!ok) throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid teacher account");
+  }
+
+  private UUID assignedTeacherId(String className, String subjectName) {
+    if (className == null || subjectName == null) return null;
+    String classNeedle = className.trim().toLowerCase();
+    String subjectNeedle = subjectName.trim().toLowerCase();
+    return periods.findAll().stream()
+        .filter(row -> row.getSubjectName() != null && row.getSubjectName().toLowerCase().equals(subjectNeedle))
+        .filter(row -> row.getClassName() != null && row.getClassName().toLowerCase().contains(classNeedle))
+        .map(ClassPeriod::getTeacherId)
+        .findFirst()
+        .orElse(null);
   }
 
   private Map<UUID, String> teacherNames() {

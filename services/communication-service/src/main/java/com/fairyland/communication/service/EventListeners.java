@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fairyland.common.events.DomainEvents.AnnouncementPublishedEvent;
 import com.fairyland.common.events.DomainEvents.ClassNoticeEvent;
+import com.fairyland.common.events.DomainEvents.CourseExpiryReminderEvent;
 import com.fairyland.common.events.DomainEvents.PaymentCapturedEvent;
 import com.fairyland.common.events.DomainEvents.QuizPublishedEvent;
 import com.fairyland.common.events.DomainEvents.UserCreatedEvent;
@@ -57,7 +58,22 @@ public class EventListeners {
         "PAYMENT",
         event.paymentId().toString(),
         "Payment received",
-        "You paid INR " + event.amountInr() + " for " + event.courseTitle() + ". The course opens between its start and end time.");
+        "You paid INR " + event.amountInr() + " for " + event.courseTitle() + ". That course is now active on your account.");
+  }
+
+  @RabbitListener(bindings = @QueueBinding(
+      value = @Queue(name = "communication.course.expiry", durable = "true"),
+      exchange = @Exchange(name = "fairyland.events", type = ExchangeTypes.TOPIC),
+      key = "course.expiry.reminder"))
+  public void expiry(String payload) throws Exception {
+    CourseExpiryReminderEvent event = objectMapper.readValue(payload, CourseExpiryReminderEvent.class);
+    notices.notifyUser(
+        event.studentId(),
+        event.studentEmail(),
+        "COURSE_EXPIRY",
+        event.enrollmentId() + "-" + event.daysLeft(),
+        event.daysLeft() == 1 ? "Your course expires tomorrow" : "Your course expires in " + event.daysLeft() + " days",
+        event.courseTitle() + " access ends in " + event.daysLeft() + " day(s). Renew to keep videos, live classes and materials.");
   }
 
   @RabbitListener(bindings = @QueueBinding(

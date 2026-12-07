@@ -16,6 +16,7 @@ class Session extends ChangeNotifier {
   String? fullName;
   String? email;
   String? role;
+  String? studentType;
   String? publicId;
   bool ready = false;
 
@@ -47,6 +48,7 @@ class Session extends ChangeNotifier {
     fullName = await _read('name');
     email = await _read('email');
     role = await _read('role');
+    studentType = await _read('studentType');
     publicId = await _read('publicId');
   }
 
@@ -78,6 +80,7 @@ class Session extends ChangeNotifier {
     fullName = data['fullName']?.toString();
     email = data['email']?.toString();
     role = roleValue;
+    studentType = data['studentType']?.toString();
     publicId = data['publicId']?.toString();
     await _storage.write(key: 'access', value: accessToken);
     await _storage.write(key: 'refresh', value: refreshToken);
@@ -85,6 +88,11 @@ class Session extends ChangeNotifier {
     await _storage.write(key: 'name', value: fullName);
     await _storage.write(key: 'email', value: email);
     await _storage.write(key: 'role', value: role);
+    if (studentType != null) {
+      await _storage.write(key: 'studentType', value: studentType);
+    } else {
+      await _storage.delete(key: 'studentType');
+    }
     if (publicId != null) {
       await _storage.write(key: 'publicId', value: publicId);
     } else {
@@ -100,6 +108,7 @@ class Session extends ChangeNotifier {
     fullName = null;
     email = null;
     role = null;
+    studentType = null;
     publicId = null;
     try {
       await _storage.deleteAll();

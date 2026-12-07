@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
@@ -29,38 +28,27 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   int index = 0;
-  int unreadNotifications = 0;
   bool sideMenuOpen = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadNotificationBadge();
-  }
 
   String? _lastTabQuery;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!isAdmin(ref.read(sessionProvider).role)) return;
     if (GoRouter.maybeOf(context) == null) return;
     final tab = GoRouterState.of(context).uri.queryParameters['tab'];
     if (tab == _lastTabQuery) return;
     _lastTabQuery = tab;
-    if (tab == 'classes') {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => index = 2);
-      });
-    }
-  }
-
-  Future<void> _loadNotificationBadge() async {
-    try {
-      final notes = await ref.read(apiProvider).notifications();
-      final unread = notes.where((n) => n['read'] != true).length;
-      if (mounted) setState(() => unreadNotifications = unread);
-    } catch (_) {}
+    final role = ref.read(sessionProvider).role;
+    final next = switch (tab) {
+      'classes' => isAdmin(role) ? 2 : 1,
+      'inbox' => isAdmin(role) ? 6 : 4,
+      _ => null,
+    };
+    if (next == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => index = next);
+    });
   }
 
   @override
@@ -69,7 +57,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final role = session.role;
     final isStudent = role == 'STUDENT';
     final adminHome = isAdmin(role);
-    final isTeacher = role == 'TEACHER';
     final tabs = role == 'STUDENT'
         ? <_Tab>[
             _Tab(
@@ -84,7 +71,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
             _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
             _Tab('Tests', Icons.assignment_outlined, const TestsPage(embeddedInStudentShell: true)),
-            _Tab('Inbox', Icons.campaign_outlined, InboxPage(embeddedInStudentShell: true, onOpenVideos: () => setState(() => index = 2))),
+            _Tab('Notifications', Icons.notifications_none_outlined, InboxPage(embeddedInStudentShell: true, onOpenVideos: () => setState(() => index = 2))),
           ]
         : adminHome
             ? <_Tab>[
@@ -94,7 +81,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
                 _Tab('People', Icons.people_outline, const PeoplePage()),
                 _Tab('Payments', Icons.payments_outlined, const PaymentsPage()),
-                _Tab('Inbox', Icons.campaign_outlined, const InboxPage()),
+                _Tab('Notifications', Icons.notifications_none_outlined, const InboxPage()),
               ]
             : <_Tab>[
                 _Tab(
@@ -109,7 +96,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
                 _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
                 _Tab('Tests', Icons.assignment_outlined, const TestsPage(embeddedInStudentShell: true)),
-                _Tab('Inbox', Icons.campaign_outlined, InboxPage(embeddedInSchoolShell: true, onOpenVideos: () => setState(() => index = 2))),
+                _Tab('Notifications', Icons.notifications_none_outlined, InboxPage(embeddedInSchoolShell: true, onOpenVideos: () => setState(() => index = 2))),
               ];
     if (index >= tabs.length) index = 0;
     final studentTitle = switch (index) {
@@ -117,14 +104,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       1 => 'Live Classes',
       2 => 'Videos',
       3 => 'Tests',
-      _ => 'Inbox',
+      _ => 'Notifications',
     };
     final teacherTitle = switch (index) {
       0 => 'Coaching',
       1 => 'Live Classes',
       2 => 'Videos',
       3 => 'Tests',
-      _ => 'Inbox',
+      _ => 'Notifications',
     };
     final wide = MediaQuery.sizeOf(context).width >= 720;
     final pinSideMenu = wide;
@@ -135,7 +122,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       3 => 'Videos',
       4 => 'People',
       5 => 'Payments',
-      _ => 'Inbox',
+      _ => 'Notifications',
     };
     final shell = Scaffold(
       backgroundColor: isStudent
@@ -163,7 +150,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
               ),
         automaticallyImplyLeading: !pinSideMenu,
-        title: Text(isStudent ? studentTitle : (adminHome ? adminTitle : teacherTitle)),
+        title: FairylandBrandTitle(
+          isStudent ? studentTitle : (adminHome ? adminTitle : teacherTitle),
+          onDark: isStudent,
+        ),
         actions: [
           if (pinSideMenu)
             SidebarToggleButton(
@@ -171,16 +161,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               light: isStudent,
               onPressed: () => setState(() => sideMenuOpen = !sideMenuOpen),
             ),
-          if (isStudent || isTeacher)
-            IconButton(
-              tooltip: 'Notifications',
-              onPressed: () => setState(() => index = isStudent || isTeacher ? 4 : index),
-              icon: Badge(
-                isLabelVisible: unreadNotifications > 0,
-                label: Text(unreadNotifications > 99 ? '99+' : '$unreadNotifications'),
-                child: const Icon(Icons.notifications_none_outlined),
-              ),
-            ),
+          NotificationBellButton(
+            light: isStudent,
+            onViewAll: () {
+              final inboxIndex = tabs.indexWhere((tab) => tab.label == 'Notifications');
+              setState(() => index = inboxIndex < 0 ? 0 : inboxIndex);
+            },
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ProfileMenuButton(light: isStudent),

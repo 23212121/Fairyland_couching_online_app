@@ -77,7 +77,8 @@ public final class ClassCatalogDtos {
       String status,
       List<SubjectTeacherLine> subjectTeachers) {}
 
-  public record SubjectTeacherLine(String subjectName, UUID teacherId, String teacherName) {}
+  public record SubjectTeacherLine(
+      String subjectName, UUID teacherId, String teacherName, String startTime, String endTime) {}
 
   public record SubjectRequest(
       @NotBlank String subjectName,

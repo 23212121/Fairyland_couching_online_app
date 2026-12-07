@@ -52,11 +52,13 @@ public class EnrollmentListener {
     }
     Instant expiresAt = expiry(course);
     var existing = enrollments.findByCourseIdAndStudentId(event.courseId(), event.studentId());
+    Instant activatedAt = Instant.now();
     if (existing.isPresent()) {
       Enrollment enrollment = existing.get();
       enrollment.setPaymentId(event.paymentId());
       enrollment.setExpiresAt(expiresAt);
       enrollment.setStatus("ACTIVE");
+      enrollment.setActivatedAt(activatedAt);
       enrollments.save(enrollment);
       return;
     }
@@ -66,6 +68,7 @@ public class EnrollmentListener {
     enrollment.setPaymentId(event.paymentId());
     enrollment.setExpiresAt(expiresAt);
     enrollment.setStatus("ACTIVE");
+    enrollment.setActivatedAt(activatedAt);
     try {
       enrollments.saveAndFlush(enrollment);
     } catch (DataIntegrityViolationException ex) {

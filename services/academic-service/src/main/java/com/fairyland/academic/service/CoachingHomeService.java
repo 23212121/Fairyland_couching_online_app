@@ -19,6 +19,7 @@ import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
 import com.fairyland.academic.repo.SectionEnrollmentRepository;
 import com.fairyland.academic.service.ClassCatalogService.TeacherAssignmentScope;
 import com.fairyland.common.Role;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,6 +67,7 @@ public class CoachingHomeService {
   }
 
   public CoachingHomeResponse home(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
     if (user.role() == Role.STUDENT) {
       return studentHome(user);
     }
@@ -73,36 +75,7 @@ public class CoachingHomeService {
   }
 
   private CoachingHomeResponse studentHome(AuthenticatedUser user) {
-    String className = null;
-    String sectionName = null;
-    Set<UUID> classIds = new HashSet<>();
-    Set<String> classNames = new HashSet<>();
-    List<CoachingSubject> subjectRows = new ArrayList<>();
-    for (SectionEnrollment enrollment : enrollments.findByStudentUserIdAndStatus(user.id(), "ACTIVE")) {
-      SchoolGradeSection section = sections.findById(enrollment.getSectionId()).orElse(null);
-      if (section == null) {
-        continue;
-      }
-      SchoolGradeClass grade = classes.findById(section.getClassId()).orElse(null);
-      if (grade == null) {
-        continue;
-      }
-      classIds.add(grade.getId());
-      classNames.add(grade.getName());
-      classNames.add(grade.getCode());
-      if (className == null) {
-        className = grade.getName();
-        sectionName = section.getName();
-      }
-      for (SchoolGradeSubject subject : subjects.findByClassIdOrderBySubjectNameAsc(grade.getId())) {
-        subjectRows.add(new CoachingSubject(subject.getId(), subject.getSubjectName(), grade.getName(), null));
-      }
-    }
-    List<CoachingSession> sessions = sessionsFor(user, classIds, classNames, false, sectionName);
-    LocalDate today = LocalDate.now(ZONE);
-    int classesToday = (int) sessions.stream().filter(row -> sameDay(row.startAt(), today)).count();
-    boolean extra = sessions.stream().anyMatch(row -> "EXTRA".equals(row.source()) && sameDay(row.startAt(), today));
-    return new CoachingHomeResponse(className, sectionName, 0, classesToday, extra, subjectRows, sessions);
+    return new CoachingHomeResponse(null, null, 0, 0, false, List.of(), List.of());
   }
 
   private CoachingHomeResponse staffHome(AuthenticatedUser user) {

@@ -17,6 +17,8 @@ public interface MaterialRepository extends JpaRepository<Material, UUID> {
 
   List<Material> findByCourseIdInOrderByCreatedAtDesc(Collection<UUID> courseIds);
 
+  long countByCourseId(UUID courseId);
+
   void deleteBySubjectId(UUID subjectId);
 
   void deleteByCourseId(UUID courseId);

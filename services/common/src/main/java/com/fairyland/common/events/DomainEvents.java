@@ -18,6 +18,7 @@ public final class DomainEvents {
   public static final String QUIZ_PUBLISHED = "quiz.published";
   public static final String USER_CREATED = "user.created";
   public static final String VIDEO_PUBLISHED = "video.published";
+  public static final String COURSE_EXPIRY_REMINDER = "course.expiry.reminder";
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record PaymentCapturedEvent(
@@ -66,4 +67,12 @@ public final class DomainEvents {
       String subjectName,
       String className,
       List<UUID> recipientIds) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record CourseExpiryReminderEvent(
+      UUID enrollmentId,
+      UUID studentId,
+      String studentEmail,
+      String courseTitle,
+      long daysLeft) {}
 }

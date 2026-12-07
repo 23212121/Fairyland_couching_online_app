@@ -110,11 +110,38 @@ String formatWhen(dynamic value) {
   return '${local.day} ${_months[local.month - 1]} ${local.year}, $hour:$minute $suffix';
 }
 
+String formatRelative(dynamic value) {
+  final parsed = DateTime.tryParse(value?.toString() ?? '');
+  if (parsed == null) return formatWhen(value);
+  final local = parsed.toLocal();
+  final now = DateTime.now();
+  final diff = now.difference(local);
+  if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} min${diff.inMinutes == 1 ? '' : 's'} ago';
+  if (diff.inHours < 24 && now.day == local.day) {
+    return '${diff.inHours} hour${diff.inHours == 1 ? '' : 's'} ago';
+  }
+  final yesterday = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+  if (local.year == yesterday.year && local.month == yesterday.month && local.day == yesterday.day) {
+    return 'Yesterday';
+  }
+  return '${local.day} ${_months[local.month - 1]}';
+}
+
 String money(dynamic value) {
   if (value is num) {
     return 'INR ${value.toStringAsFixed(value is int || value == value.roundToDouble() ? 0 : 2)}';
   }
   return 'INR $value';
+}
+
+String rupee(dynamic value) {
+  final parsed = value is num ? value.toDouble() : double.tryParse(value?.toString() ?? '') ?? 0;
+  final whole = parsed == parsed.roundToDouble();
+  final body = whole ? parsed.toStringAsFixed(0) : parsed.toStringAsFixed(2);
+  final digits = whole ? parsed.round().toString() : body;
+  final withComma = digits.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
+  return '₹$withComma';
 }
 
 String roleLabel(String? role) {
@@ -136,8 +163,41 @@ bool isTeacher(String? role) => role == 'TEACHER';
 
 bool canSchoolDashboard(String? role) => isAdmin(role) || isTeacher(role);
 
-/// Landing page after sign-in. Everyone opens the coaching home.
-String signedInHomePath(String? role) => '/home';
+bool isStudent(String? role) => role == 'STUDENT';
+
+bool isSchoolStudent(String? role, [String? studentType]) =>
+    role == 'STUDENT' && studentType == 'SCHOOL';
+
+bool isCoachingStudent(String? role, [String? studentType]) =>
+    role == 'STUDENT' && studentType != 'SCHOOL';
+
+/// Landing page after sign-in.
+String signedInHomePath(String? role, [String? studentType]) {
+  if (isSchoolStudent(role, studentType)) return '/school/student';
+  return '/home';
+}
+
+String relativeTime(dynamic value) {
+  final parsed = DateTime.tryParse(value?.toString() ?? '');
+  if (parsed == null) return '';
+  final local = parsed.toLocal();
+  final now = DateTime.now();
+  final delta = now.difference(local);
+  if (delta.inMinutes < 1) return 'Just now';
+  if (delta.inMinutes < 60) return '${delta.inMinutes} min ago';
+  final sameDay = now.year == local.year && now.month == local.month && now.day == local.day;
+  if (sameDay) return '${delta.inHours}h ago';
+  final yesterday = now.subtract(const Duration(days: 1));
+  if (yesterday.year == local.year && yesterday.month == local.month && yesterday.day == local.day) {
+    return 'Yesterday';
+  }
+  return formatDayLabel(local);
+}
+
+String formatLongDate(DateTime day) {
+  const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  return '${weekdays[day.weekday - 1]}, ${day.day} ${_months[day.month - 1]} ${day.year}';
+}
 
 /// [progress] is 0.0–1.0 from Dio [onSendProgress].
 String uploadProgressLabel(double progress, {String whenEmpty = 'Uploading…'}) {

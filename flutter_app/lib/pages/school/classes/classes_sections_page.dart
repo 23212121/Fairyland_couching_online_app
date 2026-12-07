@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../api.dart';
+import '../../../session.dart';
 import '../../../widgets.dart';
 import '../school_theme.dart';
 import 'classes_menu.dart';
@@ -119,6 +120,45 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
   }
 
   int get _teachersAssignedCount => sections.where((s) => s['classTeacherId'] != null).length;
+
+  String? get _viewerId => ref.read(sessionProvider).userId;
+
+  List<Map<String, dynamic>> _ownSubjectLines(Map<String, dynamic> s) {
+    final lines = [
+      for (final line in List<Map<String, dynamic>>.from(s['subjectTeachers'] as List? ?? [])) line,
+    ];
+    if (catalogAdmin) return lines;
+    final uid = _viewerId;
+    if (uid == null || uid.isEmpty) return lines;
+    return [
+      for (final line in lines)
+        if (line['teacherId']?.toString() == uid) line,
+    ];
+  }
+
+  String _periodLabel(Map<String, dynamic> line) {
+    final start = line['startTime']?.toString() ?? '';
+    final end = line['endTime']?.toString() ?? '';
+    if (start.isEmpty || end.isEmpty) return '';
+    return '$start–$end';
+  }
+
+  String _classTeacherLabel(Map<String, dynamic> s) {
+    if (catalogAdmin) return s['classTeacherName']?.toString() ?? 'Not assigned';
+    final uid = _viewerId;
+    final selfName = ref.read(sessionProvider).fullName ?? 'You';
+    if (uid != null && s['classTeacherId']?.toString() == uid) {
+      return s['classTeacherName']?.toString() ?? selfName;
+    }
+    final own = _ownSubjectLines(s);
+    if (own.isNotEmpty) {
+      final line = own.first;
+      final name = line['teacherName']?.toString() ?? selfName;
+      final period = _periodLabel(line);
+      return period.isEmpty ? name : '$name · $period';
+    }
+    return selfName;
+  }
 
   int get _availableSeatsTotal => sections.fold<int>(0, (sum, s) {
         final cap = (s['maxCapacity'] as num?)?.toInt() ?? 0;
@@ -630,8 +670,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
                 return Column(
                   children: [
                     classField,
-                    const SizedBox(height: 8),
-                    teacherField,
+                    if (catalogAdmin) ...[const SizedBox(height: 8), teacherField],
                     const SizedBox(height: 8),
                     capacityField,
                   ],
@@ -643,8 +682,10 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(child: classField),
-                      const SizedBox(width: 10),
-                      Expanded(child: teacherField),
+                      if (catalogAdmin) ...[
+                        const SizedBox(width: 10),
+                        Expanded(child: teacherField),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -767,7 +808,7 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               LayoutBuilder(
                 builder: (context, c) {
                   final stack = c.maxWidth < 480;
-                  final teacher = _metaBlock(Icons.person_outline, 'Class Teacher', s['classTeacherName']?.toString() ?? 'Not assigned');
+                  final teacher = _metaBlock(Icons.person_outline, catalogAdmin ? 'Class Teacher' : 'Your class', _classTeacherLabel(s));
                   final room = _metaBlock(Icons.meeting_room_outlined, 'Room', s['room']?.toString() ?? '—');
                   if (stack) {
                     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [teacher, const SizedBox(height: 8), room]);
@@ -915,19 +956,24 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
           const SizedBox(height: 12),
           ListTile(
             dense: true,
-            title: const Text('Class teacher', style: TextStyle(fontSize: 12, color: SchoolTheme.slate)),
-            subtitle: Text(s['classTeacherName']?.toString() ?? 'Not assigned'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => context.go('${ClassesMenu.prefix}/teachers?classId=${s['classId']}&sectionId=${s['id']}'),
+            title: Text(catalogAdmin ? 'Class teacher' : 'Your class', style: const TextStyle(fontSize: 12, color: SchoolTheme.slate)),
+            subtitle: Text(_classTeacherLabel(s)),
+            trailing: catalogAdmin ? const Icon(Icons.chevron_right, size: 20) : null,
+            onTap: catalogAdmin
+                ? () => context.go('${ClassesMenu.prefix}/teachers?classId=${s['classId']}&sectionId=${s['id']}')
+                : null,
           ),
           ListTile(
             dense: true,
             title: const Text('Room', style: TextStyle(fontSize: 12, color: SchoolTheme.slate)),
             subtitle: Text(s['room']?.toString() ?? '—'),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text('Subjects & teachers', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text(
+              catalogAdmin ? 'Subjects & teachers' : 'Your subjects & periods',
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
           ),
           Flexible(
             flex: 2,
@@ -936,11 +982,22 @@ class _ClassesSectionsPageState extends ConsumerState<ClassesSectionsPage> with 
               padding: const EdgeInsets.symmetric(horizontal: 8),
               shrinkWrap: true,
               children: [
-                for (final line in List<Map<String, dynamic>>.from(s['subjectTeachers'] as List? ?? []))
+                if (_ownSubjectLines(s).isEmpty)
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      catalogAdmin ? 'No subject teachers yet' : 'No subject or period assigned to you here',
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                    ),
+                  ),
+                for (final line in _ownSubjectLines(s))
                   ListTile(
                     dense: true,
                     title: Text(line['subjectName']?.toString() ?? ''),
-                    subtitle: Text(line['teacherName']?.toString() ?? 'Unassigned'),
+                    subtitle: Text([
+                      if (catalogAdmin) (line['teacherName']?.toString() ?? 'Unassigned'),
+                      if (_periodLabel(line).isNotEmpty) _periodLabel(line),
+                    ].where((part) => part.trim().isNotEmpty).join(' · ')),
                   ),
               ],
             ),

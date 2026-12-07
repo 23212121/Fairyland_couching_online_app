@@ -92,6 +92,7 @@ class _TeacherAssignmentPageState extends ConsumerState<TeacherAssignmentPage> {
       builder: (context) => _AssignDialog(
         teachers: teachers,
         catalogClasses: catalogClasses,
+        existing: rows,
         conflict: conflict,
       ),
     );
@@ -99,34 +100,48 @@ class _TeacherAssignmentPageState extends ConsumerState<TeacherAssignmentPage> {
   }
 
   Future<void> _reschedule(Map<String, dynamic> row) async {
-    final start = TextEditingController(text: row['startTime']?.toString() ?? '09:00');
-    final end = TextEditingController(text: row['endTime']?.toString() ?? '10:00');
+    var startTime = _clock(row['startTime']?.toString() ?? '09:00');
+    var endTime = _clock(row['endTime']?.toString() ?? '10:00');
+    if (startTime.isEmpty) startTime = '09:00';
+    if (endTime.isEmpty) endTime = '10:00';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reschedule class'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('${row['teacherName']} · ${row['className']} · ${row['subjectName']}'),
-            const SizedBox(height: 12),
-            AppTextField(label: 'Start', controller: start),
-            AppTextField(label: 'End', controller: end),
-            const SizedBox(height: 8),
-            const Text('The previous timing is kept in history. Students and the teacher are notified after you confirm.'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Reschedule class'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${row['teacherName']} · ${row['className']} · ${row['subjectName']}'),
+              const SizedBox(height: 12),
+              AppDropdownField<String>(
+                label: 'Start',
+                value: startTime,
+                items: _clockItems(startTime),
+                onChanged: (value) => setLocal(() => startTime = value ?? startTime),
+              ),
+              AppDropdownField<String>(
+                label: 'End',
+                value: endTime,
+                items: _clockItems(endTime),
+                onChanged: (value) => setLocal(() => endTime = value ?? endTime),
+              ),
+              const SizedBox(height: 8),
+              const Text('The previous timing is kept in history. Students and the teacher are notified after you confirm.'),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm update')),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm update')),
-        ],
       ),
     );
     if (confirmed != true) return;
     try {
       final result = await ref.read(apiProvider).rescheduleAssignment(row['id'].toString(), {
-        'startTime': start.text.trim(),
-        'endTime': end.text.trim(),
+        'startTime': startTime,
+        'endTime': endTime,
         'days': row['days'],
         'confirm': true,
       });
@@ -145,8 +160,8 @@ class _TeacherAssignmentPageState extends ConsumerState<TeacherAssignmentPage> {
           row['teacherId'].toString(),
           row['subjectName']?.toString() ?? 'Subject',
           row['className']?.toString() ?? 'Class',
-          _clock(start.text),
-          _clock(end.text),
+          startTime,
+          endTime,
           sectionName: row['sectionName']?.toString(),
           days: row['days']?.toString(),
           room: row['room']?.toString(),
@@ -283,6 +298,7 @@ class _TeacherAssignmentPageState extends ConsumerState<TeacherAssignmentPage> {
                         DataCell(Text(row['status']?.toString() ?? 'ACTIVE')),
                         DataCell(
                           PopupMenuButton<String>(
+                            key: ValueKey('assignment-menu-${row['id']}'),
                             onSelected: (value) {
                               if (value == 'reschedule') _reschedule(row);
                               if (value == 'remove') _remove(row);
@@ -358,10 +374,16 @@ class _TeacherAssignmentPageState extends ConsumerState<TeacherAssignmentPage> {
 }
 
 class _AssignDialog extends ConsumerStatefulWidget {
-  const _AssignDialog({required this.teachers, required this.catalogClasses, this.conflict});
+  const _AssignDialog({
+    required this.teachers,
+    required this.catalogClasses,
+    this.existing = const [],
+    this.conflict,
+  });
 
   final List<Map<String, dynamic>> teachers;
   final List<Map<String, dynamic>> catalogClasses;
+  final List<Map<String, dynamic>> existing;
   final Map<String, dynamic>? conflict;
 
   @override
@@ -375,35 +397,38 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
   String? subjectId;
   List<Map<String, dynamic>> sections = [];
   List<Map<String, dynamic>> subjects = [];
-  final start = TextEditingController(text: '09:00');
-  final end = TextEditingController(text: '10:00');
+  String startTime = '09:00';
+  String endTime = '10:00';
   final room = TextEditingController();
   final days = <String>{'MON', 'TUE', 'WED', 'THU', 'FRI'};
   Map<String, dynamic>? conflict;
   bool saving = false;
   bool loadingCatalog = false;
   String? otherTeacherId;
-  final rescheduleStart = TextEditingController();
-  final rescheduleEnd = TextEditingController();
+  String rescheduleStartTime = '11:00';
+  String rescheduleEndTime = '12:00';
 
   @override
   void initState() {
     super.initState();
     if (widget.teachers.isNotEmpty) teacherId = widget.teachers.first['id']?.toString();
     conflict = widget.conflict;
+    _applyFreeSlot();
     if (widget.catalogClasses.isNotEmpty) {
       classId = widget.catalogClasses.first['id']?.toString();
       _loadClassDetail();
     }
   }
 
+  void _applyFreeSlot() {
+    final slot = _nextFreeSlot(teacherId, widget.existing);
+    startTime = slot.$1;
+    endTime = slot.$2;
+  }
+
   @override
   void dispose() {
-    start.dispose();
-    end.dispose();
     room.dispose();
-    rescheduleStart.dispose();
-    rescheduleEnd.dispose();
     super.dispose();
   }
 
@@ -464,18 +489,20 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
       showMessage(context, 'Choose a subject for this class');
       return;
     }
+    final startClock = _clock(startTime).isEmpty ? '09:00' : _clock(startTime);
+    final endClock = _clock(endTime).isEmpty ? '10:00' : _clock(endTime);
     setState(() => saving = true);
     try {
       try {
         final check = await ref.read(apiProvider).checkClassCatalogTeacherSchedule(
               teacherId: tid,
-              startTime: _clock(start.text),
-              endTime: _clock(end.text),
+              startTime: startClock,
+              endTime: endClock,
             );
         if (check['conflict'] == true && conflict == null) {
           if (!mounted) return;
           setState(() => saving = false);
-          showMessage(context, check['message']?.toString() ?? 'That time overlaps another class');
+          showMessage(context, check['message']?.toString() ?? 'That time overlaps another class. Choose a free slot.');
           return;
         }
       } catch (_) {}
@@ -485,14 +512,14 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
         'className': className,
         'sectionName': _sectionName,
         'days': days.join(','),
-        'startTime': _clock(start.text),
-        'endTime': _clock(end.text),
+        'startTime': startClock,
+        'endTime': endClock,
         'room': room.text.trim(),
         if (replace && conflict?['existingId'] != null) 'replacePeriodId': conflict!['existingId'],
         if (replace) 'confirmReplace': true,
         if (otherTeacherId != null) 'otherTeacherId': otherTeacherId,
-        if (rescheduleStart.text.trim().isNotEmpty) 'rescheduleStart': _clock(rescheduleStart.text),
-        if (rescheduleEnd.text.trim().isNotEmpty) 'rescheduleEnd': _clock(rescheduleEnd.text),
+        if (replace) 'rescheduleStart': _clock(rescheduleStartTime),
+        if (replace) 'rescheduleEnd': _clock(rescheduleEndTime),
       });
       if (!mounted) return;
       if (result['saved'] == true) {
@@ -529,8 +556,18 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
                 const SizedBox(height: 12),
                 const Text('How would you like to resolve this?'),
                 const SizedBox(height: 8),
-                AppTextField(label: 'New time for previous class (start)', controller: rescheduleStart),
-                AppTextField(label: 'New time for previous class (end)', controller: rescheduleEnd),
+                AppDropdownField<String>(
+                  label: 'New time for previous class (start)',
+                  value: rescheduleStartTime,
+                  items: _clockItems(rescheduleStartTime),
+                  onChanged: (value) => setState(() => rescheduleStartTime = value ?? rescheduleStartTime),
+                ),
+                AppDropdownField<String>(
+                  label: 'New time for previous class (end)',
+                  value: rescheduleEndTime,
+                  items: _clockItems(rescheduleEndTime),
+                  onChanged: (value) => setState(() => rescheduleEndTime = value ?? rescheduleEndTime),
+                ),
                 AppDropdownField<String>(
                   label: 'Or choose another teacher',
                   value: otherTeacherId ?? '',
@@ -551,7 +588,10 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
                     for (final row in widget.teachers)
                       DropdownMenuItem(value: row['id']?.toString(), child: Text(row['fullName']?.toString() ?? '')),
                   ],
-                  onChanged: (value) => setState(() => teacherId = value),
+                  onChanged: (value) => setState(() {
+                    teacherId = value;
+                    _applyFreeSlot();
+                  }),
                 ),
                 const AppFormFieldGap(),
                 if (widget.catalogClasses.isEmpty)
@@ -603,8 +643,29 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
                 ],
                 if (loadingCatalog) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
                 const AppFormFieldGap(),
-                AppTextField(key: const ValueKey('assign-start'), label: 'Start time', controller: start),
-                AppTextField(key: const ValueKey('assign-end'), label: 'End time', controller: end),
+                AppDropdownField<String>(
+                  key: const ValueKey('assign-start'),
+                  label: 'Start time',
+                  value: startTime,
+                  isRequired: true,
+                  items: _clockItems(startTime),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      startTime = value;
+                      final mins = _minutes(value) ?? 9 * 60;
+                      endTime = _hhmm(mins + 60);
+                    });
+                  },
+                ),
+                AppDropdownField<String>(
+                  key: const ValueKey('assign-end'),
+                  label: 'End time',
+                  value: endTime,
+                  isRequired: true,
+                  items: _clockItems(endTime),
+                  onChanged: (value) => setState(() => endTime = value ?? endTime),
+                ),
                 AppTextField(key: const ValueKey('assign-room'), label: 'Room (optional)', controller: room),
                 const SizedBox(height: 8),
                 Wrap(
@@ -612,6 +673,7 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
                   children: [
                     for (final day in const ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'])
                       FilterChip(
+                        key: ValueKey('assign-day-$day'),
                         label: Text(day),
                         selected: days.contains(day),
                         onSelected: (on) => setState(() => on ? days.add(day) : days.remove(day)),
@@ -643,4 +705,48 @@ String _clock(String raw) {
   final match = RegExp(r'(\d{1,2})\s*[:.]\s*(\d{2})').firstMatch(raw.trim());
   if (match == null) return raw.trim();
   return '${match.group(1)!.padLeft(2, '0')}:${match.group(2)}';
+}
+
+const _clockChoices = [
+  '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
+  '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
+  '15:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00',
+];
+
+List<DropdownMenuItem<String>> _clockItems([String? extra]) {
+  final values = [..._clockChoices];
+  if (extra != null && extra.isNotEmpty && !values.contains(extra)) values.add(extra);
+  return [
+    for (final time in values) DropdownMenuItem(value: time, child: Text(time)),
+  ];
+}
+
+String _hhmm(int minutes) {
+  final hour = (minutes ~/ 60) % 24;
+  final min = minutes % 60;
+  return '${hour.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
+}
+
+int? _minutes(String raw) {
+  final match = RegExp(r'(\d{1,2})\s*[:.]\s*(\d{2})').firstMatch(raw.trim());
+  if (match == null) return null;
+  return int.parse(match.group(1)!) * 60 + int.parse(match.group(2)!);
+}
+
+(String, String) _nextFreeSlot(String? teacherId, List<Map<String, dynamic>> existing) {
+  final taken = <({int start, int end})>[];
+  for (final row in existing) {
+    if (teacherId != null && row['teacherId']?.toString() != teacherId) continue;
+    final start = _minutes(row['startTime']?.toString() ?? '');
+    final end = _minutes(row['endTime']?.toString() ?? '');
+    if (start == null || end == null || end <= start) continue;
+    taken.add((start: start, end: end));
+  }
+  for (var hour = 8; hour <= 16; hour++) {
+    final start = hour * 60;
+    final end = start + 60;
+    if (taken.any((slot) => start < slot.end && slot.start < end)) continue;
+    return ('${hour.toString().padLeft(2, '0')}:00', '${(hour + 1).toString().padLeft(2, '0')}:00');
+  }
+  return ('09:00', '10:00');
 }

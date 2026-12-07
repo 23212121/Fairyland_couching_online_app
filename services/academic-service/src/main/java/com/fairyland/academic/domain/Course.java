@@ -53,6 +53,31 @@ public class Course {
   @Column(length = 64)
   private String subjectCode;
 
+  @Column(length = 1000)
+  private String bannerUrl;
+
+  @Column(length = 64)
+  private String language;
+
+  @Column(length = 4000)
+  private String objectives;
+
+  private Integer liveClassesPerWeek;
+
+  private Integer lectureCount;
+
+  @Column(length = 64)
+  private String durationLabel;
+
+  @Column(length = 120)
+  private String teacherDisplayName;
+
+  @Column(nullable = false, columnDefinition = "boolean default true")
+  private boolean studyMaterialsIncluded = true;
+
+  @Column(nullable = false, columnDefinition = "boolean default true")
+  private boolean assignmentsIncluded = true;
+
   @Column(nullable = false)
   private Instant startAt;
 

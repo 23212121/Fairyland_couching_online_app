@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: academic-service
+  config:
+    import:
+      - optional:classpath:school/school.properties
+      - optional:classpath:school/school-queries.properties
+      - optional:classpath:coaching/coaching.properties
+      - optional:classpath:coaching/coaching-queries.properties
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
@@ -38,6 +44,13 @@ fairyland:
     secret: ${JWT_SECRET:dev-jwt-secret-key-must-be-32-bytes-min!!}
   internal-token: ${INTERNAL_TOKEN:dev-internal-token}
   identity-url: ${IDENTITY_URL:http://localhost:8081}
+  razorpay:
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  upi:
+    vpa: ${UPI_VPA:fairyland@upi}
+    merchant-name: ${UPI_MERCHANT_NAME:Fairyland Education}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MINIO_ACCESS_KEY:fairyland}

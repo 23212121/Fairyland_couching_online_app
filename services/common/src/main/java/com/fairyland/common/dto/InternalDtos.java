@@ -2,6 +2,7 @@ package com.fairyland.common.dto;
 
 import com.fairyland.common.AccessState;
 import com.fairyland.common.Role;
+import com.fairyland.common.StudentType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -19,11 +20,27 @@ public final class InternalDtos {
       boolean published,
       boolean free) {}
 
+  public record CourseQuote(
+      UUID courseId,
+      String title,
+      boolean published,
+      boolean free,
+      Instant startAt,
+      Instant endAt,
+      UUID planId,
+      String planName,
+      BigDecimal amountInr,
+      Integer validityDays) {}
+
   public record SubjectInfo(UUID id, UUID courseId, String title, String courseTitle, Instant courseStart, Instant courseEnd) {}
 
   public record AccessInfo(AccessState state, String courseTitle, Instant startAt, Instant endAt) {}
 
-  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId) {}
+  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType) {
+    public UserInfo(UUID id, String email, String fullName, Role role, String publicId) {
+      this(id, email, fullName, role, publicId, null);
+    }
+  }
 
   public record UserLookupRequest(List<UUID> ids) {}
 

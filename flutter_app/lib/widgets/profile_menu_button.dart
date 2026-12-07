@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api.dart';
+import '../format.dart';
 import '../session.dart';
 import '../theme/app_theme.dart';
 
@@ -26,7 +27,7 @@ class ProfileMenuButton extends ConsumerWidget {
       onSelected: (value) {
         switch (value) {
           case 'setting':
-            context.push('/profile');
+            context.push(isSchoolStudent(session.role, session.studentType) ? '/school/student/profile' : '/profile');
           case 'app':
             context.push('/menu/settings');
           case 'logout':

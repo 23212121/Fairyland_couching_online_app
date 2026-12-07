@@ -34,8 +34,12 @@ public class Enrollment {
 
   private Instant expiresAt;
 
-  @Column(length = 16)
+  @Column(length = 32)
   private String status;
+
+  private Instant activatedAt;
+
+  private Integer lastExpiryNoticeDays;
 
   @Column(nullable = false)
   private Instant enrolledAt;

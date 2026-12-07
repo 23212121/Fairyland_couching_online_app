@@ -13,11 +13,16 @@ import com.fairyland.academic.domain.Course;
 import com.fairyland.academic.domain.CoursePricingPlan;
 import com.fairyland.academic.domain.CourseTeacher;
 import com.fairyland.academic.domain.Enrollment;
+import com.fairyland.academic.domain.EnrollmentAudit;
 import com.fairyland.academic.domain.Subject;
 import com.fairyland.academic.dto.AcademicDtos.AssignTeacherRequest;
 import com.fairyland.academic.dto.AcademicDtos.CourseDetail;
 import com.fairyland.academic.dto.AcademicDtos.CourseLibraryResponse;
+import com.fairyland.academic.dto.AcademicDtos.CoursePricingView;
 import com.fairyland.academic.dto.AcademicDtos.CourseSummary;
+import com.fairyland.academic.dto.AcademicDtos.EnrollmentView;
+import com.fairyland.common.dto.InternalDtos.CourseQuote;
+import com.fairyland.common.FairylandProperties;
 import com.fairyland.academic.dto.AcademicDtos.PricingPlanRequest;
 import com.fairyland.academic.dto.AcademicDtos.PricingPlanView;
 import com.fairyland.academic.dto.AcademicDtos.SubjectResponse;
@@ -27,6 +32,7 @@ import com.fairyland.academic.dto.AcademicDtos.UpsertSubjectRequest;
 import com.fairyland.academic.repo.CoursePricingPlanRepository;
 import com.fairyland.academic.repo.CourseRepository;
 import com.fairyland.academic.repo.CourseTeacherRepository;
+import com.fairyland.academic.repo.EnrollmentAuditRepository;
 import com.fairyland.academic.repo.EnrollmentRepository;
 import com.fairyland.academic.repo.MaterialRepository;
 import com.fairyland.academic.repo.SubjectRepository;
@@ -52,6 +58,8 @@ public class CourseService {
   private final CoursePricingPlanRepository pricingPlans;
   private final AccessService access;
   private final IdentityClient identity;
+  private final EnrollmentAuditRepository enrollmentAudits;
+  private final FairylandProperties properties;
 
   @Autowired
   public CourseService(
@@ -62,7 +70,9 @@ public class CourseService {
       MaterialRepository materials,
       CoursePricingPlanRepository pricingPlans,
       AccessService access,
-      IdentityClient identity) {
+      IdentityClient identity,
+      EnrollmentAuditRepository enrollmentAudits,
+      FairylandProperties properties) {
     this.courses = courses;
     this.subjects = subjects;
     this.teachers = teachers;
@@ -71,9 +81,12 @@ public class CourseService {
     this.pricingPlans = pricingPlans;
     this.access = access;
     this.identity = identity;
+    this.enrollmentAudits = enrollmentAudits;
+    this.properties = properties;
   }
 
   public List<CourseSummary> list(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
     List<Course> found;
     if (user.role().isAdmin()) {
       found = courses.findAllByOrderByCreatedAtDesc();
@@ -91,10 +104,13 @@ public class CourseService {
         cards.stream().filter(item -> "PURCHASED".equals(item.libraryGroup())).toList(),
         cards.stream().filter(item -> "FREE".equals(item.libraryGroup())).toList(),
         cards.stream().filter(item -> "EXPLORE".equals(item.libraryGroup())).toList(),
-        cards.stream().filter(item -> "EXPIRED".equals(item.libraryGroup())).toList());
+        cards.stream().filter(item -> "EXPIRED".equals(item.libraryGroup())).toList(),
+        cards.stream().filter(item -> "UPCOMING".equals(item.marketplaceTab())).toList(),
+        cards);
   }
 
   public List<CourseSummary> mine(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
     if (user.role().isAdmin()) {
       return list(user);
     }
@@ -308,6 +324,27 @@ public class CourseService {
     course.setStartAt(request.startAt());
     course.setEndAt(request.endAt());
     course.setPublished(request.published());
+    if (request.bannerUrl() != null || creating) {
+      course.setBannerUrl(clean(request.bannerUrl()));
+    }
+    if (request.language() != null || creating) {
+      course.setLanguage(request.language() == null || request.language().isBlank() ? "English" : request.language().trim());
+    }
+    if (request.objectives() != null || creating) {
+      course.setObjectives(clean(request.objectives()));
+    }
+    if (request.liveClassesPerWeek() != null || creating) {
+      course.setLiveClassesPerWeek(request.liveClassesPerWeek());
+    }
+    if (request.lectureCount() != null || creating) {
+      course.setLectureCount(request.lectureCount());
+    }
+    if (request.durationLabel() != null || creating) {
+      course.setDurationLabel(clean(request.durationLabel()));
+    }
+    if (request.teacherDisplayName() != null || creating) {
+      course.setTeacherDisplayName(clean(request.teacherDisplayName()));
+    }
   }
 
   private void replacePlans(Course course, UpsertCourseRequest request) {
@@ -338,12 +375,173 @@ public class CourseService {
         .toList();
   }
 
+  public CourseQuote quote(UUID courseId, UUID planId) {
+    Course course = access.requireCourse(courseId);
+    if (planId != null) {
+      CoursePricingPlan plan = pricingPlans.findById(planId)
+          .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Pricing plan not found"));
+      if (!plan.getCourseId().equals(courseId)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "That plan does not belong to this course");
+      }
+      return new CourseQuote(
+          course.getId(),
+          course.getTitle(),
+          course.isPublished(),
+          course.isFree(),
+          course.getStartAt(),
+          course.getEndAt(),
+          plan.getId(),
+          plan.getName(),
+          plan.getAmountInr(),
+          plan.getValidityDays());
+    }
+    return new CourseQuote(
+        course.getId(),
+        course.getTitle(),
+        course.isPublished(),
+        course.isFree(),
+        course.getStartAt(),
+        course.getEndAt(),
+        null,
+        course.isLifetime() ? "Lifetime" : (course.getValidityDays() == null ? "Course access" : course.getValidityDays() + " days"),
+        course.getPriceInr(),
+        course.getValidityDays());
+  }
+
+  public CoursePricingView pricing(AuthenticatedUser user, UUID courseId) {
+    AccessGuard.requireCoachingAccess(user);
+    Course course = access.requireCourse(courseId);
+    BigDecimal list = course.getListPriceInr() == null || course.getListPriceInr().compareTo(BigDecimal.ZERO) <= 0
+        ? course.getPriceInr()
+        : course.getListPriceInr();
+    BigDecimal payable = course.getPriceInr() == null ? BigDecimal.ZERO : course.getPriceInr();
+    BigDecimal discount = list.subtract(payable).max(BigDecimal.ZERO);
+    boolean razorpay = properties.razorpayConfigured();
+    List<String> options = new ArrayList<>();
+    if (razorpay) {
+      options.add("RAZORPAY");
+    }
+    options.add("UPI");
+    return new CoursePricingView(
+        course.getId(),
+        course.getTitle(),
+        list,
+        discount,
+        payable,
+        course.getValidityDays(),
+        course.isFree(),
+        razorpay,
+        true,
+        properties.getUpi().getVpa(),
+        properties.getUpi().getMerchantName(),
+        properties.getUpi().getInstructions(),
+        options,
+        "Renewal starts a new validity window from the date payment is verified. Previous videos and history stay on your account.");
+  }
+
+  @Transactional
+  public EnrollmentView enrollFree(AuthenticatedUser user, UUID courseId) {
+    AccessGuard.requireCoachingAccess(user);
+    if (user.role() != Role.STUDENT) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only a student can enroll");
+    }
+    Course course = access.requireCourse(courseId);
+    if (!course.isPublished()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This course is not open for enrollment");
+    }
+    if (!course.isFree() && (course.getPriceInr() == null || course.getPriceInr().compareTo(BigDecimal.ZERO) > 0)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This course requires payment");
+    }
+    Enrollment enrollment = enrollments.findByCourseIdAndStudentId(courseId, user.id()).orElseGet(Enrollment::new);
+    enrollment.setCourseId(courseId);
+    enrollment.setStudentId(user.id());
+    enrollment.setStatus("ACTIVE");
+    enrollment.setActivatedAt(Instant.now());
+    enrollment.setExpiresAt(EnrollmentListener.expiry(course));
+    enrollments.save(enrollment);
+    audit(enrollment.getId(), user.id(), "FREE_ENROLL", "Free course activated");
+    return toEnrollmentView(user, enrollment, course);
+  }
+
+  public List<EnrollmentView> myEnrollments(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
+    if (user.role() != Role.STUDENT) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only a student can view purchased courses");
+    }
+    return enrollments.findByStudentId(user.id()).stream()
+        .sorted(Comparator.comparing(Enrollment::getEnrolledAt).reversed())
+        .map(row -> {
+          Course course = courses.findById(row.getCourseId()).orElse(null);
+          return course == null ? null : toEnrollmentView(user, row, course);
+        })
+        .filter(item -> item != null)
+        .toList();
+  }
+
+  public EnrollmentView enrollment(AuthenticatedUser user, UUID enrollmentId) {
+    AccessGuard.requireCoachingAccess(user);
+    Enrollment enrollment = enrollments.findById(enrollmentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Enrollment not found"));
+    if (user.role() == Role.STUDENT && !enrollment.getStudentId().equals(user.id())) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "That enrollment belongs to another student");
+    }
+    if (user.role() == Role.TEACHER) {
+      access.requireManager(user, enrollment.getCourseId());
+    }
+    Course course = access.requireCourse(enrollment.getCourseId());
+    return toEnrollmentView(user, enrollment, course);
+  }
+
+  @Transactional
+  public EnrollmentView setEnrollmentStatus(AuthenticatedUser user, UUID enrollmentId, String status, String remarks) {
+    AccessGuard.requireAdmin(user);
+    Enrollment enrollment = enrollments.findById(enrollmentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Enrollment not found"));
+    String next = status == null ? "" : status.trim().toUpperCase();
+    if (!List.of("ACTIVE", "EXPIRED", "CANCELLED", "REFUNDED").contains(next)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported enrollment status");
+    }
+    enrollment.setStatus(next);
+    if ("ACTIVE".equals(next) && enrollment.getActivatedAt() == null) {
+      enrollment.setActivatedAt(Instant.now());
+    }
+    enrollments.save(enrollment);
+    audit(enrollment.getId(), user.id(), "ADMIN_" + next, remarks);
+    Course course = access.requireCourse(enrollment.getCourseId());
+    return toEnrollmentView(user, enrollment, course);
+  }
+
+  @Transactional
+  public EnrollmentView extend(AuthenticatedUser user, UUID enrollmentId, int extraDays, String remarks) {
+    AccessGuard.requireAdmin(user);
+    if (extraDays <= 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Extra days must be positive");
+    }
+    Enrollment enrollment = enrollments.findById(enrollmentId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Enrollment not found"));
+    Instant base = enrollment.getExpiresAt() != null && enrollment.getExpiresAt().isAfter(Instant.now())
+        ? enrollment.getExpiresAt()
+        : Instant.now();
+    enrollment.setExpiresAt(base.plus(extraDays, java.time.temporal.ChronoUnit.DAYS));
+    enrollment.setStatus("ACTIVE");
+    enrollments.save(enrollment);
+    audit(enrollment.getId(), user.id(), "EXTEND", extraDays + " days. " + (remarks == null ? "" : remarks));
+    return toEnrollmentView(user, enrollment, access.requireCourse(enrollment.getCourseId()));
+  }
+
   private CourseSummary summary(AuthenticatedUser user, Course course) {
     AccessState state = access.stateFor(user, course);
     Enrollment enrollment = user.role() == Role.STUDENT
         ? enrollments.findByCourseIdAndStudentId(course.getId(), user.id()).orElse(null)
         : null;
     Long daysLeft = daysLeft(course, enrollment, state);
+    String enrollmentStatus = enrollmentStatus(course, enrollment, state);
+    BigDecimal list = course.getListPriceInr() == null || course.getListPriceInr().compareTo(BigDecimal.ZERO) <= 0
+        ? course.getPriceInr()
+        : course.getListPriceInr();
+    BigDecimal payable = course.getPriceInr() == null ? BigDecimal.ZERO : course.getPriceInr();
+    int lectures = course.getLectureCount() != null ? course.getLectureCount() : (int) materials.countByCourseId(course.getId());
+    boolean contentEnrolled = state.enrolled() || (course.isFree() && state == AccessState.ACTIVE) || AccessService.isPending(enrollment);
     return new CourseSummary(
         course.getId(),
         course.getTitle(),
@@ -353,15 +551,28 @@ public class CourseService {
         course.getEndAt(),
         course.isPublished(),
         state.name(),
-        state.enrolled() || (course.isFree() && state == AccessState.ACTIVE),
+        contentEnrolled || (course.isFree() && state == AccessState.ACTIVE),
         relation(user, state),
         course.isFree(),
         course.isLifetime(),
         course.getValidityDays(),
         daysLeft,
         course.getClassName(),
-        libraryGroup(user, course, state),
-        plansOf(course.getId()));
+        libraryGroup(user, course, state, enrollment),
+        plansOf(course.getId()),
+        course.getBannerUrl(),
+        teacherName(course),
+        course.getSubjectCode(),
+        lectures,
+        course.getLiveClassesPerWeek(),
+        course.getDurationLabel(),
+        list,
+        list.subtract(payable).max(BigDecimal.ZERO),
+        course.isDiscountEnabled(),
+        enrollmentStatus,
+        enrollment == null ? null : enrollment.getActivatedAt(),
+        enrollment == null ? null : enrollment.getExpiresAt(),
+        marketplaceTab(user, course, state, enrollment));
   }
 
   private CourseDetail detail(AuthenticatedUser user, Course course) {
@@ -400,12 +611,31 @@ public class CourseService {
         course.getSectionName(),
         course.getSubjectCode(),
         card.libraryGroup(),
-        card.plans());
+        card.plans(),
+        card.bannerUrl(),
+        card.teacherName(),
+        card.lectureCount(),
+        card.liveClassesPerWeek(),
+        card.durationLabel(),
+        course.getLanguage() == null || course.getLanguage().isBlank() ? "English" : course.getLanguage(),
+        course.getObjectives(),
+        course.isStudyMaterialsIncluded(),
+        course.isAssignmentsIncluded(),
+        card.discountAmount(),
+        card.enrollmentStatus(),
+        card.activationDate(),
+        card.expiryDate(),
+        card.marketplaceTab(),
+        learningPoints(course),
+        scheduleLabel(course));
   }
 
-  private static String libraryGroup(AuthenticatedUser user, Course course, AccessState state) {
+  private static String libraryGroup(AuthenticatedUser user, Course course, AccessState state, Enrollment enrollment) {
     if (user.role() != Role.STUDENT) {
       return "CATALOG";
+    }
+    if (AccessService.isPending(enrollment)) {
+      return "PURCHASED";
     }
     if (course.isFree()) {
       return "FREE";
@@ -413,10 +643,32 @@ public class CourseService {
     if (state == AccessState.ACTIVE || state == AccessState.NOT_STARTED) {
       return "PURCHASED";
     }
-    if (state == AccessState.ENDED) {
+    if (state == AccessState.ENDED || "EXPIRED".equalsIgnoreCase(enrollment == null ? "" : enrollment.getStatus())) {
       return "EXPIRED";
     }
     return "EXPLORE";
+  }
+
+  private static String marketplaceTab(AuthenticatedUser user, Course course, AccessState state, Enrollment enrollment) {
+    if (user.role() != Role.STUDENT) {
+      return "ALL";
+    }
+    if (AccessService.isPending(enrollment)) {
+      return "PURCHASED";
+    }
+    if (state == AccessState.ENDED || "EXPIRED".equalsIgnoreCase(enrollment == null ? "" : enrollment.getStatus())) {
+      return "EXPIRED";
+    }
+    if (course.isFree()) {
+      return "FREE";
+    }
+    if (state == AccessState.ACTIVE || state == AccessState.NOT_STARTED) {
+      return "PURCHASED";
+    }
+    if (course.getStartAt() != null && Instant.now().isBefore(course.getStartAt())) {
+      return "UPCOMING";
+    }
+    return course.isFree() ? "FREE" : "PAID";
   }
 
   private static Long daysLeft(Course course, Enrollment enrollment, AccessState state) {
@@ -450,6 +702,98 @@ public class CourseService {
       return "ENROLLED";
     }
     return "CATALOG";
+  }
+
+  private String enrollmentStatus(Course course, Enrollment enrollment, AccessState state) {
+    if (course.isFree()) {
+      return state == AccessState.ENDED ? "EXPIRED" : "ACTIVE";
+    }
+    if (enrollment == null) {
+      return "NOT_ENROLLED";
+    }
+    if (enrollment.getStatus() != null && !enrollment.getStatus().isBlank()) {
+      if ("ACTIVE".equalsIgnoreCase(enrollment.getStatus()) && state == AccessState.ENDED) {
+        return "EXPIRED";
+      }
+      return enrollment.getStatus();
+    }
+    return state == AccessState.ENDED ? "EXPIRED" : "ACTIVE";
+  }
+
+  private String teacherName(Course course) {
+    if (course.getTeacherDisplayName() != null && !course.getTeacherDisplayName().isBlank()) {
+      return course.getTeacherDisplayName();
+    }
+    return teachers.findByCourseId(course.getId()).stream()
+        .findFirst()
+        .map(row -> {
+          try {
+            return identity.user(row.getTeacherId()).fullName();
+          } catch (RuntimeException ex) {
+            return "Faculty";
+          }
+        })
+        .orElse("Faculty");
+  }
+
+  private EnrollmentView toEnrollmentView(AuthenticatedUser user, Enrollment enrollment, Course course) {
+    AccessState state = access.stateFor(user, course);
+    Instant expiry = enrollment.getExpiresAt();
+    Long remaining = expiry == null ? null : Math.max(Duration.between(Instant.now(), expiry).toDays(), 0);
+    String status = enrollmentStatus(course, enrollment, state);
+    boolean active = "ACTIVE".equalsIgnoreCase(status) && state != AccessState.ENDED;
+    return new EnrollmentView(
+        enrollment.getId(),
+        course.getId(),
+        course.getTitle(),
+        status,
+        enrollment.getEnrolledAt(),
+        enrollment.getActivatedAt(),
+        expiry,
+        remaining,
+        enrollment.getPaymentId(),
+        course.getBannerUrl(),
+        course.getLectureCount(),
+        teacherName(course),
+        "EXPIRED".equalsIgnoreCase(status) || state == AccessState.ENDED,
+        active);
+  }
+
+  private void audit(UUID enrollmentId, UUID actorId, String action, String remarks) {
+    EnrollmentAudit row = new EnrollmentAudit();
+    row.setEnrollmentId(enrollmentId);
+    row.setActorId(actorId);
+    row.setAction(action);
+    row.setRemarks(remarks);
+    enrollmentAudits.save(row);
+  }
+
+  private static List<String> learningPoints(Course course) {
+    if (course.getObjectives() != null && !course.getObjectives().isBlank()) {
+      return java.util.Arrays.stream(course.getObjectives().split("\\r?\\n"))
+          .map(String::trim)
+          .filter(item -> !item.isBlank())
+          .toList();
+    }
+    List<String> points = new ArrayList<>();
+    points.add("Recorded lectures you can replay any time during validity");
+    if (course.getLiveClassesPerWeek() != null && course.getLiveClassesPerWeek() > 0) {
+      points.add(course.getLiveClassesPerWeek() + " live classes every week");
+    }
+    if (course.isStudyMaterialsIncluded()) {
+      points.add("Downloadable notes and study materials");
+    }
+    if (course.isAssignmentsIncluded()) {
+      points.add("Assignments and tests with progress tracking");
+    }
+    return points;
+  }
+
+  private static String scheduleLabel(Course course) {
+    if (course.getLiveClassesPerWeek() != null && course.getLiveClassesPerWeek() > 0) {
+      return course.getLiveClassesPerWeek() + " live classes / week · Recorded lectures included";
+    }
+    return "Recorded lectures · Self-paced during course validity";
   }
 
   private static String clean(String value) {

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
@@ -20,19 +19,7 @@ class InboxPage extends ConsumerStatefulWidget {
 }
 
 class _InboxPageState extends ConsumerState<InboxPage> {
-  late Future<List<List<Map<String, dynamic>>>> future;
-
-  @override
-  void initState() {
-    super.initState();
-    future = _load();
-  }
-
-  Future<List<List<Map<String, dynamic>>>> _load() async {
-    final api = ref.read(apiProvider);
-    final results = await Future.wait([api.announcements(), api.notifications()]);
-    return results;
-  }
+  int generation = 0;
 
   Future<void> compose() async {
     final title = TextEditingController();
@@ -103,7 +90,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         if (courseId != null) 'courseId': courseId,
         if (subjectId != null) 'subjectId': subjectId,
       });
-      setState(() => future = _load());
+      if (mounted) setState(() => generation++);
     } catch (error) {
       if (mounted) showMessage(context, errorText(error));
     }
@@ -113,74 +100,18 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   Widget build(BuildContext context) {
     final role = ref.watch(sessionProvider).role;
     final canPost = isAdmin(role) || role == 'TEACHER';
-    final body = FutureBuilder(
-      future: future,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return snapshot.hasError
-              ? EmptyView(title: errorText(snapshot.error!))
-              : Center(child: CircularProgressIndicator(color: widget.embeddedInStudentShell ? StudentCoachColors.header : null));
-        }
-        final announcements = snapshot.data![0];
-        final notices = snapshot.data![1];
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const SectionLabel('Announcements'),
-            if (announcements.isEmpty) const Text('No announcements'),
-            for (final item in announcements)
-              Card(
-                color: Colors.white,
-                child: ListTile(
-                  title: Text(item['title']?.toString() ?? ''),
-                  subtitle: Text('${item['body']}\n${item['createdByName'] ?? ''} · ${formatWhen(item['createdAt'])}'),
-                  isThreeLine: true,
-                ),
-              ),
-            const SectionLabel('Notifications'),
-            if (notices.isEmpty) const Text('No notifications'),
-            for (final item in notices)
-              Card(
-                color: Colors.white,
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  title: Text(item['title']?.toString() ?? ''),
-                  subtitle: Text(item['body']?.toString() ?? ''),
-                  onTap: item['type']?.toString() == 'VIDEO'
-                      ? () {
-                          if (widget.onOpenVideos != null) {
-                            widget.onOpenVideos!();
-                          } else {
-                            context.push('/menu/videos');
-                          }
-                        }
-                      : null,
-                  trailing: item['read'] == true
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.mark_email_read_outlined, color: StudentCoachColors.header),
-                          onPressed: () async {
-                            await ref.read(apiProvider).markRead(item['id'].toString());
-                            setState(() => future = _load());
-                          },
-                        ),
-                ),
-              ),
-          ],
-        );
-      },
+    final body = NotificationsPageBody(
+      key: ValueKey('notices-$generation'),
+      onOpenVideos: widget.onOpenVideos,
+      canCompose: canPost,
+      onCompose: compose,
+      pageColor: widget.embeddedInStudentShell ? StudentCoachColors.pageBg : Colors.white,
     );
 
-    if (widget.embeddedInStudentShell) {
-      return ColoredBox(color: StudentCoachColors.pageBg, child: body);
-    }
-    if (widget.embeddedInSchoolShell) {
+    if (widget.embeddedInStudentShell || widget.embeddedInSchoolShell) {
       return body;
     }
 
-    return Scaffold(
-      floatingActionButton: canPost ? FloatingActionButton.extended(onPressed: compose, icon: const Icon(Icons.campaign_outlined), label: const Text('Announce')) : null,
-      body: body,
-    );
+    return Scaffold(body: body);
   }
 }

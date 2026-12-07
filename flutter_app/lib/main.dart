@@ -43,6 +43,9 @@ import 'pages/school/student_profile_page.dart';
 import 'pages/school/school_homework_page.dart';
 import 'pages/school/school_events_page.dart';
 import 'pages/student_board_page.dart';
+import 'pages/school_student/school_student_shell.dart';
+import 'pages/school_student/school_student_dashboard.dart';
+import 'pages/school_student/school_student_pages.dart';
 import 'pages/teacher_onboard_page.dart';
 import 'pages/support_chat_page.dart';
 import 'pages/subject_page.dart';
@@ -79,7 +82,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!session.ready) return location == '/splash' ? null : '/splash';
       if (!session.signedIn) return location == '/login' ? null : '/login';
       if (location == '/login' || location == '/splash') {
-        return signedInHomePath(session.role);
+        return signedInHomePath(session.role, session.studentType);
+      }
+      if (isSchoolStudent(session.role, session.studentType) && _isCoachingOnlyPath(location)) {
+        return '/school/student';
+      }
+      if (isCoachingStudent(session.role, session.studentType) && _isSchoolStudentOnlyPath(location)) {
+        return '/home';
       }
       if (location == '/school/admin' || location == '/school/admin/') {
         return '/school/manage/dashboard';
@@ -115,7 +124,28 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
       GoRoute(path: '/home', builder: (_, __) => const HomeShell()),
       ShellRoute(
-        builder: (_, __, child) => CoachingMenuShell(child: child),
+        builder: (_, __, child) => SchoolStudentShell(child: child),
+        routes: [
+          GoRoute(path: '/school/student', builder: (_, __) => const SchoolStudentDashboard()),
+          GoRoute(path: '/school/student/calendar', builder: (_, __) => const SchoolStudentCalendarPage()),
+          GoRoute(path: '/school/student/timetable', builder: (_, __) => const SchoolStudentTimetablePage()),
+          GoRoute(path: '/school/student/activities', builder: (_, __) => const SchoolStudentActivitiesPage()),
+          GoRoute(path: '/school/student/notifications', builder: (_, __) => const SchoolStudentNotificationsPage()),
+          GoRoute(path: '/school/student/attendance', builder: (_, __) => const SchoolStudentAttendancePage()),
+          GoRoute(path: '/school/student/subjects', builder: (_, __) => const SchoolStudentSubjectsPage()),
+          GoRoute(path: '/school/student/homework', builder: (_, __) => const SchoolStudentHomeworkPage()),
+          GoRoute(path: '/school/student/exams', builder: (_, __) => const SchoolStudentExamsPage()),
+          GoRoute(path: '/school/student/results', redirect: (_, __) => '/school/student/exams'),
+          GoRoute(path: '/school/student/materials', redirect: (_, __) => '/school/student/subjects'),
+          GoRoute(path: '/school/student/achievements', builder: (_, __) => const SchoolStudentAchievementsPage()),
+          GoRoute(path: '/school/student/events', builder: (_, __) => const SchoolStudentEventsPage()),
+          GoRoute(path: '/school/student/fees', builder: (_, __) => const SchoolStudentFeesPage()),
+          GoRoute(path: '/school/student/messages', builder: (_, __) => const SchoolStudentMessagesPage()),
+          GoRoute(path: '/school/student/profile', builder: (_, __) => const SchoolStudentProfilePage()),
+        ],
+      ),
+      ShellRoute(
+        builder: (_, __, child) => CoachingMenuShell(key: const ValueKey('coaching-shell-main'), child: child),
         routes: [
       GoRoute(path: '/profile', builder: (_, __) => const UserProfilePage()),
       GoRoute(path: '/menu/videos', builder: (_, __) => const PortalVideosPage()),
@@ -187,6 +217,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/menu/settings', builder: (_, __) => const SettingsPage()),
       GoRoute(path: '/admin/schedule-class', builder: (_, __) => const AdminScheduleClassPage()),
       GoRoute(path: '/admin/broadcast', builder: (_, __) => const AdminBroadcastPage()),
+      GoRoute(
+        path: '/hrm/clock-in',
+        builder: (_, __) => const FairylandPageScaffold(
+          title: 'Clock in',
+          body: TeacherAttendanceClockPage(),
+        ),
+      ),
+      GoRoute(path: '/hrm/manage', builder: (_, __) => const HrmManagePage()),
+      GoRoute(
+        path: '/hrm/:section',
+        builder: (_, state) => HrmPage(section: state.pathParameters['section'] ?? 'home'),
+      ),
+      GoRoute(path: '/hrm', redirect: (_, __) => '/hrm/attendance'),
         ],
       ),
       GoRoute(path: '/school/manage', redirect: (_, __) => '/school/manage/dashboard'),
@@ -251,7 +294,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       ShellRoute(
-        builder: (_, __, child) => CoachingMenuShell(child: child),
+        builder: (_, __, child) => CoachingMenuShell(key: const ValueKey('coaching-shell-school'), child: child),
         routes: [
       GoRoute(
         path: '/school',
@@ -274,19 +317,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/school/students', builder: (_, __) => const StudentBoardPage()),
       GoRoute(path: '/school/rights', builder: (_, __) => const MenuRightsPage()),
-      GoRoute(
-        path: '/hrm/clock-in',
-        builder: (_, __) => const FairylandPageScaffold(
-          title: 'Clock in',
-          body: TeacherAttendanceClockPage(),
-        ),
-      ),
-      GoRoute(path: '/hrm/manage', builder: (_, __) => const HrmManagePage()),
-      GoRoute(
-        path: '/hrm/:section',
-        builder: (_, state) => HrmPage(section: state.pathParameters['section'] ?? 'home'),
-      ),
-      GoRoute(path: '/hrm', redirect: (_, __) => '/hrm/attendance'),
       GoRoute(path: '/course/:id', builder: (_, state) => CourseDetailPage(id: state.pathParameters['id']!)),
       GoRoute(
         path: '/course-form',
@@ -326,6 +356,25 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+bool _isCoachingOnlyPath(String location) {
+  if (location == '/menu/settings' || location.startsWith('/menu/helpdesk')) return false;
+  return location == '/home' ||
+      location.startsWith('/course') ||
+      location.startsWith('/live') ||
+      location.startsWith('/quiz') ||
+      location.startsWith('/menus') ||
+      location.startsWith('/menu/') ||
+      location.startsWith('/tests') ||
+      location.startsWith('/school/manage');
+}
+
+bool _isSchoolStudentOnlyPath(String location) {
+  return location.startsWith('/school/student') ||
+      location.startsWith('/school/manage') ||
+      location == '/homework' ||
+      location == '/events';
+}
 
 class FairylandApp extends ConsumerWidget {
   const FairylandApp({super.key});

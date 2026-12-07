@@ -1,5 +1,6 @@
 package com.fairyland.academic.service;
 
+import com.fairyland.academic.domain.ClassPeriod;
 import com.fairyland.academic.domain.SchoolGradeClass;
 import com.fairyland.academic.domain.SchoolGradeSection;
 import com.fairyland.academic.domain.SchoolGradeSubject;
@@ -28,6 +29,7 @@ import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
 import com.fairyland.academic.dto.ClassCatalogDtos.PromoteStudentRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
 import com.fairyland.academic.repo.StudentEnrollmentRepository;
+import com.fairyland.academic.repo.ClassPeriodRepository;
 import com.fairyland.academic.repo.SchoolExtraClassRepository;
 import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
@@ -70,6 +72,7 @@ public class ClassCatalogService {
   private final StudentRecordRepository studentRecords;
   private final StudentEnrollmentRepository studentEnrollments;
   private final SchoolExtraClassRepository extraClasses;
+  private final ClassPeriodRepository periods;
   private final IdentityClient identity;
 
   @Autowired
@@ -83,6 +86,7 @@ public class ClassCatalogService {
       StudentRecordRepository studentRecords,
       StudentEnrollmentRepository studentEnrollments,
       SchoolExtraClassRepository extraClasses,
+      ClassPeriodRepository periods,
       IdentityClient identity) {
     this.classes = classes;
     this.sections = sections;
@@ -93,6 +97,7 @@ public class ClassCatalogService {
     this.studentRecords = studentRecords;
     this.studentEnrollments = studentEnrollments;
     this.extraClasses = extraClasses;
+    this.periods = periods;
     this.identity = identity;
   }
 
@@ -127,21 +132,25 @@ public class ClassCatalogService {
       sectionIds.add(section.getId());
       classIds.add(section.getClassId());
     }
+    List<ClassPeriod> myPeriods = periods.findByTeacherIdOrderByStartTimeAsc(user.id());
+    boolean hasPeriodScope = !myPeriods.isEmpty();
+    addPeriodAssignments(myPeriods, classIds, sectionIds, subjectIds);
     for (SectionSubjectTeacher link : subjectTeachers.findByTeacherId(user.id())) {
+      if (hasPeriodScope && !sectionIds.contains(link.getSectionId())) {
+        continue;
+      }
       sectionIds.add(link.getSectionId());
       subjectIds.add(link.getSubjectId());
       sections.findById(link.getSectionId()).ifPresent(s -> classIds.add(s.getClassId()));
     }
     for (SchoolGradeSubject subject : subjects.findByDefaultTeacherId(user.id())) {
+      if (hasPeriodScope && !classIds.contains(subject.getClassId())) {
+        continue;
+      }
       subjectIds.add(subject.getId());
-      classIds.add(subject.getClassId());
-      List<SectionSubjectTeacher> links = subjectTeachers.findBySubjectId(subject.getId());
-      if (links.isEmpty()) {
-        for (SchoolGradeSection section : sections.findByClassIdOrderByNameAsc(subject.getClassId())) {
-          sectionIds.add(section.getId());
-        }
-      } else {
-        for (SectionSubjectTeacher link : links) {
+      if (!hasPeriodScope) {
+        classIds.add(subject.getClassId());
+        for (SectionSubjectTeacher link : subjectTeachers.findBySubjectId(subject.getId())) {
           if (user.id().equals(link.getTeacherId())) {
             sectionIds.add(link.getSectionId());
           }
@@ -376,7 +385,7 @@ public class ClassCatalogService {
     Map<UUID, String> teachers = teacherNames();
     return sections.findByClassIdOrderByNameAsc(classId).stream()
         .filter(s -> scope.allowsSection(s.getId()))
-        .map(s -> sectionView(grade, s, teachers))
+        .map(s -> sectionView(grade, s, teachers, scope, user.id()))
         .toList();
   }
 
@@ -384,7 +393,12 @@ public class ClassCatalogService {
   public SectionView createSection(AuthenticatedUser user, UUID classId, SectionRequest body) {
     AccessGuard.requireAdmin(user);
     requireClass(classId);
-    return sectionView(requireClass(classId), createSectionInternal(classId, body), teacherNames());
+    return sectionView(
+        requireClass(classId),
+        createSectionInternal(classId, body),
+        teacherNames(),
+        TeacherAssignmentScope.all(),
+        user.id());
   }
 
   @Transactional
@@ -400,7 +414,7 @@ public class ClassCatalogService {
     section.setClassTeacherId(body.classTeacherId());
     section.setStatus(normalizeSectionStatus(body.status()));
     SchoolGradeClass grade = requireClass(section.getClassId());
-    return sectionView(grade, sections.save(section), teacherNames());
+    return sectionView(grade, sections.save(section), teacherNames(), TeacherAssignmentScope.all(), user.id());
   }
 
   public List<SubjectView> listSubjects(AuthenticatedUser user, UUID classId) {
@@ -798,16 +812,68 @@ public class ClassCatalogService {
         row.getUpdatedAt());
   }
 
-  private SectionView sectionView(SchoolGradeClass grade, SchoolGradeSection section, Map<UUID, String> teachers) {
+  private SectionView sectionView(
+      SchoolGradeClass grade,
+      SchoolGradeSection section,
+      Map<UUID, String> teachers,
+      TeacherAssignmentScope scope,
+      UUID viewerId) {
     int studentCount = (int) enrollments.countBySectionIdAndStatus(section.getId(), "ACTIVE");
+    List<ClassPeriod> relevantPeriods = scope.fullAccess()
+        ? periods.findAll()
+        : periods.findByTeacherIdOrderByStartTimeAsc(viewerId);
     List<SubjectTeacherLine> lines = new ArrayList<>();
+    Set<String> seenSubjects = new HashSet<>();
     for (SectionSubjectTeacher link : subjectTeachers.findBySectionId(section.getId())) {
-      subjects.findById(link.getSubjectId()).ifPresent(sub -> lines.add(new SubjectTeacherLine(
-          sub.getSubjectName(),
-          link.getTeacherId(),
-          teachers.getOrDefault(link.getTeacherId(), "Teacher"))));
+      if (!scope.fullAccess() && !viewerId.equals(link.getTeacherId())) {
+        continue;
+      }
+      if (!scope.fullAccess() && !scope.allowsSubject(link.getSubjectId())) {
+        continue;
+      }
+      subjects.findById(link.getSubjectId()).ifPresent(sub -> {
+        ClassPeriod match = matchingPeriod(relevantPeriods, grade, section, sub.getSubjectName(), link.getTeacherId());
+        lines.add(new SubjectTeacherLine(
+            sub.getSubjectName(),
+            link.getTeacherId(),
+            teachers.getOrDefault(link.getTeacherId(), "Teacher"),
+            match == null ? null : match.getStartTime(),
+            match == null ? null : match.getEndTime()));
+        if (sub.getSubjectName() != null) {
+          seenSubjects.add(sub.getSubjectName().toLowerCase());
+        }
+      });
+    }
+    if (!scope.fullAccess()) {
+      for (ClassPeriod period : relevantPeriods) {
+        if (!periodMatchesSection(period, grade, section)) {
+          continue;
+        }
+        String subjectName = period.getSubjectName();
+        if (subjectName != null && seenSubjects.contains(subjectName.toLowerCase())) {
+          continue;
+        }
+        lines.add(new SubjectTeacherLine(
+            subjectName,
+            period.getTeacherId(),
+            teachers.getOrDefault(period.getTeacherId(), "Teacher"),
+            period.getStartTime(),
+            period.getEndTime()));
+        if (subjectName != null) {
+          seenSubjects.add(subjectName.toLowerCase());
+        }
+      }
     }
     UUID ct = section.getClassTeacherId();
+    UUID visibleClassTeacherId = ct;
+    String classTeacherName = null;
+    if (ct != null) {
+      if (scope.fullAccess() || ct.equals(viewerId)) {
+        classTeacherName = teachers.get(ct);
+      } else {
+        visibleClassTeacherId = null;
+      }
+    }
     return new SectionView(
         section.getId(),
         section.getClassId(),
@@ -816,10 +882,102 @@ public class ClassCatalogService {
         section.getRoom(),
         section.getMaxCapacity(),
         studentCount,
-        ct,
-        ct == null ? null : teachers.get(ct),
+        visibleClassTeacherId,
+        classTeacherName,
         section.getStatus(),
         lines);
+  }
+
+  private void addPeriodAssignments(
+      List<ClassPeriod> myPeriods, Set<UUID> classIds, Set<UUID> sectionIds, Set<UUID> subjectIds) {
+    if (myPeriods.isEmpty()) {
+      return;
+    }
+    List<SchoolGradeClass> allClasses = classes.findAll();
+    for (ClassPeriod period : myPeriods) {
+      for (SchoolGradeClass grade : allClasses) {
+        if (!periodMatchesClass(period, grade)) {
+          continue;
+        }
+        classIds.add(grade.getId());
+        List<SchoolGradeSection> gradeSections = sections.findByClassIdOrderByNameAsc(grade.getId());
+        boolean matchedSection = false;
+        for (SchoolGradeSection section : gradeSections) {
+          if (periodMatchesSection(period, grade, section)) {
+            sectionIds.add(section.getId());
+            matchedSection = true;
+          }
+        }
+        String periodSection = period.getSectionName() == null ? "" : period.getSectionName().trim();
+        String periodClass = period.getClassName() == null ? "" : period.getClassName().trim();
+        boolean namedInClass = gradeSections.stream().anyMatch(section -> {
+          String sectionName = section.getName() == null ? "" : section.getName().trim().toLowerCase();
+          return periodClass.toLowerCase().endsWith("-" + sectionName)
+              || periodClass.toLowerCase().endsWith(" " + sectionName);
+        });
+        if (!matchedSection && periodSection.isEmpty() && !namedInClass) {
+          for (SchoolGradeSection section : gradeSections) {
+            sectionIds.add(section.getId());
+          }
+        }
+        if (period.getSubjectName() != null) {
+          for (SchoolGradeSubject subject : subjects.findByClassIdOrderBySubjectNameAsc(grade.getId())) {
+            if (period.getSubjectName().equalsIgnoreCase(subject.getSubjectName())) {
+              subjectIds.add(subject.getId());
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private ClassPeriod matchingPeriod(
+      List<ClassPeriod> rows,
+      SchoolGradeClass grade,
+      SchoolGradeSection section,
+      String subjectName,
+      UUID teacherId) {
+    return rows.stream()
+        .filter(period -> teacherId == null || teacherId.equals(period.getTeacherId()))
+        .filter(period -> periodMatchesSection(period, grade, section))
+        .filter(period -> subjectName == null
+            || subjectName.equalsIgnoreCase(period.getSubjectName()))
+        .findFirst()
+        .orElse(null);
+  }
+
+  private boolean periodMatchesClass(ClassPeriod period, SchoolGradeClass grade) {
+    String periodClass = period.getClassName() == null ? "" : period.getClassName().trim();
+    String gradeName = grade.getName() == null ? "" : grade.getName().trim();
+    if (periodClass.isEmpty() || gradeName.isEmpty()) {
+      return false;
+    }
+    String p = periodClass.toLowerCase();
+    String g = gradeName.toLowerCase();
+    return p.equals(g) || p.startsWith(g + "-") || p.startsWith(g + " ");
+  }
+
+  private boolean periodMatchesSection(ClassPeriod period, SchoolGradeClass grade, SchoolGradeSection section) {
+    if (!periodMatchesClass(period, grade)) {
+      return false;
+    }
+    String sectionName = section.getName() == null ? "" : section.getName().trim();
+    if (sectionName.isEmpty()) {
+      return true;
+    }
+    String periodSection = period.getSectionName() == null ? "" : period.getSectionName().trim();
+    String periodClass = period.getClassName() == null ? "" : period.getClassName().trim().toLowerCase();
+    String gradeName = grade.getName() == null ? "" : grade.getName().trim().toLowerCase();
+    String needle = sectionName.toLowerCase();
+    if (!periodSection.isEmpty()) {
+      return periodSection.equalsIgnoreCase(sectionName)
+          || periodClass.endsWith("-" + needle)
+          || periodClass.endsWith(" " + needle);
+    }
+    if (periodClass.equals(gradeName)) {
+      return true;
+    }
+    return periodClass.endsWith("-" + needle) || periodClass.endsWith(" " + needle);
   }
 
   private void applySubject(SchoolGradeSubject row, UUID classId, SubjectRequest body) {

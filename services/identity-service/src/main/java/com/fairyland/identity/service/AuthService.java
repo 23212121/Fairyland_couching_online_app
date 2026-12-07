@@ -103,8 +103,17 @@ public class AuthService {
     token.setTokenHash(TokenHasher.sha256(raw));
     token.setExpiresAt(Instant.now().plus(properties.getJwt().getRefreshDays(), ChronoUnit.DAYS));
     refreshTokens.save(token);
-    String access = jwtService.generateAccessToken(user.getId(), user.getRole(), user.getEmail(), user.getFullName());
-    return new AuthResponse(access, raw, user.getId(), user.getPublicId(), user.getFullName(), user.getEmail(), user.getRole());
+    String access = jwtService.generateAccessToken(
+        user.getId(), user.getRole(), user.getEmail(), user.getFullName(), user.getStudentType());
+    return new AuthResponse(
+        access,
+        raw,
+        user.getId(),
+        user.getPublicId(),
+        user.getFullName(),
+        user.getEmail(),
+        user.getRole(),
+        user.getStudentType());
   }
 
   public static String normalize(String email) {

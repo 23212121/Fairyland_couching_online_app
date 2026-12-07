@@ -8,6 +8,7 @@ import '../menu_rights.dart';
 import '../session.dart';
 import '../router_utils.dart';
 import '../theme/sidebar_colors.dart';
+import '../widgets/fairyland_logo.dart';
 import '../widgets/sidebar_nav_tile.dart';
 import 'school/school_manage_menu.dart';
 
@@ -57,6 +58,11 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       scaffold.closeDrawer();
       return;
     }
+  }
+
+  void _go(BuildContext context, String path) {
+    _afterNavigate(context);
+    context.go(path);
   }
 
   @override
@@ -145,18 +151,32 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       return on(key ?? item.path);
     }
 
+    final schoolStudent = isSchoolStudent(session.role, session.studentType);
     final quizAt = SideMenu.items.indexWhere((item) => item.path == '/menu/quiz');
-    final visible = <_MenuItem>[
-      for (final item in [
-        ...SideMenu.items.take(quizAt + 1),
-        if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Create Test', Icons.assignment_outlined, '/tests'),
-        const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
-        if (isAdmin(session.role)) const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
-        if (isAdmin(session.role)) const _MenuItem('Send message', Icons.send_outlined, '/admin/broadcast'),
-        ...SideMenu.items.skip(quizAt + 1),
-      ])
-        if (menuAllowed(item)) item,
-    ];
+    final visible = schoolStudent
+        ? const <_MenuItem>[
+            _MenuItem('Dashboard', Icons.dashboard_outlined, '/school/student'),
+            _MenuItem('My Calendar', Icons.calendar_month_outlined, '/school/student/calendar'),
+            _MenuItem('Timetable', Icons.schedule_outlined, '/school/student/timetable'),
+            _MenuItem('My Activities', Icons.timeline_outlined, '/school/student/activities'),
+            _MenuItem('Notifications', Icons.notifications_none_outlined, '/school/student/notifications'),
+            _MenuItem('Attendance', Icons.event_available_outlined, '/school/student/attendance'),
+            _MenuItem('Homework', Icons.assignment_outlined, '/school/student/homework'),
+            _MenuItem('Examinations', Icons.fact_check_outlined, '/school/student/exams'),
+            _MenuItem('Fees', Icons.payments_outlined, '/school/student/fees'),
+            _MenuItem('Settings', Icons.settings_outlined, '/menu/settings'),
+          ]
+        : <_MenuItem>[
+            for (final item in [
+              ...SideMenu.items.take(quizAt + 1),
+              if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Create Test', Icons.assignment_outlined, '/tests'),
+              const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
+              if (isAdmin(session.role)) const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
+              if (isAdmin(session.role)) const _MenuItem('Send message', Icons.send_outlined, '/admin/broadcast'),
+              ...SideMenu.items.skip(quizAt + 1),
+            ])
+              if (menuAllowed(item)) item,
+          ];
     const drawerTheme = TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600);
     const drawerSub = TextStyle(color: SidebarColors.textMuted, fontSize: 13);
     final location = currentRoutePath(context);
@@ -165,6 +185,10 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         child: ListView(
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Align(alignment: Alignment.centerLeft, child: FairylandLogo(height: 40, onDark: true)),
+            ),
             ListTile(
               leading: CircleAvatar(
                 backgroundColor: Colors.white,
@@ -174,15 +198,19 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
               subtitle: Text(roleLabel(session.role), style: drawerSub),
             ),
-            if (isAdmin(session.role) || session.role == 'TEACHER' || session.role == 'STUDENT')
+            if (isSchoolStudent(session.role, session.studentType))
+              SidebarNavTile(
+                icon: Icons.school_outlined,
+                label: 'School home',
+                selected: location.startsWith('/school/student'),
+                onTap: () => _go(context, '/school/student'),
+              )
+            else if (isAdmin(session.role) || session.role == 'TEACHER' || isCoachingStudent(session.role, session.studentType))
               SidebarNavTile(
                 icon: Icons.dashboard_customize_outlined,
                 label: 'Coaching home',
                 selected: location == '/home',
-                onTap: () {
-                  _afterNavigate(context);
-                  context.go('/home');
-                },
+                onTap: () => _go(context, '/home'),
               ),
             const Divider(color: SidebarColors.divider),
             if (canSchoolDashboard(session.role) &&
@@ -194,20 +222,14 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 icon: Icons.badge_outlined,
                 label: 'HRM',
                 selected: location.startsWith('/hrm') && !location.startsWith('/hrm/manage'),
-                onTap: () {
-                  _afterNavigate(context);
-                  context.push('/hrm/attendance');
-                },
+                onTap: () => _go(context, '/hrm/attendance'),
               ),
             if (isAdmin(session.role) && (isAdmin(session.role) || on('hrm_manage') || on('leave_admin_override')))
               SidebarNavTile(
                 icon: Icons.admin_panel_settings_outlined,
                 label: 'HRM Admin',
                 selected: location.startsWith('/hrm/manage'),
-                onTap: () {
-                  _afterNavigate(context);
-                  context.push('/hrm/manage');
-                },
+                onTap: () => _go(context, '/hrm/manage'),
               ),
             if (widget.schoolSection == SideMenuSchoolSection.hidden && visible.isNotEmpty) ...[
               const Divider(color: SidebarColors.divider),
@@ -228,10 +250,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 icon: item.icon,
                 label: item.label,
                 selected: _SideMenuState._routeSelected(item.path, location),
-                onTap: () {
-                  _afterNavigate(context);
-                  context.push(item.path);
-                },
+                onTap: () => _go(context, item.path),
               ),
               if (item.path == '/menus') _AdminMenuTree(currentPath: location, pinnedRail: widget.pinnedRail),
             ],
@@ -340,7 +359,7 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
                     return;
                   }
                   if (!widget.pinnedRail) Navigator.pop(context);
-                  context.push('/menus?menuId=$id');
+                  context.go('/menus?menuId=$id');
                 },
                   ),
                 );
@@ -373,7 +392,7 @@ class _SchoolMenuState extends State<_SchoolMenu> {
         scaffold.closeDrawer();
       }
     }
-    context.push(route);
+    context.go(route);
   }
 
   @override

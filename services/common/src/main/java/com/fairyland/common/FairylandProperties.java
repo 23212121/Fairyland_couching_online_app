@@ -17,6 +17,7 @@ public class FairylandProperties {
   private Jwt jwt = new Jwt();
   private Minio minio = new Minio();
   private Razorpay razorpay = new Razorpay();
+  private Upi upi = new Upi();
   private Mail mail = new Mail();
   private Sms sms = new Sms();
   private Seed seed = new Seed();
@@ -51,6 +52,14 @@ public class FairylandProperties {
     private String keyId = "";
     private String keySecret = "";
     private String webhookSecret = "";
+  }
+
+  @Getter
+  @Setter
+  public static class Upi {
+    private String vpa = "fairyland@upi";
+    private String merchantName = "Fairyland Education";
+    private String instructions = "Pay the exact amount in any UPI app, keep the 12-digit UTR, then submit it here. Opening a UPI app or uploading a screenshot does not activate the course.";
   }
 
   @Getter

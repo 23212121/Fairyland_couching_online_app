@@ -58,11 +58,13 @@ class _AppTableScrollState extends State<AppTableScroll> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minW = widget.minWidth ?? (constraints.maxWidth.isFinite ? constraints.maxWidth : 0);
+        final viewport = constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0;
+        final minW = widget.minWidth ?? viewport;
+        final width = minW > viewport ? minW : (viewport > 0 ? viewport : minW);
         Widget table = widget.child;
-        if (minW > 0) {
+        if (width > 0) {
           table = ConstrainedBox(
-            constraints: BoxConstraints(minWidth: minW),
+            constraints: BoxConstraints.tightFor(width: width),
             child: widget.child,
           );
         }

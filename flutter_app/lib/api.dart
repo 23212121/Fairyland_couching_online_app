@@ -398,16 +398,76 @@ class Api {
 
   Future<void> deleteAnnouncement(String id) async => dio.delete('/api/announcements/$id');
 
-  Future<Map<String, dynamic>> createOrder(String courseId) async {
-    return asMap((await dio.post('/api/payments/orders', data: {'courseId': courseId})).data);
+  Future<Map<String, dynamic>> createOrder(String courseId, {String? planId}) async {
+    return asMap((await dio.post('/api/coaching/payments/create-order', data: {
+      'courseId': courseId,
+      if (planId != null) 'planId': planId,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> coursePricing(String courseId) async {
+    return asMap((await dio.get('/api/coaching/courses/$courseId/pricing')).data);
+  }
+
+  Future<Map<String, dynamic>> enrollFreeCourse(String courseId) async {
+    return asMap((await dio.post('/api/coaching/enrollments/checkout', data: {'courseId': courseId})).data);
+  }
+
+  Future<List<Map<String, dynamic>>> myPurchasedCourses() async {
+    return asList((await dio.get('/api/coaching/enrollments/my-courses')).data);
+  }
+
+  Future<Map<String, dynamic>> createUpiIntent(String courseId, {String? planId}) async {
+    return asMap((await dio.post('/api/coaching/payments/upi-intent', data: {
+      'courseId': courseId,
+      if (planId != null) 'planId': planId,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> submitManualPayment({
+    required String paymentId,
+    required String utrNumber,
+    String? receiptFileName,
+    String? receiptNotes,
+  }) async {
+    return asMap((await dio.post('/api/coaching/payments/manual-submit', data: {
+      'paymentId': paymentId,
+      'utrNumber': utrNumber,
+      if (receiptFileName != null) 'receiptFileName': receiptFileName,
+      if (receiptNotes != null) 'receiptNotes': receiptNotes,
+    })).data);
+  }
+
+  Future<Map<String, dynamic>> syncPayment(String paymentId) async {
+    return asMap((await dio.post('/api/payments/$paymentId/sync')).data);
+  }
+
+  Future<void> cancelPayment(String paymentId) async {
+    await dio.post('/api/payments/$paymentId/cancel');
+  }
+
+  Future<void> markPaymentFailed(String paymentId, String reason) async {
+    await dio.post('/api/payments/$paymentId/failed', data: {'reason': reason});
+  }
+
+  Future<void> approvePayment(String paymentId, {String? remarks}) async {
+    await dio.post('/api/admin/coaching/payments/$paymentId/approve', data: {'remarks': remarks});
+  }
+
+  Future<void> rejectPayment(String paymentId, {String? remarks}) async {
+    await dio.post('/api/admin/coaching/payments/$paymentId/reject', data: {'remarks': remarks});
+  }
+
+  Future<void> refundPayment(String paymentId, {String? remarks}) async {
+    await dio.post('/api/admin/coaching/payments/$paymentId/refund', data: {'remarks': remarks});
   }
 
   Future<void> verifyPayment(String orderId, String paymentId, String signature) async {
-    await dio.post('/api/payments/verify', data: {'orderId': orderId, 'paymentId': paymentId, 'signature': signature});
+    await dio.post('/api/coaching/payments/verify', data: {'orderId': orderId, 'paymentId': paymentId, 'signature': signature});
   }
 
   Future<List<Map<String, dynamic>>> payments({required bool mine}) async {
-    return asList((await dio.get(mine ? '/api/payments/mine' : '/api/payments')).data);
+    return asList((await dio.get(mine ? '/api/coaching/payments/my-payments' : '/api/admin/coaching/payments')).data);
   }
 
   Future<List<Map<String, dynamic>>> classes(String subjectId) async {
@@ -838,6 +898,36 @@ class Api {
   Future<void> withdrawClassCatalogEnrollment(String enrollmentId) async {
     await dio.post('/api/school/class-catalog/enrollments/$enrollmentId/withdraw');
   }
+
+  Future<Map<String, dynamic>> schoolStudentPortal() async =>
+      asMap((await dio.get('/api/school/student/portal')).data);
+
+  Future<List<Map<String, dynamic>>> schoolStudentActivities({String? category, String? status}) async =>
+      asList((await dio.get('/api/school/student/activities', queryParameters: {
+        if (category != null) 'category': category,
+        if (status != null) 'status': status,
+      })).data);
+
+  Future<List<Map<String, dynamic>>> schoolStudentCalendar() async =>
+      asList((await dio.get('/api/school/student/calendar')).data);
+
+  Future<List<Map<String, dynamic>>> schoolStudentNotifications() async =>
+      asList((await dio.get('/api/school/student/notifications')).data);
+
+  Future<void> readSchoolStudentNotification(String id) async =>
+      dio.post('/api/school/student/notifications/$id/read');
+
+  Future<void> readAllSchoolStudentNotifications() async =>
+      dio.post('/api/school/student/notifications/read-all');
+
+  Future<void> archiveSchoolStudentNotification(String id) async =>
+      dio.delete('/api/school/student/notifications/$id');
+
+  Future<List<Map<String, dynamic>>> schoolStudentLeave() async =>
+      asList((await dio.get('/api/school/student/leave')).data);
+
+  Future<Map<String, dynamic>> applySchoolStudentLeave(Map<String, dynamic> body) async =>
+      asMap((await dio.post('/api/school/student/leave', data: body)).data);
 
   Future<List<Map<String, dynamic>>> schoolHomework() async {
     try {

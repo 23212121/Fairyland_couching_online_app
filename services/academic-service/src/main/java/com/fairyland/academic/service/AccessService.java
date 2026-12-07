@@ -89,16 +89,32 @@ public class AccessService {
     if (course.isFree() && course.isPublished()) {
       return window(course.getStartAt(), course.getEndAt(), now);
     }
-    if (enrollment.isEmpty()) {
+    if (enrollment.isEmpty() || !grantsContent(enrollment.get())) {
       return AccessState.NOT_ENROLLED;
     }
     Instant accessEnd = enrollment.get().getExpiresAt() != null ? enrollment.get().getExpiresAt() : course.getEndAt();
     return window(course.getStartAt(), accessEnd, now);
   }
 
+  public static boolean grantsContent(Enrollment enrollment) {
+    String status = enrollment.getStatus();
+    if (status == null || status.isBlank() || "ACTIVE".equalsIgnoreCase(status)) {
+      return true;
+    }
+    return false;
+  }
+
+  public static boolean isPending(Enrollment enrollment) {
+    String status = enrollment == null ? null : enrollment.getStatus();
+    return "PENDING_PAYMENT".equalsIgnoreCase(status) || "PENDING_VERIFICATION".equalsIgnoreCase(status);
+  }
+
   public boolean enrollmentActive(Course course, Enrollment enrollment, Instant now) {
     if (course.isFree() && course.isPublished()) {
       return window(course.getStartAt(), course.getEndAt(), now) == AccessState.ACTIVE;
+    }
+    if (!grantsContent(enrollment)) {
+      return false;
     }
     Instant accessEnd = enrollment.getExpiresAt() != null ? enrollment.getExpiresAt() : course.getEndAt();
     return window(course.getStartAt(), accessEnd, now) == AccessState.ACTIVE;

@@ -1,6 +1,7 @@
 package com.fairyland.identity.dto;
 
 import com.fairyland.common.Role;
+import com.fairyland.common.StudentType;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -26,14 +27,16 @@ public final class IdentityDtos {
       String publicId,
       String fullName,
       String email,
-      Role role) {}
+      Role role,
+      StudentType studentType) {}
 
   public record CreateUserRequest(
       @NotBlank String fullName,
       @Email @NotBlank String email,
       @NotBlank @Size(min = 8, max = 80) String password,
       @NotNull Role role,
-      String phone) {}
+      String phone,
+      StudentType studentType) {}
 
   public record UpdateUserRequest(Boolean active) {}
 
@@ -44,6 +47,7 @@ public final class IdentityDtos {
       String email,
       String phone,
       Role role,
+      StudentType studentType,
       boolean active,
       Instant createdAt) {}
 }

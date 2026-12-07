@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import '../router_utils.dart';
 import 'coaching_menu_shell.dart';
+import 'fairyland_logo.dart';
+import 'notification_center.dart';
 
 /// Back: pop when possible, otherwise return to FAIRYLAND home.
 void fairylandBack(BuildContext context) {
@@ -40,7 +42,7 @@ AppBar fairylandAppBar(
                 onPressed: () => fairylandBack(context),
               )
             : null,
-    title: Text(title),
+    title: FairylandBrandTitle(title),
     actions: [
       if (hamburger && showBack)
         IconButton(
@@ -48,6 +50,9 @@ AppBar fairylandAppBar(
           tooltip: 'Back',
           onPressed: () => fairylandBack(context),
         ),
+      NotificationBellButton(
+        onViewAll: () => context.go('/home?tab=inbox'),
+      ),
       ...?actions,
     ],
     bottom: bottom,

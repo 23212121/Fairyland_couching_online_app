@@ -19,6 +19,7 @@ import com.fairyland.common.api.ApiException;
 import com.fairyland.common.events.DomainEvents;
 import com.fairyland.common.events.DomainEvents.VideoPublishedEvent;
 import com.fairyland.common.messaging.EventPublisher;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -72,6 +73,7 @@ public class PortalVideoService {
   }
 
   public List<PortalVideoResponse> list(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
     Audience audience = audienceFor(user);
     List<PortalVideoResponse> rows = new ArrayList<>();
     for (MenuFileResponse file : menus.videoLibrary()) {

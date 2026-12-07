@@ -15,6 +15,7 @@ import com.fairyland.common.dto.InternalDtos.AccessInfo;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.events.DomainEvents.QuizPublishedEvent;
 import com.fairyland.common.messaging.EventPublisher;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -80,6 +81,7 @@ public class QuizService {
   public record ResultView(UUID studentId, String studentName, int score, int total, Instant submittedAt) {}
 
   public List<QuizView> list(AuthenticatedUser user, UUID subjectId) {
+    AccessGuard.requireCoachingAccess(user);
     SubjectInfo subject = academic.subject(subjectId);
     ensureVisible(user, subject.courseId());
     return quizzes.findBySubjectIdOrderByOpenAtAsc(subjectId).stream()

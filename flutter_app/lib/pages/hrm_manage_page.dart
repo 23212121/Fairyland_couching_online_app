@@ -253,7 +253,7 @@ class _HrmManagePageState extends ConsumerState<HrmManagePage> {
             await load();
           },
         ),
-      'leave' => ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: const [HrmLeaveAdminPane()]),
+      'leave' => const HrmLeaveAdminPane(),
       'calendar' => _CalendarPane(
           calendar: calendar,
           month: month,
@@ -499,7 +499,7 @@ class _MonthlyPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final days = (monthly['days'] as List? ?? []).map((item) => item.toString().substring(8, 10)).toList();
+    final days = (monthly['days'] as List? ?? []).map(_dayLabel).toList();
     final employees = (monthly['employees'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
@@ -529,7 +529,11 @@ class _MonthlyPane extends StatelessWidget {
                   DataRow(
                     cells: [
                       DataCell(Text('${row['name']}\n${row['department']}')),
-                      for (final code in (row['codes'] as List? ?? [])) DataCell(Text('$code', style: TextStyle(color: _codeColor('$code'), fontWeight: FontWeight.w700))),
+                      for (var i = 0; i < days.length; i++)
+                        DataCell(Text(
+                          _codeAt(row['codes'], i),
+                          style: TextStyle(color: _codeColor(_codeAt(row['codes'], i)), fontWeight: FontWeight.w700),
+                        )),
                       DataCell(Text('${row['percent'] ?? 0}%')),
                     ],
                   ),
@@ -573,7 +577,7 @@ class _CalendarPane extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(row['day']?.toString().substring(8, 10) ?? '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+                      Text(_dayLabel(row['day']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
                       Text('Approved ${row['approved'] ?? 0} · Pending ${row['pending'] ?? 0}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
                       for (final item in ((row['items'] as List? ?? []).take(3)))
                         Text(
@@ -766,13 +770,40 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-List<Map<String, dynamic>> _maps(Object? raw) => (raw as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+List<Map<String, dynamic>> _maps(Object? raw) {
+  if (raw is! List) return const [];
+  return [
+    for (final item in raw)
+      if (item is Map) Map<String, dynamic>.from(item),
+  ];
+}
+
+String _dayLabel(Object? item) {
+  if (item is List && item.length >= 3) {
+    return item[2].toString().padLeft(2, '0');
+  }
+  if (item is Map) {
+    final day = item['day'] ?? item['date'] ?? item['value'];
+    if (day != null) return _dayLabel(day);
+  }
+  final text = item?.toString() ?? '';
+  final iso = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch(text);
+  if (iso != null) return iso.group(3)!;
+  if (text.length >= 10) return text.substring(8, 10);
+  return text.padLeft(2, '0');
+}
 
 String _time(Object? raw) {
   if (raw == null) return '—';
   final text = raw.toString();
   if (text.length >= 5) return text.substring(0, 5);
   return text;
+}
+
+String _codeAt(Object? raw, int index) {
+  if (raw is! List || index < 0 || index >= raw.length) return '—';
+  final value = raw[index]?.toString() ?? '';
+  return value.isEmpty ? '—' : value;
 }
 
 String _hours(Object? raw) {

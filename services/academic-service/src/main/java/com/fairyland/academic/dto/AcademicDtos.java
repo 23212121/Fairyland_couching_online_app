@@ -30,7 +30,14 @@ public final class AcademicDtos {
       String sectionName,
       String subjectCode,
       UUID assignedTeacherId,
-      List<PricingPlanRequest> pricingPlans) {}
+      List<PricingPlanRequest> pricingPlans,
+      String bannerUrl,
+      String language,
+      String objectives,
+      Integer liveClassesPerWeek,
+      Integer lectureCount,
+      String durationLabel,
+      String teacherDisplayName) {}
 
   public record PricingPlanRequest(
       String name,
@@ -180,13 +187,28 @@ public final class AcademicDtos {
       Long daysLeft,
       String className,
       String libraryGroup,
-      List<PricingPlanView> plans) {}
+      List<PricingPlanView> plans,
+      String bannerUrl,
+      String teacherName,
+      String subjectCode,
+      Integer lectureCount,
+      Integer liveClassesPerWeek,
+      String durationLabel,
+      BigDecimal listPriceInr,
+      BigDecimal discountAmount,
+      boolean discountEnabled,
+      String enrollmentStatus,
+      Instant activationDate,
+      Instant expiryDate,
+      String marketplaceTab) {}
 
   public record CourseLibraryResponse(
       List<CourseSummary> purchased,
       List<CourseSummary> free,
       List<CourseSummary> explore,
-      List<CourseSummary> expired) {}
+      List<CourseSummary> expired,
+      List<CourseSummary> upcoming,
+      List<CourseSummary> all) {}
 
   public record CourseDetail(
       UUID id,
@@ -212,7 +234,55 @@ public final class AcademicDtos {
       String sectionName,
       String subjectCode,
       String libraryGroup,
-      List<PricingPlanView> plans) {}
+      List<PricingPlanView> plans,
+      String bannerUrl,
+      String teacherName,
+      Integer lectureCount,
+      Integer liveClassesPerWeek,
+      String durationLabel,
+      String language,
+      String objectives,
+      boolean studyMaterialsIncluded,
+      boolean assignmentsIncluded,
+      BigDecimal discountAmount,
+      String enrollmentStatus,
+      Instant activationDate,
+      Instant expiryDate,
+      String marketplaceTab,
+      List<String> learningPoints,
+      String scheduleLabel) {}
+
+  public record CoursePricingView(
+      UUID courseId,
+      String courseTitle,
+      BigDecimal listPriceInr,
+      BigDecimal discountAmount,
+      BigDecimal payableInr,
+      Integer validityDays,
+      boolean free,
+      boolean razorpayEnabled,
+      boolean upiEnabled,
+      String upiVpa,
+      String merchantName,
+      String paymentInstructions,
+      List<String> paymentOptions,
+      String renewalNote) {}
+
+  public record EnrollmentView(
+      UUID id,
+      UUID courseId,
+      String courseTitle,
+      String enrollmentStatus,
+      Instant purchaseDate,
+      Instant activationDate,
+      Instant expiryDate,
+      Long daysRemaining,
+      UUID paymentId,
+      String bannerUrl,
+      Integer lectureCount,
+      String teacherName,
+      boolean canRenew,
+      boolean canContinue) {}
 
   public record MenuResponse(
       UUID id,

@@ -51,6 +51,7 @@ public class SchoolOpsService {
   private final SectionEnrollmentRepository enrollments;
   private final StudentRecordRepository students;
   private final IdentityClient identity;
+  private final SchoolStudentNoticeService studentNotices;
 
   public SchoolOpsService(
       SchoolHomeworkRepository homework,
@@ -61,7 +62,8 @@ public class SchoolOpsService {
       SchoolGradeSubjectRepository subjects,
       SectionEnrollmentRepository enrollments,
       StudentRecordRepository students,
-      IdentityClient identity) {
+      IdentityClient identity,
+      SchoolStudentNoticeService studentNotices) {
     this.homework = homework;
     this.submissions = submissions;
     this.events = events;
@@ -71,9 +73,13 @@ public class SchoolOpsService {
     this.enrollments = enrollments;
     this.students = students;
     this.identity = identity;
+    this.studentNotices = studentNotices;
   }
 
   public List<HomeworkView> listHomework(AuthenticatedUser user) {
+    if (user.isCoachingStudent()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This feature is for school students");
+    }
     List<SchoolHomework> rows;
     if (user.role().isAdmin()) {
       rows = homework.findAllByOrderByDueAtAsc();
@@ -120,14 +126,22 @@ public class SchoolOpsService {
     row.setInstructions(clean(request.instructions()));
     row.setDueAt(request.dueAt());
     row.setStatus("OPEN");
-    return toHomework(homework.save(row), user);
+    SchoolHomework saved = homework.save(row);
+    for (UUID studentId : assignedStudents(saved)) {
+      studentNotices.notifyStudent(
+          studentId,
+          "HOMEWORK",
+          "New homework assigned",
+          saved.getTitle() + (saved.getDueAt() == null ? "" : " · due " + saved.getDueAt()),
+          "/school/student/homework",
+          saved.getId().toString());
+    }
+    return toHomework(saved, user);
   }
 
   @Transactional
   public HomeworkView submitHomework(AuthenticatedUser user, UUID homeworkId, HomeworkSubmitRequest request) {
-    if (user.role() != Role.STUDENT) {
-      throw new ApiException(HttpStatus.FORBIDDEN, "Only students can submit homework");
-    }
+    AccessGuard.requireSchoolStudent(user);
     SchoolHomework item = requireHomework(homeworkId);
     if (!"OPEN".equals(item.getStatus())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This homework is closed");
@@ -143,6 +157,13 @@ public class SchoolOpsService {
     row.setStatus("SUBMITTED");
     row.setSubmittedAt(Instant.now());
     submissions.save(row);
+    studentNotices.notifyStudent(
+        user.id(),
+        "HOMEWORK",
+        "Homework submitted",
+        "You submitted \"" + item.getTitle() + "\". Waiting for teacher review.",
+        "/school/student/homework",
+        item.getId() + "-submitted");
     return toHomework(item, user);
   }
 
@@ -169,7 +190,15 @@ public class SchoolOpsService {
     row.setMarks(request.marks());
     row.setRemarks(clean(request.remarks()));
     row.setStatus("GRADED");
-    return toSubmission(submissions.save(row));
+    SubmissionView view = toSubmission(submissions.save(row));
+    studentNotices.notifyStudent(
+        studentUserId,
+        "HOMEWORK",
+        "Your assignment has been reviewed",
+        item.getTitle() + (request.marks() == null ? "" : " · marks " + request.marks()),
+        "/school/student/homework",
+        item.getId() + "-graded");
+    return view;
   }
 
   @Transactional
@@ -184,6 +213,9 @@ public class SchoolOpsService {
   }
 
   public List<EventView> listEvents(AuthenticatedUser user, LocalDate from, LocalDate to) {
+    if (user.isCoachingStudent()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This feature is for school students");
+    }
     LocalDate start = from == null ? LocalDate.now().minusDays(7) : from;
     LocalDate end = to == null ? LocalDate.now().plusMonths(6) : to;
     return events.findByEventDateBetweenOrderByEventDateAsc(start, end).stream()
@@ -202,7 +234,21 @@ public class SchoolOpsService {
     row.setAudience(normalizeAudience(request.audience()));
     row.setDescription(clean(request.description()));
     row.setCreatedBy(user.id());
-    return toEvent(events.save(row));
+    SchoolCalendarEvent saved = events.save(row);
+    String category = "EXAM".equalsIgnoreCase(saved.getEventType()) ? "EXAMINATION" : "EVENTS";
+    String link = "EXAM".equalsIgnoreCase(saved.getEventType()) ? "/school/student/exams" : "/school/student/events";
+    for (UUID studentId : allEnrolledStudents()) {
+      studentNotices.notifyStudent(
+          studentId,
+          category,
+          saved.getTitle(),
+          saved.getDescription() == null || saved.getDescription().isBlank()
+              ? saved.getEventType() + " on " + saved.getEventDate()
+              : saved.getDescription(),
+          link,
+          saved.getId().toString());
+    }
+    return toEvent(saved);
   }
 
   @Transactional
@@ -278,6 +324,16 @@ public class SchoolOpsService {
         myAnswer,
         myMarks,
         myRemarks);
+  }
+
+  private Set<UUID> allEnrolledStudents() {
+    Set<UUID> ids = new HashSet<>();
+    for (SectionEnrollment row : enrollments.findAll()) {
+      if ("ACTIVE".equalsIgnoreCase(row.getStatus())) {
+        ids.add(row.getStudentUserId());
+      }
+    }
+    return ids;
   }
 
   private Set<UUID> assignedStudents(SchoolHomework item) {

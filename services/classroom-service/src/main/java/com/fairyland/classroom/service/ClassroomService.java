@@ -18,6 +18,7 @@ import com.fairyland.common.dto.InternalDtos.AccessInfo;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.events.DomainEvents.ClassNoticeEvent;
 import com.fairyland.common.messaging.EventPublisher;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.storage.ObjectStorage;
 import com.fairyland.common.storage.StoredFile;
@@ -104,6 +105,7 @@ public class ClassroomService {
   public record DownloadResponse(UUID recordingId, String title, Instant downloadedAt) {}
 
   public List<ClassResponse> listClasses(AuthenticatedUser user, UUID subjectId) {
+    AccessGuard.requireCoachingAccess(user);
     SubjectInfo subject = visibleSubject(user, subjectId);
     return classes.findBySubjectIdOrderByStartAtAsc(subject.id()).stream().map(ClassroomService::toClass).toList();
   }

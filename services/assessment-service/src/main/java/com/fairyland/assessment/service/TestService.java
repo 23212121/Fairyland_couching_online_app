@@ -37,6 +37,7 @@ import com.fairyland.common.client.ServiceClients.AcademicClient;
 import com.fairyland.common.client.ServiceClients.IdentityClient;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.dto.InternalDtos.UserInfo;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -77,6 +78,7 @@ public class TestService {
   }
 
   public List<TestSummary> list(AuthenticatedUser user, String status) {
+    AccessGuard.requireCoachingAccess(user);
     List<CoachingTest> rows;
     if (user.role().isAdmin() || user.role() == Role.TEACHER) {
       rows = tests.findAllByOrderByCreatedAtDesc();

@@ -34,7 +34,7 @@ class CoachingMenuShell extends StatefulWidget {
 
 class _CoachingMenuShellState extends State<CoachingMenuShell> {
   static _CoachingMenuShellState? _active;
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>(debugLabel: 'coaching-menu-scaffold');
 
   static ScaffoldState? get activeScaffold => _active?._scaffoldKey.currentState;
 
@@ -57,11 +57,6 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
       return widget.child;
     }
     final wide = MediaQuery.sizeOf(context).width >= 720;
-    final page = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 160),
-      switchInCurve: Curves.easeOut,
-      child: KeyedSubtree(key: ValueKey(path), child: widget.child),
-    );
     return Scaffold(
       key: _scaffoldKey,
       drawer: wide ? null : const SideMenu(),
@@ -74,11 +69,11 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
                   child: SideMenu(pinnedRail: true),
                 ),
                 Expanded(
-                  child: SizedBox.expand(child: page),
+                  child: SizedBox.expand(child: widget.child),
                 ),
               ],
             )
-          : page,
+          : widget.child,
     );
   }
 }

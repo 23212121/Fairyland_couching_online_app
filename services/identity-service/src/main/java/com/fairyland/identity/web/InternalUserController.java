@@ -65,6 +65,7 @@ public class InternalUserController {
   }
 
   private static UserInfo toInfo(UserAccount user) {
-    return new UserInfo(user.getId(), user.getEmail(), user.getFullName(), user.getRole(), user.getPublicId());
+    return new UserInfo(
+        user.getId(), user.getEmail(), user.getFullName(), user.getRole(), user.getPublicId(), user.getStudentType());
   }
 }

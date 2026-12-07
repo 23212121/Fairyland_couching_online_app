@@ -6,6 +6,7 @@ import com.fairyland.common.api.ApiException;
 import com.fairyland.common.dto.InternalDtos.AccessInfo;
 import com.fairyland.common.dto.InternalDtos.AccountUpdate;
 import com.fairyland.common.dto.InternalDtos.CourseInfo;
+import com.fairyland.common.dto.InternalDtos.CourseQuote;
 import com.fairyland.common.dto.InternalDtos.RecipientList;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.dto.InternalDtos.UserInfo;
@@ -33,6 +34,23 @@ public final class ServiceClients {
 
     public CourseInfo course(UUID id) {
       return get("/internal/courses/{id}", CourseInfo.class, id);
+    }
+
+    public CourseQuote quote(UUID courseId, UUID planId) {
+      try {
+        var spec = rest.get()
+            .uri(builder -> {
+              var path = builder.path("/internal/courses/{id}/quote");
+              if (planId != null) {
+                path.queryParam("planId", planId);
+              }
+              return path.build(courseId);
+            })
+            .header(AuthHeaders.INTERNAL, token);
+        return spec.retrieve().body(CourseQuote.class);
+      } catch (RestClientResponseException ex) {
+        throw map(ex);
+      }
     }
 
     public SubjectInfo subject(UUID id) {

@@ -3,6 +3,7 @@ package com.fairyland.identity.service;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fairyland.common.Role;
+import com.fairyland.common.StudentType;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.events.DomainEvents.UserCreatedEvent;
 import com.fairyland.common.messaging.EventPublisher;
@@ -82,6 +83,9 @@ public class UserService {
     user.setFullName(request.fullName().trim());
     user.setPhone(blankToNull(request.phone()));
     user.setRole(request.role());
+    if (request.role() == Role.STUDENT) {
+      user.setStudentType(request.studentType() == null ? StudentType.COACHING : request.studentType());
+    }
     user.setPasswordHash(passwordEncoder.encode(request.password()));
     user.setActive(true);
     user.setPublicId(nextUserPublicId());
@@ -149,6 +153,7 @@ public class UserService {
     user.setFullName(fullName.trim());
     user.setPhone(blankToNull(phone));
     user.setRole(Role.STUDENT);
+    user.setStudentType(StudentType.SCHOOL);
     user.setPasswordHash(passwordEncoder.encode(password));
     user.setActive(active);
     user.setPublicId(nextUserPublicId());
@@ -204,6 +209,7 @@ public class UserService {
         user.getEmail(),
         user.getPhone(),
         user.getRole(),
+        user.getStudentType(),
         user.isActive(),
         user.getCreatedAt());
   }

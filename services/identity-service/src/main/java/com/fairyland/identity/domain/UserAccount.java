@@ -1,6 +1,7 @@
 package com.fairyland.identity.domain;
 
 import com.fairyland.common.Role;
+import com.fairyland.common.StudentType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -38,6 +39,10 @@ public class UserAccount {
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private Role role;
+
+  @Enumerated(EnumType.STRING)
+  @Column(length = 16)
+  private StudentType studentType;
 
   @Column(nullable = false)
   private boolean active = true;

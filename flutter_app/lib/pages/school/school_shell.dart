@@ -6,6 +6,8 @@ import '../../format.dart';
 import '../../session.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/sidebar_colors.dart';
+import '../../widgets/fairyland_logo.dart';
+import '../../widgets/notification_center.dart';
 import '../../widgets/profile_menu_button.dart';
 import '../../widgets/sidebar_nav_tile.dart';
 import '../../widgets/sidebar_toggle_button.dart';
@@ -112,14 +114,7 @@ class _SchoolShellState extends State<SchoolShell> {
                     child: _VisiblePane(
                       child: ScrollConfiguration(
                         behavior: const AppScrollBehavior(),
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 160),
-                          switchInCurve: Curves.easeOut,
-                          child: KeyedSubtree(
-                            key: ValueKey('${widget.currentPath}|${widget.query}'),
-                            child: widget.child,
-                          ),
-                        ),
+                        child: widget.child,
                       ),
                     ),
                   ),
@@ -252,7 +247,7 @@ class _SchoolTopBar extends StatelessWidget {
                   ),
                 ),
               if (!compact) ...[
-                const Icon(Icons.school_outlined, color: Colors.white),
+                const FairylandLogo(height: 28, onDark: true),
                 const SizedBox(width: 8),
               ],
               Expanded(
@@ -302,13 +297,11 @@ class _SchoolTopBar extends StatelessWidget {
                   onPressed: () => context.go('/home'),
                   icon: const Icon(Icons.cast_for_education_outlined, color: Colors.white),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Notifications',
-                  onPressed: () => context.go('${SchoolTheme.managePrefix}/notifications'),
-                  icon: const Icon(Icons.notifications_none, color: Colors.white),
-                ),
               ],
+              NotificationBellButton(
+                light: true,
+                onViewAll: () => context.go('${SchoolTheme.managePrefix}/notifications'),
+              ),
               const Padding(
                 padding: EdgeInsets.only(left: 4),
                 child: ProfileMenuButton(light: true),

@@ -48,11 +48,15 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
         headers.remove(AuthHeaders.USER_ROLE);
         headers.remove(AuthHeaders.USER_EMAIL);
         headers.remove(AuthHeaders.USER_NAME);
+        headers.remove(AuthHeaders.STUDENT_TYPE);
         headers.remove(AuthHeaders.INTERNAL);
         headers.set(AuthHeaders.USER_ID, user.id().toString());
         headers.set(AuthHeaders.USER_ROLE, user.role().name());
         headers.set(AuthHeaders.USER_EMAIL, user.email() == null ? "" : user.email());
         headers.set(AuthHeaders.USER_NAME, user.fullName() == null ? "" : user.fullName());
+        if (user.studentType() != null) {
+          headers.set(AuthHeaders.STUDENT_TYPE, user.studentType().name());
+        }
       }).build();
       return chain.filter(exchange.mutate().request(mutated).build());
     } catch (RuntimeException ex) {
@@ -66,6 +70,7 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
       headers.remove(AuthHeaders.USER_ROLE);
       headers.remove(AuthHeaders.USER_EMAIL);
       headers.remove(AuthHeaders.USER_NAME);
+      headers.remove(AuthHeaders.STUDENT_TYPE);
       headers.remove(AuthHeaders.INTERNAL);
     }).build();
     return exchange.mutate().request(mutated).build();
@@ -122,7 +127,8 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
         || "/api/auth/refresh".equals(path)
         || "/api/auth/logout".equals(path)
         || "/api/auth/reset-password".equals(path)
-        || "/api/payments/webhook/razorpay".equals(path);
+        || "/api/payments/webhook/razorpay".equals(path)
+        || "/api/coaching/payments/webhook".equals(path);
   }
 
   private Mono<Void> unauthorized(ServerWebExchange exchange, String message) {

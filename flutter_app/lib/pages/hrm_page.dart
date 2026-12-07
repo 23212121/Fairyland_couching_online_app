@@ -511,8 +511,14 @@ class _HrmAttendancePaneState extends ConsumerState<HrmAttendancePane> {
 
   @override
   Widget build(BuildContext context) {
-    final logs = (widget.board['logs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    final requests = (widget.board['requests'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final logs = [
+      for (final item in (widget.board['logs'] as List? ?? []))
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+    final requests = [
+      for (final item in (widget.board['requests'] as List? ?? []))
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
     final logByDay = {for (final row in logs) _dayKeyFromRow(row): row};
     final leaveDays = _leaveDaysByDate(widget.leave);
     final dutyDays = _dutyDaysByDate(requests);
@@ -812,7 +818,8 @@ Map<String, String> _leaveDaysByDate(Map<String, dynamic> leave) {
   final map = <String, String>{};
   for (final key in ['pending', 'history']) {
     for (final item in leave[key] as List? ?? []) {
-      final row = Map<String, dynamic>.from(item as Map);
+      if (item is! Map) continue;
+      final row = Map<String, dynamic>.from(item);
       final status = row['status']?.toString() ?? '';
       if (status != 'Approved' && status != 'Pending') continue;
       final from = DateTime.tryParse(row['fromDate']?.toString() ?? '');
@@ -1513,7 +1520,7 @@ class _KekaAttendanceLogTable extends StatelessWidget {
                   SizedBox(width: 110, child: Text('BREAK TAKEN', style: header)),
                   SizedBox(width: 110, child: Text('GROSS HOURS', style: header)),
                   SizedBox(width: 140, child: Text('ARRIVAL', style: header)),
-                  const Spacer(),
+                  const SizedBox(width: 16),
                   SizedBox(width: 48, child: Text('LOG', style: header, textAlign: TextAlign.right)),
                 ],
               ),
@@ -1827,7 +1834,7 @@ class _KekaLogRow extends ConsumerWidget {
               ],
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 16),
           _KekaLogMenu(
             row: row,
             dayKey: dayKey,
@@ -2072,19 +2079,14 @@ class _KekaSpecialRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(width: 110, child: Text(formatKekaDate(date), style: const TextStyle(fontWeight: FontWeight.w600))),
-          Expanded(
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: tagColor, borderRadius: BorderRadius.circular(4)),
-                  child: Text(tag, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                ),
-                const SizedBox(width: 8),
-                Text(subtitle, style: const TextStyle(fontWeight: FontWeight.w500)),
-              ],
-            ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(color: tagColor, borderRadius: BorderRadius.circular(4)),
+            child: Text(tag, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
           ),
+          const SizedBox(width: 8),
+          Flexible(child: Text(subtitle, style: const TextStyle(fontWeight: FontWeight.w500))),
         ],
       ),
     );
@@ -2559,21 +2561,22 @@ class _Frame extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final bounded = constraints.maxHeight.isFinite && constraints.maxHeight > 0;
-        final body = Align(
+        final bounded = constraints.hasBoundedHeight && constraints.maxHeight > 0;
+        return Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1240),
+            constraints: BoxConstraints(
+              maxWidth: 1240,
+              maxHeight: bounded ? constraints.maxHeight : double.infinity,
+            ),
             child: ListView(
               padding: compact ? const EdgeInsets.fromLTRB(12, 12, 12, 24) : const EdgeInsets.fromLTRB(20, 16, 20, 32),
               shrinkWrap: !bounded,
-              physics: bounded ? null : const NeverScrollableScrollPhysics(),
+              physics: bounded ? const AlwaysScrollableScrollPhysics() : const NeverScrollableScrollPhysics(),
               children: children,
             ),
           ),
         );
-        if (!bounded) return body;
-        return SizedBox(width: constraints.maxWidth, height: constraints.maxHeight, child: body);
       },
     );
   }

@@ -17,6 +17,7 @@ import com.fairyland.common.dto.InternalDtos.CourseInfo;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.events.DomainEvents.ClassNoticeEvent;
 import com.fairyland.common.messaging.EventPublisher;
+import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import java.time.Duration;
 import java.time.Instant;
@@ -109,6 +110,7 @@ public class LiveClassroomService {
       int percent) {}
 
   public HubView hub(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
     List<LiveClass> rows;
     if (user.role().isAdmin()) {
       rows = classes.findAllByOrderByStartAtDesc();

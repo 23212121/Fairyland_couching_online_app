@@ -16,5 +16,7 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
 
   List<Enrollment> findByCourseId(UUID courseId);
 
+  List<Enrollment> findByStatus(String status);
+
   long countByCourseId(UUID courseId);
 }

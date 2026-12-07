@@ -25,11 +25,11 @@ spring:
         - id: academic
           uri: ${ACADEMIC_URL:http://localhost:8082}
           predicates:
-            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/portal/**,/api/school/**
+            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/portal/**,/api/school/**,/api/coaching/courses/**,/api/coaching/enrollments/**,/api/admin/coaching/enrollments/**
         - id: billing
           uri: ${BILLING_URL:http://localhost:8083}
           predicates:
-            - Path=/api/payments/**
+            - Path=/api/payments/**,/api/coaching/payments/**,/api/admin/coaching/payments/**
         - id: me-downloads
           uri: ${CLASSROOM_URL:http://localhost:8084}
           predicates:

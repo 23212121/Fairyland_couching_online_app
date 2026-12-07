@@ -47,6 +47,35 @@ public class Payment {
 
   private String razorpayPaymentId;
 
+  @Column(length = 24)
+  private String method;
+
+  @Column(unique = true, length = 48)
+  private String referenceCode;
+
+  @Column(length = 32)
+  private String utrNumber;
+
+  @Column(length = 240)
+  private String receiptFileName;
+
+  @Column(columnDefinition = "text")
+  private String receiptNotes;
+
+  @Column(length = 80)
+  private String planName;
+
+  private UUID planId;
+
+  private Integer validityDays;
+
+  @Column(length = 1000)
+  private String remarks;
+
+  private UUID verifiedBy;
+
+  private Instant verifiedAt;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private PaymentStatus status;

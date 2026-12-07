@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS users (
   CONSTRAINT users_role_check CHECK (role IN ('SUPER_ADMIN', 'ADMIN', 'TEACHER', 'STUDENT'))
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS student_type varchar(16);
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_student_type_check;
+ALTER TABLE users ADD CONSTRAINT users_student_type_check
+  CHECK (student_type IS NULL OR student_type IN ('SCHOOL', 'COACHING'));
+
 CREATE TABLE IF NOT EXISTS refresh_tokens (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL,

@@ -19,6 +19,20 @@ public final class AccessGuard {
     }
   }
 
+  public static void requireCoachingAccess(AuthenticatedUser user) {
+    if (user.role().isAdmin() || user.role() == Role.TEACHER || user.isCoachingStudent()) {
+      return;
+    }
+    throw new ApiException(HttpStatus.FORBIDDEN, "This feature is for online coaching students");
+  }
+
+  public static void requireSchoolStudent(AuthenticatedUser user) {
+    if (user.isSchoolStudent()) {
+      return;
+    }
+    throw new ApiException(HttpStatus.FORBIDDEN, "This feature is for school students");
+  }
+
   public static void require(AuthenticatedUser user, Role... roles) {
     for (Role role : roles) {
       if (user.role() == role) {

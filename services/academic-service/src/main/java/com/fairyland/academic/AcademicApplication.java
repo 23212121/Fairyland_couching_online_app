@@ -11,10 +11,12 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EntityScan(basePackageClasses = {AcademicApplication.class, StoredFile.class})
 @Import(FairylandRabbitConfig.class)
+@EnableScheduling
 public class AcademicApplication {
   public static void main(String[] args) {
     SpringApplication.run(AcademicApplication.class, args);

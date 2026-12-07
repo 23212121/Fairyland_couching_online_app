@@ -15,7 +15,6 @@ class HrmLeaveAdminPane extends ConsumerStatefulWidget {
 class _HrmLeaveAdminPaneState extends ConsumerState<HrmLeaveAdminPane> {
   bool loading = true;
   String? error;
-  bool canOverride = false;
   String search = '';
   String status = 'Pending';
   String? typeFilter;
@@ -44,7 +43,6 @@ class _HrmLeaveAdminPaneState extends ConsumerState<HrmLeaveAdminPane> {
       final data = await ref.read(apiProvider).hrmLeaveAdmin();
       if (!mounted) return;
       setState(() {
-        canOverride = data['canOverride'] == true;
         pending = (data['pendingCount'] as num?)?.toInt() ?? 0;
         approved = (data['approvedCount'] as num?)?.toInt() ?? 0;
         partial = (data['partiallyApprovedCount'] as num?)?.toInt() ?? 0;
@@ -94,16 +92,10 @@ class _HrmLeaveAdminPaneState extends ConsumerState<HrmLeaveAdminPane> {
         ),
       );
     }
-    if (!canOverride) {
-      return const Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('LEAVE_ADMIN_OVERRIDE is required. Ask a super administrator to grant this HR permission.'),
-      );
-    }
     final types = {for (final row in requests) row['leaveType']?.toString() ?? ''}.where((name) => name.isNotEmpty).toList();
     final departments = {for (final row in requests) row['department']?.toString() ?? ''}.where((name) => name.isNotEmpty).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
         Row(
           children: [
@@ -254,7 +246,10 @@ class _RequestCard extends ConsumerWidget {
     final approved = status == 'Approved' || partial;
     final cancelRequested = status == 'CancelRequested';
     final closed = status == 'Rejected' || status == 'Cancelled';
-    final days = (row['days'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final days = [
+      for (final item in (row['days'] as List? ?? []))
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
