@@ -899,7 +899,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
   }
 }
 
-class _SubjectEditorDialog extends StatefulWidget {
+class _SubjectEditorDialog extends ConsumerStatefulWidget {
   const _SubjectEditorDialog({required this.classes, required this.teachers, this.existing, this.initialClassId});
 
   final List<Map<String, dynamic>> classes;
@@ -908,10 +908,10 @@ class _SubjectEditorDialog extends StatefulWidget {
   final String? initialClassId;
 
   @override
-  State<_SubjectEditorDialog> createState() => _SubjectEditorDialogState();
+  ConsumerState<_SubjectEditorDialog> createState() => _SubjectEditorDialogState();
 }
 
-class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
+class _SubjectEditorDialogState extends ConsumerState<_SubjectEditorDialog> {
   late final TextEditingController nameCtrl;
   late final TextEditingController codeCtrl;
   late final TextEditingController periodsCtrl;
@@ -922,6 +922,8 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
   late String? teacherId;
   late String type;
   late bool compulsory;
+  List<Map<String, dynamic>> classSections = [];
+  final Set<String> selectedSectionIds = {};
 
   @override
   void initState() {
@@ -937,6 +939,25 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
     teacherId = e?['defaultTeacherId']?.toString();
     type = (e?['subjectType']?.toString() ?? 'REGULAR').toUpperCase();
     compulsory = e?['compulsory'] != false;
+    _loadSections();
+  }
+
+  Future<void> _loadSections() async {
+    final cid = classId;
+    if (cid == null) return;
+    try {
+      final rows = await ref.read(apiProvider).classCatalogSections(cid);
+      if (!mounted) return;
+      setState(() {
+        classSections = rows;
+        if (selectedSectionIds.isEmpty && widget.existing == null) {
+          for (final s in rows) {
+            final id = s['id']?.toString();
+            if (id != null) selectedSectionIds.add(id);
+          }
+        }
+      });
+    } catch (_) {}
   }
 
   @override
@@ -982,9 +1003,45 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
                 items: [
                   for (final c in widget.classes) DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? 'Class')),
                 ],
-                onChanged: (v) => setState(() => classId = v),
+                onChanged: (v) {
+                  setState(() {
+                    classId = v;
+                    selectedSectionIds.clear();
+                  });
+                  _loadSections();
+                },
               ),
               const AppFormFieldGap(),
+              if (classSections.isNotEmpty) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Offer in batches', style: Theme.of(context).textTheme.titleSmall),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final s in classSections)
+                      FilterChip(
+                        label: Text(s['displayName']?.toString() ?? s['name']?.toString() ?? 'Batch'),
+                        selected: selectedSectionIds.contains(s['id']?.toString()),
+                        onSelected: (on) {
+                          setState(() {
+                            final id = s['id']?.toString();
+                            if (id == null) return;
+                            if (on) {
+                              selectedSectionIds.add(id);
+                            } else {
+                              selectedSectionIds.remove(id);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+                const AppFormFieldGap(),
+              ],
               AppDropdownField<String?>(
                 label: 'Teacher',
                 value: teacherId,
@@ -1039,6 +1096,7 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
             'maxMarks': int.tryParse(maxCtrl.text.trim()) ?? 100,
             'passMarks': int.tryParse(passCtrl.text.trim()) ?? 33,
             'compulsory': compulsory,
+            if (selectedSectionIds.isNotEmpty) 'sectionIds': selectedSectionIds.toList(),
           });
         },
       ),

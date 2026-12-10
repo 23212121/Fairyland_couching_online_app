@@ -19,6 +19,7 @@ abstract final class SchoolManageMenu {
   static const items = <SchoolManageMenuItem>[
     SchoolManageMenuItem(Icons.dashboard_outlined, 'Dashboard', defaultRoute),
     SchoolManageMenuItem(Icons.groups_outlined, 'Students', '$prefix/students'),
+    SchoolManageMenuItem(Icons.groups_3_outlined, 'Batches', '$prefix/batches'),
     SchoolManageMenuItem(Icons.badge_outlined, 'Teachers', '$prefix/teachers'),
     SchoolManageMenuItem(Icons.fact_check_outlined, 'Attendance', '$prefix/attendance'),
     SchoolManageMenuItem(Icons.insights_outlined, 'Performance', '$prefix/performance'),

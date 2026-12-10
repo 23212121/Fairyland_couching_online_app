@@ -79,7 +79,9 @@ public class PaymentService {
       String currency,
       String courseTitle,
       String referenceCode,
-      String method) {}
+      String method,
+      String qrPayload,
+      String qrImageUrl) {}
 
   public record UpiIntentResponse(
       UUID paymentId,
@@ -126,15 +128,11 @@ public class PaymentService {
     CourseQuote quote = requirePayableQuote(student, courseId, planId);
     Payment existing = openPayment(student.id(), courseId, "RAZORPAY");
     if (existing != null && existing.getRazorpayOrderId() != null) {
-      return new OrderResponse(
-          existing.getId(),
-          existing.getRazorpayOrderId(),
-          properties.getRazorpay().getKeyId(),
-          existing.getAmountPaise(),
-          "INR",
-          existing.getCourseTitle(),
-          existing.getReferenceCode(),
-          "RAZORPAY");
+      if (existing.getRazorpayQrId() == null && existing.getRazorpayQrUrl() == null) {
+        attachQr(existing, quote);
+        payments.save(existing);
+      }
+      return toOrder(existing, quote.title());
     }
     long paise = quote.amountInr().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
     Payment payment = existing == null ? newPayment(student, quote, "RAZORPAY") : existing;
@@ -144,16 +142,9 @@ public class PaymentService {
     payments.save(payment);
     String orderId = createRazorpayOrder(paise, payment.getReferenceCode());
     payment.setRazorpayOrderId(orderId);
+    attachQr(payment, quote);
     payments.save(payment);
-    return new OrderResponse(
-        payment.getId(),
-        orderId,
-        properties.getRazorpay().getKeyId(),
-        paise,
-        "INR",
-        quote.title(),
-        payment.getReferenceCode(),
-        "RAZORPAY");
+    return toOrder(payment, quote.title());
   }
 
   @Transactional
@@ -220,10 +211,13 @@ public class PaymentService {
     if (payment.getStatus() == PaymentStatus.CAPTURED) {
       return toResponse(payment);
     }
-    if (!"RAZORPAY".equals(payment.getMethod()) || payment.getRazorpayOrderId() == null) {
+    if (!"RAZORPAY".equals(payment.getMethod())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Only Razorpay orders can be synced");
     }
-    String capturedId = fetchCapturedPaymentId(payment.getRazorpayOrderId());
+    String capturedId = payment.getRazorpayOrderId() == null ? null : fetchCapturedPaymentId(payment.getRazorpayOrderId());
+    if (capturedId == null) {
+      capturedId = fetchQrPaymentId(payment.getRazorpayQrId());
+    }
     if (capturedId == null) {
       return toResponse(payment);
     }
@@ -487,6 +481,104 @@ public class PaymentService {
       return null;
     } catch (RestClientResponseException ex) {
       log.warn("Razorpay order lookup failed: {}", ex.getStatusCode());
+      return null;
+    }
+  }
+
+  private OrderResponse toOrder(Payment payment, String title) {
+    return new OrderResponse(
+        payment.getId(),
+        payment.getRazorpayOrderId(),
+        properties.getRazorpay().getKeyId(),
+        payment.getAmountPaise(),
+        "INR",
+        title == null ? payment.getCourseTitle() : title,
+        payment.getReferenceCode(),
+        "RAZORPAY",
+        qrPayload(payment),
+        payment.getRazorpayQrUrl());
+  }
+
+  private void attachQr(Payment payment, CourseQuote quote) {
+    JsonNode node = createRazorpayQr(payment, quote);
+    if (node == null) {
+      return;
+    }
+    String id = node.path("id").asText(null);
+    if (id != null && !id.isBlank()) {
+      payment.setRazorpayQrId(id);
+    }
+    String image = node.path("image_url").asText(null);
+    if (image != null && !image.isBlank()) {
+      payment.setRazorpayQrUrl(image);
+    }
+  }
+
+  private String qrPayload(Payment payment) {
+    String amount = payment.getAmountInr().setScale(2, RoundingMode.HALF_UP).toPlainString();
+    String merchant = properties.getUpi().getMerchantName();
+    return "upi://pay?pa=" + encode("success@razorpay")
+        + "&pn=" + encode(merchant)
+        + "&am=" + encode(amount)
+        + "&cu=INR"
+        + "&tn=" + encode(payment.getCourseTitle())
+        + "&tr=" + encode(payment.getReferenceCode());
+  }
+
+  private JsonNode createRazorpayQr(Payment payment, CourseQuote quote) {
+    String key = properties.getRazorpay().getKeyId() + ":" + properties.getRazorpay().getKeySecret();
+    String basic = Base64.getEncoder().encodeToString(key.getBytes(StandardCharsets.UTF_8));
+    try {
+      return razorpay.post()
+          .uri("/v1/payments/qr_codes")
+          .header(HttpHeaders.AUTHORIZATION, "Basic " + basic)
+          .contentType(MediaType.APPLICATION_JSON)
+          .body(Map.of(
+              "type", "upi_qr",
+              "name", properties.getUpi().getMerchantName(),
+              "usage", "single_use",
+              "fixed_amount", true,
+              "payment_amount", payment.getAmountPaise(),
+              "description", quote.title(),
+              "notes", Map.of(
+                  "paymentId", payment.getId().toString(),
+                  "courseId", quote.courseId() == null ? "" : quote.courseId().toString(),
+                  "reference", payment.getReferenceCode())))
+          .retrieve()
+          .body(JsonNode.class);
+    } catch (RestClientResponseException ex) {
+      log.warn("Razorpay QR was not created: {}", ex.getStatusCode());
+      return null;
+    } catch (Exception ex) {
+      log.warn("Razorpay QR was not created");
+      return null;
+    }
+  }
+
+  private String fetchQrPaymentId(String qrId) {
+    if (qrId == null || qrId.isBlank()) {
+      return null;
+    }
+    String key = properties.getRazorpay().getKeyId() + ":" + properties.getRazorpay().getKeySecret();
+    String basic = Base64.getEncoder().encodeToString(key.getBytes(StandardCharsets.UTF_8));
+    try {
+      JsonNode node = razorpay.get()
+          .uri("/v1/payments/qr_codes/{id}/payments", qrId)
+          .header(HttpHeaders.AUTHORIZATION, "Basic " + basic)
+          .retrieve()
+          .body(JsonNode.class);
+      if (node == null) {
+        return null;
+      }
+      for (JsonNode item : node.path("items")) {
+        String status = item.path("status").asText();
+        if ("captured".equals(status) || "authorized".equals(status)) {
+          return item.path("id").asText(null);
+        }
+      }
+      return null;
+    } catch (RestClientResponseException ex) {
+      log.warn("Razorpay QR lookup failed: {}", ex.getStatusCode());
       return null;
     }
   }

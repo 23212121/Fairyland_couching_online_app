@@ -1,0 +1,57 @@
+import 'package:flutter/material.dart';
+
+/// Phone / iPad / tablet-first breakpoints for coaching student and teacher UI.
+abstract final class CoachLayout {
+  static const phoneMax = 600.0;
+  static const tabletMax = 1024.0;
+  static const pinSidebarMin = 1400.0;
+
+  static Size sizeOf(BuildContext context) => MediaQuery.sizeOf(context);
+
+  static double widthOf(BuildContext context) => sizeOf(context).width;
+
+  static bool isPhone(BuildContext context) => widthOf(context) < phoneMax;
+
+  static bool isTablet(BuildContext context) {
+    final width = widthOf(context);
+    return width >= phoneMax && width < pinSidebarMin;
+  }
+
+  /// Phones, iPads, and tablets — hamburger + bottom tabs, no pinned sidebar.
+  static bool compact(BuildContext context) => widthOf(context) < pinSidebarMin;
+
+  static bool pinSidebar(BuildContext context) => widthOf(context) >= pinSidebarMin;
+
+  static double drawerWidth(BuildContext context) {
+    return (widthOf(context) * 0.86).clamp(240.0, 304.0);
+  }
+
+  static EdgeInsets pagePadding(BuildContext context, {double bottom = 28}) {
+    if (isPhone(context)) return EdgeInsets.fromLTRB(12, 8, 12, bottom);
+    if (compact(context)) return EdgeInsets.fromLTRB(20, 12, 20, bottom);
+    return EdgeInsets.fromLTRB(24, 16, 24, bottom);
+  }
+
+  static int statColumns(BuildContext context) => widthOf(context) >= 700 ? 4 : 2;
+
+  static double statAspect(BuildContext context) {
+    final width = widthOf(context);
+    if (width < 380) return 1.15;
+    if (width < phoneMax) return 1.35;
+    if (width < 900) return 1.45;
+    return 1.55;
+  }
+
+  static int courseColumns(BuildContext context) {
+    final width = widthOf(context);
+    if (width >= 1100) return 3;
+    if (width >= 700) return 2;
+    return 1;
+  }
+
+  static bool splitPay(BuildContext context) => widthOf(context) >= 700;
+
+  static double toolbarHeight(BuildContext context) => isPhone(context) ? 52 : kToolbarHeight;
+
+  static double navHeight(BuildContext context) => isPhone(context) ? 64 : 72;
+}

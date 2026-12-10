@@ -288,6 +288,21 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
     final questions = (paper?['questions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final answered = row['myStatus'] == 'SUBMITTED' || row['myStatus'] == 'EVALUATED';
     final canSubmit = row['status'] == 'PUBLISHED' && !answered;
+    if (!staff) {
+      final id = row['id'].toString();
+      return Card(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: ListTile(
+          title: Text(row['name']?.toString() ?? 'Test'),
+          subtitle: Text('${row['courseTitle'] ?? row['className'] ?? ''} · ${row['questionCount']} questions · ${row['totalMarks']} marks'),
+          trailing: TextButton(
+            onPressed: () => context.push(answered ? '/tests/$id/results' : '/tests/$id'),
+            child: Text(answered ? 'Result' : (row['myStatus'] == 'IN_PROGRESS' ? 'Resume' : 'Start test')),
+          ),
+          onTap: () => context.push(answered ? '/tests/$id/results' : '/tests/$id'),
+        ),
+      );
+    }
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Padding(
@@ -346,7 +361,12 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
           : error != null
               ? EmptyView(title: error!)
               : rows.isEmpty
-                  ? const EmptyView(title: 'No tests to give', detail: 'Create a test first, then give it to a class from here.')
+                  ? EmptyView(
+                      title: staff ? 'No tests to give' : 'No test for your class',
+                      detail: staff
+                          ? 'Create a test first, then give it to a class from here.'
+                          : 'When a teacher publishes a test for your class, open it here or from Tests.',
+                    )
                   : ListView(
                       padding: const EdgeInsets.only(bottom: 24),
                       children: [

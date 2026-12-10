@@ -87,6 +87,11 @@ public class Course {
   @Column(nullable = false)
   private boolean published;
 
+  private UUID catalogSubjectId;
+
+  @Column(length = 24)
+  private String approvalStatus;
+
   @Column(nullable = false)
   private UUID createdBy;
 

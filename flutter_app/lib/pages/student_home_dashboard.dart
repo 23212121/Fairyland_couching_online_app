@@ -30,10 +30,15 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   List<Map<String, dynamic>> subjects = [];
   List<Map<String, dynamic>> subjectVideos = [];
   Map<String, dynamic>? highlightClass;
+  Map<String, dynamic>? continueVideo;
+  List<Map<String, dynamic>> openQuizzes = [];
   String? classLabel;
+  List<Map<String, dynamic>> myBatches = [];
   int liveClassesToday = 0;
   int assignmentsPending = 0;
   int testsUpcoming = 0;
+  int lessonsCompleted = 0;
+  String testAverageLabel = '—';
   bool loading = true;
   String? error;
 
@@ -70,6 +75,10 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       try {
         coaching = await api.coachingHome();
       } catch (_) {}
+      List<Map<String, dynamic>> batchRows = [];
+      try {
+        batchRows = await api.myClassCatalogBatches();
+      } catch (_) {}
       final classes = [
         ...await _loadLiveClasses(api),
         ..._sessionsAsClasses(coaching['sessions'] as List? ?? []),
@@ -78,6 +87,10 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       List<Map<String, dynamic>> videos = [];
       try {
         videos = await api.portalVideos();
+      } catch (_) {}
+      List<Map<String, dynamic>> quizRows = [];
+      try {
+        quizRows = await api.allQuizzes();
       } catch (_) {}
       final assignedSubjects = (coaching['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
       final place = [
@@ -109,6 +122,8 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
 
       var pending = 0;
       var upcomingTests = 0;
+      var scored = 0;
+      var scoreSum = 0.0;
       for (final test in tests) {
         final status = test['status']?.toString();
         if (status != 'PUBLISHED' && status != 'OPEN') continue;
@@ -116,7 +131,26 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         final myStatus = test['myStatus']?.toString();
         if (end != null && end.isAfter(now)) upcomingTests++;
         if (myStatus != 'SUBMITTED' && myStatus != 'EVALUATED') pending++;
+        final total = (test['totalMarks'] as num?)?.toDouble() ?? (test['total'] as num?)?.toDouble() ?? 0;
+        final score = (test['myScore'] as num?)?.toDouble() ?? (test['score'] as num?)?.toDouble();
+        if ((myStatus == 'SUBMITTED' || myStatus == 'EVALUATED') && score != null && total > 0) {
+          scored++;
+          scoreSum += (score / total) * 100;
+        }
       }
+      for (final quiz in quizRows) {
+        if (quiz['attemptStatus']?.toString() == 'SUBMITTED') {
+          final total = (quiz['total'] as num?)?.toDouble() ?? 0;
+          final score = (quiz['score'] as num?)?.toDouble();
+          if (score != null && total > 0) {
+            scored++;
+            scoreSum += (score / total) * 100;
+          }
+        } else {
+          pending++;
+        }
+      }
+      final openQuiz = quizRows.where((row) => row['attemptStatus']?.toString() != 'SUBMITTED').toList();
 
       Map<String, dynamic>? featured;
       if (liveNow.isNotEmpty) {
@@ -127,6 +161,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
 
       if (!mounted) return;
       setState(() {
+        myBatches = batchRows;
         courses = enrolled;
         purchased = purchasedRows;
         freeSubjects = freeRows;
@@ -136,9 +171,13 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         classLabel = place.isEmpty ? null : place;
         subjectVideos = videos;
         highlightClass = featured;
+        continueVideo = videos.isEmpty ? null : videos.first;
+        openQuizzes = openQuiz.take(3).toList();
         liveClassesToday = todayCount;
         assignmentsPending = pending;
         testsUpcoming = upcomingTests;
+        lessonsCompleted = videos.length;
+        testAverageLabel = scored == 0 ? '—' : '${(scoreSum / scored).round()}%';
         loading = false;
       });
     } catch (err) {
@@ -164,6 +203,10 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       return;
     }
     context.push('/tests');
+  }
+
+  void _openQuizzes() {
+    context.push('/menu/quiz');
   }
 
   static List<Map<String, dynamic>> _sessionsAsClasses(List<dynamic> raw) {
@@ -255,7 +298,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       color: StudentCoachColors.header,
       onRefresh: load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: CoachLayout.pagePadding(context),
         children: [
           if (error != null)
             Padding(
@@ -263,43 +306,101 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
               child: Text(error!, style: const TextStyle(color: AppColors.error)),
             ),
           _WelcomeBanner(greeting: _greeting(), name: name, classLabel: classLabel),
+          if (myBatches.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _MyBatchesStrip(batches: myBatches),
+          ],
           const SizedBox(height: 16),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _StatTile(
-                    icon: Icons.videocam_outlined,
-                    iconBg: StudentCoachColors.statLive,
-                    value: '$liveClassesToday',
-                    label: 'Live Classes Today',
-                    onTap: widget.onLiveClasses,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatTile(
-                    icon: Icons.assignment_outlined,
-                    iconBg: StudentCoachColors.statAssign,
-                    value: '$assignmentsPending',
-                    label: 'Assignments Pending',
-                    onTap: _openTests,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _StatTile(
-                    icon: Icons.description_outlined,
-                    iconBg: StudentCoachColors.statTests,
-                    value: '$testsUpcoming',
-                    label: 'Tests Upcoming',
-                    onTap: _openTests,
-                  ),
-                ),
-              ],
-            ),
+          GridView.count(
+            crossAxisCount: CoachLayout.statColumns(context),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: CoachLayout.statAspect(context),
+            children: [
+              _StatTile(
+                icon: Icons.menu_book_outlined,
+                iconBg: StudentCoachColors.courseBlue,
+                value: '${purchased.isNotEmpty ? purchased.length : courses.length}',
+                label: 'My Courses',
+                onTap: _openVideos,
+              ),
+              _StatTile(
+                icon: Icons.play_circle_outline,
+                iconBg: StudentCoachColors.statLive,
+                value: '$lessonsCompleted',
+                label: 'Lessons',
+                onTap: _openVideos,
+              ),
+              _StatTile(
+                icon: Icons.insights_outlined,
+                iconBg: StudentCoachColors.statTests,
+                value: testAverageLabel,
+                label: 'Test Average',
+                onTap: _openTests,
+              ),
+              _StatTile(
+                icon: Icons.videocam_outlined,
+                iconBg: StudentCoachColors.join,
+                value: '$liveClassesToday',
+                label: 'Upcoming Classes',
+                onTap: widget.onLiveClasses,
+              ),
+            ],
           ),
+          if (continueVideo != null) ...[
+            const SizedBox(height: 24),
+            _SectionHeader(title: 'Continue Learning', onViewAll: _openVideos),
+            const SizedBox(height: 12),
+            Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                leading: CircleAvatar(
+                  backgroundColor: StudentCoachColors.header.withValues(alpha: 0.12),
+                  child: const Icon(Icons.play_arrow, color: StudentCoachColors.header),
+                ),
+                title: Text(continueVideo!['title']?.toString() ?? 'Lesson', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(continueVideo!['subjectName']?.toString() ?? continueVideo!['subtitle']?.toString() ?? 'Pick up where you left off'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openVideos,
+              ),
+            ),
+          ],
+          if (openQuizzes.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            _SectionHeader(title: 'Quizzes to play', onViewAll: _openQuizzes),
+            const SizedBox(height: 12),
+            for (final quiz in openQuizzes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: StudentCoachColors.statTests.withValues(alpha: 0.14),
+                      child: const Icon(Icons.quiz_outlined, color: StudentCoachColors.statTests),
+                    ),
+                    title: Text(quiz['title']?.toString() ?? 'Quiz'),
+                    subtitle: Text(quiz['subjectTitle']?.toString() ?? quiz['courseTitle']?.toString() ?? ''),
+                    trailing: TextButton(
+                      onPressed: () {
+                        final id = quiz['id']?.toString();
+                        if (id != null) context.push('/quiz/$id');
+                      },
+                      child: const Text('Start'),
+                    ),
+                    onTap: () {
+                      final id = quiz['id']?.toString();
+                      if (id != null) context.push('/quiz/$id');
+                    },
+                  ),
+                ),
+              ),
+          ],
           const SizedBox(height: 24),
           _SubjectLibraryBlock(
             purchased: purchased,
@@ -442,8 +543,9 @@ class _WelcomeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = CoachLayout.isPhone(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 12, 18),
+      padding: EdgeInsets.fromLTRB(phone ? 14 : 18, phone ? 14 : 18, phone ? 14 : 12, phone ? 14 : 18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         gradient: const LinearGradient(
@@ -461,7 +563,7 @@ class _WelcomeBanner extends StatelessWidget {
               children: [
                 Text(
                   '$greeting, $name',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  style: (phone ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.titleLarge)?.copyWith(
                         fontWeight: FontWeight.w800,
                         color: const Color(0xFF1E1B4B),
                       ),
@@ -469,18 +571,20 @@ class _WelcomeBanner extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   classLabel == null || classLabel!.isEmpty
-                      ? 'Keep going! Your hard work will pay off.'
-                      : 'Class $classLabel — videos, live classes, and tests for your subjects.',
+                      ? "Let's continue your learning journey."
+                      : 'Class $classLabel — videos, live classes, quizzes, and tests for your subjects.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B), height: 1.35),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          const SizedBox(
-            width: 108,
-            child: FairylandLogo(height: 56),
-          ),
+          if (!phone) ...[
+            const SizedBox(width: 8),
+            const SizedBox(
+              width: 108,
+              child: FairylandLogo(height: 56),
+            ),
+          ],
         ],
       ),
     );
@@ -518,6 +622,7 @@ class _StatTile extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
                   width: 40,
@@ -525,13 +630,16 @@ class _StatTile extends StatelessWidget {
                   decoration: BoxDecoration(color: iconBg.withValues(alpha: 0.15), shape: BoxShape.circle),
                   child: Icon(icon, color: iconBg, size: 22),
                 ),
-                const SizedBox(height: 10),
-                Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+                const SizedBox(height: 8),
+                FittedBox(
+                  child: Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   label,
                   textAlign: TextAlign.center,
                   maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: const Color(0xFF64748B), height: 1.2),
                 ),
               ],
@@ -622,23 +730,10 @@ class _LiveClassCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(timeLabel, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: const Color(0xFF94A3B8))),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: StudentCoachColors.header.withValues(alpha: 0.12),
-                  child: const Icon(Icons.person_outline, size: 20, color: StudentCoachColors.header),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    hostLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                FilledButton(
+            Builder(
+              builder: (context) {
+                final stacked = CoachLayout.isPhone(context);
+                final join = FilledButton(
                   onPressed: isLive ? onJoin : null,
                   style: FilledButton.styleFrom(
                     backgroundColor: StudentCoachColors.join,
@@ -649,8 +744,42 @@ class _LiveClassCard extends StatelessWidget {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                   ),
                   child: Text(isLive ? 'Join Now' : 'Soon'),
-                ),
-              ],
+                );
+                final host = Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: StudentCoachColors.header.withValues(alpha: 0.12),
+                      child: const Icon(Icons.person_outline, size: 20, color: StudentCoachColors.header),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        hostLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                );
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      host,
+                      const SizedBox(height: 12),
+                      join,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: host),
+                    join,
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -854,6 +983,81 @@ class _EmptyPanel extends StatelessWidget {
           const SizedBox(height: 10),
           TextButton(onPressed: onAction, child: Text(action)),
         ],
+      ),
+    );
+  }
+}
+
+class _MyBatchesStrip extends StatelessWidget {
+  const _MyBatchesStrip({required this.batches});
+
+  final List<Map<String, dynamic>> batches;
+
+  String _label(Map<String, dynamic> b) {
+    final d = b['displayName']?.toString();
+    if (d != null && d.isNotEmpty) return d;
+    return b['name']?.toString() ?? 'Batch';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFE2E8F0))),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.groups_outlined, color: StudentCoachColors.header),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('My batches (${batches.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                ),
+                TextButton(onPressed: () => context.push('/coaching/batches'), child: const Text('View all')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 108,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: batches.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, i) {
+                  final b = batches[i];
+                  final schedule = [
+                    b['scheduleSummary'],
+                    b['scheduleDays'],
+                  ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+                  return Container(
+                    width: 220,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_label(b), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(b['className']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                        if (schedule.isNotEmpty)
+                          Text(schedule, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                        const Spacer(),
+                        Text('${b['subjectCount'] ?? 0} subjects', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: StudentCoachColors.header)),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

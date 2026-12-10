@@ -6,7 +6,7 @@ import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
-import 'question_paper.dart';
+import 'quizzes_hub_page.dart';
 import 'student_home_dashboard.dart';
 
 class TestsPage extends ConsumerStatefulWidget {
@@ -20,7 +20,6 @@ class TestsPage extends ConsumerStatefulWidget {
 
 class _TestsPageState extends ConsumerState<TestsPage> {
   List<Map<String, dynamic>> rows = [];
-  final papers = <String, Map<String, dynamic>>{};
   String? filter;
   bool loading = true;
   String? error;
@@ -44,19 +43,9 @@ class _TestsPageState extends ConsumerState<TestsPage> {
     try {
       final api = ref.read(apiProvider);
       final loaded = await api.tests(status: filter);
-      final opened = <String, Map<String, dynamic>>{};
-      if (!staff) {
-        await Future.wait(loaded.map((row) async {
-          final id = row['id'].toString();
-          opened[id] = await api.test(id);
-        }));
-      }
       if (!mounted) return;
       setState(() {
         rows = loaded;
-        papers
-          ..clear()
-          ..addAll(opened);
         loading = false;
       });
     } catch (err) {
@@ -167,13 +156,6 @@ class _TestsPageState extends ConsumerState<TestsPage> {
                                         child: TextButton(onPressed: () => give(row), child: const Text('Give test')),
                                       ),
                                     ),
-                                  if (!staff)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                                      child: QuestionPaper(
-                                        questions: ((papers[row['id'].toString()]?['questions'] as List?) ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList(),
-                                      ),
-                                    ),
                                 ],
                               ],
                             ),
@@ -181,26 +163,59 @@ class _TestsPageState extends ConsumerState<TestsPage> {
                   ],
                 );
 
-    if (widget.embeddedInStudentShell) {
-      return ColoredBox(
-        color: staff ? const Color(0xFFF8FAFC) : StudentCoachColors.pageBg,
+    if (!staff) {
+      final tabs = DefaultTabController(
+        length: 2,
         child: Column(
           children: [
-            if (staff)
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: TextButton.icon(
-                    onPressed: () async {
-                      await context.push('/tests/new');
-                      await load();
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('New test'),
-                  ),
+            const TabBar(
+              labelColor: StudentCoachColors.header,
+              unselectedLabelColor: Color(0xFF64748B),
+              indicatorColor: StudentCoachColors.header,
+              tabs: [
+                Tab(text: 'Tests'),
+                Tab(text: 'Quizzes'),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  body,
+                  const QuizzesHubPage(embedded: true),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      if (widget.embeddedInStudentShell) {
+        return ColoredBox(color: StudentCoachColors.pageBg, child: tabs);
+      }
+      return Scaffold(
+        appBar: fairylandAppBar(context, title: 'Tests & Exams'),
+        body: ColoredBox(color: StudentCoachColors.pageBg, child: tabs),
+      );
+    }
+
+    if (widget.embeddedInStudentShell) {
+      return ColoredBox(
+        color: const Color(0xFFF8FAFC),
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: TextButton.icon(
+                  onPressed: () async {
+                    await context.push('/tests/new');
+                    await load();
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('New test'),
                 ),
               ),
+            ),
             Expanded(child: body),
           ],
         ),

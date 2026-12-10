@@ -201,6 +201,42 @@ public class MenuService {
   }
 
   @Transactional
+  public MenuFileResponse registerStoredVideo(
+      AuthenticatedUser user,
+      UUID menuId,
+      String title,
+      String description,
+      String fileName,
+      String contentType,
+      long sizeBytes,
+      StoredObject stored) {
+    requireEditor(user);
+    AppMenu menu = require(menuId);
+    String filename = MaterialService.safeName(fileName);
+    StoredFile catalog = catalog(stored, filename, contentType, sizeBytes, user.id(), "VIDEO");
+    MenuFile row = new MenuFile();
+    row.setMenuId(menu.getId());
+    row.setMenuPath(menu.getPathLabel());
+    String display = title == null || title.isBlank() ? filename : title.trim();
+    row.setTitle(display.length() > 255 ? display.substring(0, 255) : display);
+    row.setDescription(cleanDescription(description));
+    row.setFileName(filename);
+    row.setObjectKey(stored.objectKey());
+    row.setBucket(stored.bucket());
+    row.setS3Location(stored.s3Location());
+    row.setStoredFileId(catalog.getId());
+    row.setContentType(contentType == null || contentType.isBlank() ? "video/mp4" : contentType);
+    row.setSizeBytes(sizeBytes);
+    row.setKind("VIDEO");
+    row.setUploadedBy(user.id());
+    return toFile(files.save(row));
+  }
+
+  public MenuFileResponse menuFileResponse(UUID id) {
+    return toFile(requireFile(id));
+  }
+
+  @Transactional
   public MenuFileResponse upload(AuthenticatedUser user, UUID menuId, String title, String description, MultipartFile file, MultipartFile image) {
     requireEditor(user);
     AppMenu menu = require(menuId);

@@ -12,6 +12,8 @@ import '../video_play.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import '../services/global_upload_progress.dart';
+import 'video_library/upload_video_session.dart';
 
 const _fileTypes = ['pdf', 'mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', 'doc', 'docx', 'ppt', 'pptx', 'txt'];
 const _imageTypes = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
@@ -241,6 +243,7 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
       sendingProgress = 0;
     });
     var stored = 0;
+  final global = ref.read(uploadVideoSessionProvider);
     for (final item in List<_PendingFile>.from(pending)) {
       try {
         final image = item.image;
@@ -248,6 +251,8 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
           if (mounted) showMessage(context, '${item.picked.name}: could not read file in browser. Try a smaller file.');
           break;
         }
+        final started = DateTime.now();
+        beginGlobalUpload(global, fileLabel: item.picked.name, totalBytes: item.picked.size);
         setState(() {
           sendingFileName = item.picked.name;
           sendingProgress = 0;
@@ -264,13 +269,16 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
               imageName: image?.name,
               onProgress: (sent, total) {
                 if (!mounted || total <= 0) return;
+                reportGlobalUploadBytes(global, sent: sent, total: total, fileLabel: item.picked.name, startedAt: started);
                 setState(() => sendingProgress = sent / total);
               },
             );
+        finishGlobalUpload(global);
         item.dispose();
         pending.remove(item);
         stored++;
       } catch (err) {
+        finishGlobalUpload(global, failed: true);
         if (mounted) showMessage(context, errorText(err));
         break;
       }

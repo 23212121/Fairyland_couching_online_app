@@ -6,18 +6,27 @@ import '../api.dart';
 import '../format.dart';
 import '../menu_rights.dart';
 import '../session.dart';
-import '../router_utils.dart';
+import '../sidebar_expansion.dart';
+import '../theme/coach_layout.dart';
 import '../theme/sidebar_colors.dart';
-import '../widgets/fairyland_logo.dart';
+import '../widgets/sidebar_brand_header.dart';
 import '../widgets/sidebar_nav_tile.dart';
 import 'school/school_manage_menu.dart';
 
 /// [schoolSection] — when `compact`, only a link back to the school dashboard (used inside School manage).
 class SideMenu extends ConsumerStatefulWidget {
-  const SideMenu({super.key, this.schoolSection = SideMenuSchoolSection.full, this.pinnedRail = false});
+  const SideMenu({
+    super.key,
+    this.schoolSection = SideMenuSchoolSection.full,
+    this.pinnedRail = false,
+    this.collapsed = false,
+  });
 
   /// When true, menu is a fixed left column (not a drawer); skip closing drawer on navigate.
   final bool pinnedRail;
+
+  /// Icon rail with compact logo (desktop collapse).
+  final bool collapsed;
 
   final SideMenuSchoolSection schoolSection;
 
@@ -25,6 +34,9 @@ class SideMenu extends ConsumerStatefulWidget {
   ConsumerState<SideMenu> createState() => _SideMenuState();
 
   static const items = <_MenuItem>[
+    _MenuItem('Content & Videos', Icons.video_library_outlined, '/content'),
+    _MenuItem('Explore Courses', Icons.explore_outlined, '/content/explore'),
+    _MenuItem('My Learning', Icons.menu_book_outlined, '/content/learning'),
     _MenuItem('Watch videos', Icons.play_circle_outline, '/menu/videos'),
     _MenuItem('Upload video', Icons.cloud_upload_outlined, '/menu/upload-video'),
     _MenuItem('Upload', Icons.video_file_outlined, '/menu/upload-advanced'),
@@ -82,6 +94,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     bool on(String key) => rights.on(key);
     String? keyFor(String path) {
       return switch (path) {
+        '/content' => 'content_studio',
+        '/content/explore' => 'explore_courses',
+        '/content/learning' => 'my_learning',
         '/menu/videos' => 'watch_videos',
         '/menu/upload-video' => 'upload_video',
         '/menu/upload' => 'watch_videos',
@@ -96,7 +111,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         '/menu/quiz' => 'quiz',
         '/menu/current-affairs' => 'study_menus',
         '/menu/quiz-feed' => 'quiz',
-        '/tests' => 'create_test',
+        '/tests' => session.role == 'STUDENT' ? 'give_test' : 'create_test',
         '/tests/give' => 'give_test',
         '/menu/doubt' => 'ask_doubt',
         '/menu/wishlist' => 'wishlist',
@@ -110,6 +125,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     bool forRole(String? key) {
       if (isAdmin(session.role)) return true;
       const teacher = {
+        'content_studio',
         'watch_videos',
         'upload_video',
         'upload',
@@ -125,6 +141,8 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         'hrm',
       };
       const student = {
+        'explore_courses',
+        'my_learning',
         'watch_videos',
         'study_menus',
         'syllabus',
@@ -148,6 +166,10 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       if (!forRole(key)) return false;
       // Admins see the full FAIRYLAND menu; rights table is for teachers/students.
       if (isAdmin(session.role)) return true;
+      if (session.role == 'TEACHER' && key == 'content_studio') return true;
+      if (session.role == 'STUDENT' && (key == 'explore_courses' || key == 'my_learning')) {
+        return on('watch_videos');
+      }
       return on(key ?? item.path);
     }
 
@@ -170,7 +192,8 @@ class _SideMenuState extends ConsumerState<SideMenu> {
             for (final item in [
               ...SideMenu.items.take(quizAt + 1),
               if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Create Test', Icons.assignment_outlined, '/tests'),
-              const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
+              if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
+              if (session.role == 'STUDENT') const _MenuItem('Tests & Exams', Icons.fact_check_outlined, '/tests'),
               if (isAdmin(session.role)) const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
               if (isAdmin(session.role)) const _MenuItem('Send message', Icons.send_outlined, '/admin/broadcast'),
               ...SideMenu.items.skip(quizAt + 1),
@@ -179,88 +202,107 @@ class _SideMenuState extends ConsumerState<SideMenu> {
           ];
     const drawerTheme = TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600);
     const drawerSub = TextStyle(color: SidebarColors.textMuted, fontSize: 13);
-    final location = currentRoutePath(context);
+    final routeUri = GoRouter.maybeOf(context) == null ? Uri(path: '/') : GoRouterState.of(context).uri;
+    final location = routeUri.path;
+    final locationWithQuery = routeUri.hasQuery ? '${routeUri.path}?${routeUri.query}' : routeUri.path;
 
+    final collapsed = widget.collapsed;
     final panel = SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Align(alignment: Alignment.centerLeft, child: FairylandLogo(height: 40, onDark: true)),
+            SidebarBrandHeader(
+              collapsed: collapsed,
+              onTap: () => _go(
+                context,
+                isSchoolStudent(session.role, session.studentType) ? '/school/student' : '/home',
+              ),
             ),
-            ListTile(
-              leading: CircleAvatar(
-                backgroundColor: Colors.white,
-                foregroundColor: SidebarColors.background,
-                child: const Icon(Icons.person_outline),
-              ),
-              title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
-              subtitle: Text(roleLabel(session.role), style: drawerSub),
-            ),
-            if (isSchoolStudent(session.role, session.studentType))
-              SidebarNavTile(
-                icon: Icons.school_outlined,
-                label: 'School home',
-                selected: location.startsWith('/school/student'),
-                onTap: () => _go(context, '/school/student'),
-              )
-            else if (isAdmin(session.role) || session.role == 'TEACHER' || isCoachingStudent(session.role, session.studentType))
-              SidebarNavTile(
-                icon: Icons.dashboard_customize_outlined,
-                label: 'Coaching home',
-                selected: location == '/home',
-                onTap: () => _go(context, '/home'),
-              ),
-            const Divider(color: SidebarColors.divider),
-            if (canSchoolDashboard(session.role) &&
-                widget.schoolSection != SideMenuSchoolSection.hidden &&
-                (isAdmin(session.role) || on('school_manage')))
-              _SchoolMenu(admin: isAdmin(session.role), currentPath: location, pinnedRail: widget.pinnedRail),
-            if ((isAdmin(session.role) || session.role == 'TEACHER') && (isAdmin(session.role) || on('hrm')))
-              SidebarNavTile(
-                icon: Icons.badge_outlined,
-                label: 'HRM',
-                selected: location.startsWith('/hrm') && !location.startsWith('/hrm/manage'),
-                onTap: () => _go(context, '/hrm/attendance'),
-              ),
-            if (isAdmin(session.role) && (isAdmin(session.role) || on('hrm_manage') || on('leave_admin_override')))
-              SidebarNavTile(
-                icon: Icons.admin_panel_settings_outlined,
-                label: 'HRM Admin',
-                selected: location.startsWith('/hrm/manage'),
-                onTap: () => _go(context, '/hrm/manage'),
-              ),
-            if (widget.schoolSection == SideMenuSchoolSection.hidden && visible.isNotEmpty) ...[
-              const Divider(color: SidebarColors.divider),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: Text('Coaching app menus', style: TextStyle(fontWeight: FontWeight.w700, color: SidebarColors.text)),
-              ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  'Upload, quiz, tests, and more. School tabs stay in the left panel.',
-                  style: TextStyle(fontSize: 12, color: SidebarColors.textMuted),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+            if (collapsed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Tooltip(
+                  message: session.fullName ?? 'Fairyland',
+                  child: CircleAvatar(
+                    radius: 16,
+                    backgroundColor: Colors.white,
+                    foregroundColor: SidebarColors.background,
+                    child: const Icon(Icons.person_outline, size: 18),
+                  ),
                 ),
+              )
+            else
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Colors.white,
+                  foregroundColor: SidebarColors.background,
+                  child: const Icon(Icons.person_outline),
+                ),
+                title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
+                subtitle: Text(roleLabel(session.role), style: drawerSub),
               ),
+            if (isSchoolStudent(session.role, session.studentType))
+              _ExpandableSidebarGroup(
+                expansionId: SidebarExpansion.schoolStudentPortal,
+                title: 'School',
+                icon: Icons.school_outlined,
+                collapsed: collapsed,
+                underRoute: location.startsWith('/school/student'),
+                onHeaderTap: () => _go(context, '/school/student'),
+                children: [
+                  for (final item in visible)
+                    SidebarNavTile(
+                      icon: item.icon,
+                      label: item.label,
+                      iconOnly: collapsed,
+                      dense: true,
+                      nested: true,
+                      selected: _SideMenuState._routeSelected(item.path, location),
+                      onTap: () => _go(context, item.path),
+                    ),
+                ],
+              )
+            else ...[
+              if (canSchoolDashboard(session.role) && (isAdmin(session.role) || on('school_manage')))
+                _SchoolMenu(
+                  admin: isAdmin(session.role),
+                  currentPath: location,
+                  pinnedRail: widget.pinnedRail,
+                  collapsed: collapsed,
+                  showHrm: (isAdmin(session.role) || session.role == 'TEACHER') && (isAdmin(session.role) || on('hrm')),
+                  showHrmAdmin: isAdmin(session.role) && (on('hrm_manage') || on('leave_admin_override')),
+                ),
+              if (visible.isNotEmpty)
+                _CoachingMenu(
+                  items: visible,
+                  currentPath: location,
+                  locationWithQuery: locationWithQuery,
+                  pinnedRail: widget.pinnedRail,
+                  collapsed: collapsed,
+                  showCoachingHome: isAdmin(session.role) ||
+                      session.role == 'TEACHER' ||
+                      isCoachingStudent(session.role, session.studentType),
+                  showBatchManagement: isAdmin(session.role) || session.role == 'TEACHER',
+                ),
             ],
-            for (final item in visible) ...[
-              SidebarNavTile(
-                icon: item.icon,
-                label: item.label,
-                selected: _SideMenuState._routeSelected(item.path, location),
-                onTap: () => _go(context, item.path),
+                ],
               ),
-              if (item.path == '/menus') _AdminMenuTree(currentPath: location, pinnedRail: widget.pinnedRail),
-            ],
+            ),
           ],
         ),
       );
     if (widget.pinnedRail) {
       return Material(color: SidebarColors.background, child: panel);
     }
-    return Drawer(backgroundColor: SidebarColors.background, child: panel);
+    return Drawer(
+      width: CoachLayout.drawerWidth(context),
+      backgroundColor: SidebarColors.background,
+      child: panel,
+    );
   }
 
   static bool _routeSelected(String path, String location) {
@@ -290,7 +332,6 @@ class _AdminMenuTree extends ConsumerStatefulWidget {
 
 class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
   List<Map<String, dynamic>> rows = [];
-  final expanded = <String>{};
 
   @override
   void initState() {
@@ -301,43 +342,68 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
   Future<void> load() async {
     try {
       final loaded = menuTree(await ref.read(apiProvider).menuOptions());
-      if (mounted) setState(() => rows = loaded);
+      if (!mounted) return;
+      setState(() => rows = loaded);
+      _expandAncestorsOfCurrent();
     } catch (_) {}
   }
 
   bool _hasChild(String id) => rows.any((row) => row['parentId']?.toString() == id);
 
-  bool _isShown(Map<String, dynamic> item) {
+  String? _parentOf(String id) {
+    for (final row in rows) {
+      if (row['id'].toString() == id) return row['parentId']?.toString();
+    }
+    return null;
+  }
+
+  void _expandAncestorsOfCurrent() {
+    final match = RegExp(r'menuId=([^&]+)').firstMatch(widget.currentPath);
+    var id = match?.group(1);
+    if (id == null || id.isEmpty) return;
+    final expansion = ref.read(sidebarExpansionProvider);
+    var parent = _parentOf(id);
+    while (parent != null && parent.isNotEmpty) {
+      expansion.ensureOpen(SidebarExpansion.adminMenu(parent));
+      parent = _parentOf(parent);
+    }
+  }
+
+  bool _isShown(Map<String, dynamic> item, SidebarExpansion expansion) {
     var parent = item['parentId']?.toString();
     while (parent != null && parent.isNotEmpty) {
-      if (!expanded.contains(parent)) return false;
-      String? next;
-      for (final row in rows) {
-        if (row['id'].toString() == parent) next = row['parentId']?.toString();
-      }
-      parent = next;
+      if (!expansion.isOpen(SidebarExpansion.adminMenu(parent))) return false;
+      parent = _parentOf(parent);
     }
     return true;
   }
 
-  void _collapse(String id) {
-    expanded.remove(id);
+  void _collapseBranch(SidebarExpansion expansion, String id) {
+    final key = SidebarExpansion.adminMenu(id);
+    if (expansion.isOpen(key)) {
+      expansion.toggle(key, currentlyOpen: true);
+    }
     for (final row in rows) {
-      if (row['parentId']?.toString() == id) _collapse(row['id'].toString());
+      if (row['parentId']?.toString() == id) {
+        _collapseBranch(expansion, row['id'].toString());
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) return const SizedBox.shrink();
+    final expansion = ref.watch(sidebarExpansionProvider);
     return Column(
       children: [
         for (final item in rows)
-          if (_isShown(item)) ...[
+          if (_isShown(item, expansion)) ...[
             Builder(
               builder: (context) {
                 final depth = (item['depth'] as num?)?.toInt() ?? 0;
                 final leftPad = depth == 0 ? 12.0 : 22.0 + (depth - 1) * 12;
+                final id = item['id'].toString();
+                final selected = widget.currentPath.contains('menuId=$id');
                 return Padding(
                   padding: EdgeInsets.only(left: leftPad, right: 6),
                   child: SidebarNavTile(
@@ -345,22 +411,25 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
                     label: item['name']?.toString() ?? 'Menu',
                     dense: true,
                     nested: depth > 0,
-                selected: widget.currentPath.contains('menuId=${item['id']}'),
-                onTap: () {
-                  final id = item['id'].toString();
-                  if (_hasChild(id)) {
-                    setState(() {
-                      if (expanded.contains(id)) {
-                        _collapse(id);
-                      } else {
-                        expanded.add(id);
+                    selected: selected,
+                    onTap: () {
+                      if (_hasChild(id)) {
+                        final open = expansion.isOpen(SidebarExpansion.adminMenu(id));
+                        if (open) {
+                          _collapseBranch(expansion, id);
+                        } else {
+                          expansion.ensureOpen(SidebarExpansion.adminMenu(id));
+                        }
+                        return;
                       }
-                    });
-                    return;
-                  }
-                  if (!widget.pinnedRail) Navigator.pop(context);
-                  context.go('/menus?menuId=$id');
-                },
+                      var parent = _parentOf(id);
+                      while (parent != null && parent.isNotEmpty) {
+                        expansion.ensureOpen(SidebarExpansion.adminMenu(parent));
+                        parent = _parentOf(parent);
+                      }
+                      if (!widget.pinnedRail) Navigator.pop(context);
+                      context.go('/menus?menuId=$id');
+                    },
                   ),
                 );
               },
@@ -371,22 +440,258 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
   }
 }
 
-class _SchoolMenu extends StatefulWidget {
-  const _SchoolMenu({required this.admin, required this.currentPath, this.pinnedRail = false});
+class _ExpandableSidebarGroup extends ConsumerWidget {
+  const _ExpandableSidebarGroup({
+    required this.expansionId,
+    required this.title,
+    required this.icon,
+    required this.children,
+    required this.underRoute,
+    this.collapsed = false,
+    this.onHeaderTap,
+  });
+
+  final String expansionId;
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+  final bool underRoute;
+  final bool collapsed;
+  final VoidCallback? onHeaderTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final expansion = ref.watch(sidebarExpansionProvider);
+    if (collapsed) {
+      return SidebarNavTile(
+        icon: icon,
+        label: title,
+        iconOnly: true,
+        selected: underRoute,
+        onTap: () => onHeaderTap?.call(),
+      );
+    }
+    final expanded = expansion.isOpen(expansionId, underRoute: underRoute);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ExpandableSidebarHeader(
+          title: title,
+          icon: icon,
+          expanded: expanded,
+          selected: underRoute && !expanded,
+          onToggle: () => expansion.toggle(expansionId, currentlyOpen: expanded),
+          onTitleTap: onHeaderTap,
+        ),
+        if (expanded) ...children,
+      ],
+    );
+  }
+}
+
+class _ExpandableSidebarHeader extends StatelessWidget {
+  const _ExpandableSidebarHeader({
+    required this.title,
+    required this.icon,
+    required this.expanded,
+    required this.selected,
+    required this.onToggle,
+    this.onTitleTap,
+  });
+
+  final String title;
+  final IconData icon;
+  final bool expanded;
+  final bool selected;
+  final VoidCallback onToggle;
+  final VoidCallback? onTitleTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTitleTap ?? onToggle,
+          hoverColor: SidebarColors.hover,
+          borderRadius: BorderRadius.circular(10),
+          child: Ink(
+            decoration: BoxDecoration(
+              color: selected ? SidebarColors.active : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+              child: Row(
+                children: [
+                  Icon(icon, size: 22, color: SidebarColors.text),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    tooltip: expanded ? 'Collapse' : 'Expand',
+                    onPressed: onToggle,
+                    icon: Icon(
+                      expanded ? Icons.expand_less : Icons.expand_more,
+                      color: SidebarColors.textMuted,
+                      size: 22,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoachingMenu extends ConsumerWidget {
+  const _CoachingMenu({
+    required this.items,
+    required this.currentPath,
+    required this.locationWithQuery,
+    this.pinnedRail = false,
+    this.collapsed = false,
+    this.showCoachingHome = true,
+    this.showBatchManagement = false,
+  });
+
+  final List<_MenuItem> items;
+  final String currentPath;
+  final String locationWithQuery;
+  final bool pinnedRail;
+  final bool collapsed;
+  final bool showCoachingHome;
+  final bool showBatchManagement;
+
+  bool _coachingRoute(String location) {
+    if (location.startsWith('/school/manage') || location.startsWith('/school/student')) return false;
+    if (location.startsWith('/hrm')) return false;
+    if (location.startsWith('/coaching/batches')) return true;
+    if (location == '/home') return true;
+    if (location.startsWith('/content') || location.startsWith('/tests') || location.startsWith('/admin')) {
+      return true;
+    }
+    if (location == '/menus' || location.startsWith('/menus')) return true;
+    return items.any((item) => _SideMenuState._routeSelected(item.path, location));
+  }
+
+  void _go(BuildContext context, String path) {
+    if (!pinnedRail) {
+      final scaffold = Scaffold.maybeOf(context);
+      if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
+        scaffold.closeDrawer();
+      }
+    }
+    context.go(path);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final underCoaching = _coachingRoute(currentPath);
+    if (collapsed) {
+      return SidebarNavTile(
+        icon: Icons.cast_for_education_outlined,
+        label: 'Coaching',
+        iconOnly: true,
+        selected: underCoaching,
+        onTap: () {
+          ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.coachingManage);
+          _go(context, showCoachingHome ? '/home' : (items.isNotEmpty ? items.first.path : '/home'));
+        },
+      );
+    }
+    return _ExpandableSidebarGroup(
+      expansionId: SidebarExpansion.coachingManage,
+      title: 'Coaching',
+      icon: Icons.cast_for_education_outlined,
+      collapsed: false,
+      underRoute: underCoaching,
+      onHeaderTap: () {
+        ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.coachingManage);
+        _go(context, showCoachingHome ? '/home' : (items.isNotEmpty ? items.first.path : '/home'));
+      },
+      children: [
+        if (showCoachingHome)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.dashboard_customize_outlined,
+              label: 'Coaching home',
+              dense: true,
+              nested: true,
+              selected: currentPath == '/home',
+              onTap: () => _go(context, '/home'),
+            ),
+          ),
+        if (showBatchManagement)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.groups_3_outlined,
+              label: 'Batches',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/coaching/batches') || currentPath.startsWith('/school/manage/batches'),
+              onTap: () => _go(context, '/coaching/batches'),
+            ),
+          ),
+        for (final item in items) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: item.icon,
+              label: item.label,
+              dense: true,
+              nested: true,
+              selected: _SideMenuState._routeSelected(item.path, currentPath),
+              onTap: () => _go(context, item.path),
+            ),
+          ),
+          if (item.path == '/menus')
+            _AdminMenuTree(currentPath: locationWithQuery, pinnedRail: pinnedRail),
+        ],
+      ],
+    );
+  }
+}
+
+class _SchoolMenu extends ConsumerWidget {
+  const _SchoolMenu({
+    required this.admin,
+    required this.currentPath,
+    this.pinnedRail = false,
+    this.collapsed = false,
+    this.showHrm = false,
+    this.showHrmAdmin = false,
+  });
 
   final bool admin;
   final String currentPath;
   final bool pinnedRail;
+  final bool collapsed;
+  final bool showHrm;
+  final bool showHrmAdmin;
 
-  @override
-  State<_SchoolMenu> createState() => _SchoolMenuState();
-}
+  bool _schoolRoute(String path) {
+    return path.startsWith('/school/manage') || path.startsWith('/hrm');
+  }
 
-class _SchoolMenuState extends State<_SchoolMenu> {
-  bool expanded = false;
-
-  void _openRoute(String route) {
-    if (!widget.pinnedRail) {
+  void _openRoute(BuildContext context, WidgetRef ref, String route) {
+    ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.schoolManage);
+    if (!pinnedRail) {
       final scaffold = Scaffold.maybeOf(context);
       if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
         scaffold.closeDrawer();
@@ -396,63 +701,52 @@ class _SchoolMenuState extends State<_SchoolMenu> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final underRoute = _schoolRoute(currentPath);
+  return _ExpandableSidebarGroup(
+      expansionId: SidebarExpansion.schoolManage,
+      title: 'School',
+      icon: Icons.school_outlined,
+      collapsed: collapsed,
+      underRoute: underRoute,
+      onHeaderTap: () => _openRoute(context, ref, SchoolManageMenu.defaultRoute),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => setState(() => expanded = !expanded),
-              hoverColor: SidebarColors.hover,
-              borderRadius: BorderRadius.circular(10),
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: widget.currentPath.startsWith('/school/manage') ? SidebarColors.active : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-                  child: Row(
-                    children: [
-                      Icon(Icons.school_outlined, size: 22, color: SidebarColors.text),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text(
-                          'School manage',
-                          style: TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600, fontSize: 14),
-                        ),
-                      ),
-                      Icon(
-                        expanded ? Icons.expand_less : Icons.expand_more,
-                        color: SidebarColors.textMuted,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                  ),
-                ),
-              ),
+        for (final item in SchoolManageMenu.visibleItems(admin: admin))
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: item.icon,
+              label: item.label,
+              dense: true,
+              nested: true,
+              selected: _SideMenuState._routeSelected(item.route.split('?').first, currentPath),
+              onTap: () => _openRoute(context, ref, item.route),
             ),
           ),
-        ),
-        if (expanded)
-          for (final item in SchoolManageMenu.visibleItems(admin: widget.admin))
-            Padding(
-              padding: const EdgeInsets.only(left: 22, right: 6),
-              child: SidebarNavTile(
-                icon: item.icon,
-                label: item.label,
-                dense: true,
-                nested: true,
-                selected: _SideMenuState._routeSelected(item.route.split('?').first, widget.currentPath),
-                onTap: () => _openRoute(item.route),
-              ),
+        if (showHrm)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.badge_outlined,
+              label: 'HRM',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/hrm') && !currentPath.startsWith('/hrm/manage'),
+              onTap: () => _openRoute(context, ref, '/hrm/attendance'),
             ),
+          ),
+        if (showHrmAdmin)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.admin_panel_settings_outlined,
+              label: 'HRM admin',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/hrm/manage'),
+              onTap: () => _openRoute(context, ref, '/hrm/manage'),
+            ),
+          ),
       ],
     );
   }

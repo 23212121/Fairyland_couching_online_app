@@ -4,14 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../format.dart';
 import '../session.dart';
+import '../theme/coach_layout.dart';
 import '../widgets.dart';
+import '../widgets/global_upload_progress_bar.dart';
 import 'classes_page.dart';
 import 'inbox_page.dart';
 import 'payments_page.dart';
 import 'people_page.dart';
 import 'course_pages.dart';
 import 'side_menu.dart';
-import 'portal_videos_page.dart';
+import 'catalog/content_studio_page.dart';
+import 'catalog/student_catalog_hub.dart';
 import 'school/coaching_admin_dashboard.dart';
 import 'student_home_dashboard.dart';
 import 'teacher_home_dashboard.dart';
@@ -69,7 +72,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ),
             ),
             _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
-            _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
+            _Tab('Videos', Icons.play_circle_outline, const StudentCatalogHub()),
             _Tab('Tests', Icons.assignment_outlined, const TestsPage(embeddedInStudentShell: true)),
             _Tab('Notifications', Icons.notifications_none_outlined, InboxPage(embeddedInStudentShell: true, onOpenVideos: () => setState(() => index = 2))),
           ]
@@ -78,7 +81,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 _Tab('Home', Icons.dashboard_outlined, const CoachingAdminDashboard()),
                 _Tab('Courses', Icons.menu_book_outlined, const CoursesPage()),
                 _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
-                _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
+                _Tab('Videos', Icons.play_circle_outline, const ContentStudioPage(embedded: true)),
                 _Tab('People', Icons.people_outline, const PeoplePage()),
                 _Tab('Payments', Icons.payments_outlined, const PaymentsPage()),
                 _Tab('Notifications', Icons.notifications_none_outlined, const InboxPage()),
@@ -94,7 +97,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                 ),
                 _Tab('Classes', Icons.video_camera_front_outlined, const ClassesPage()),
-                _Tab('Videos', Icons.play_circle_outline, const PortalVideosPage(embeddedInStudentShell: true)),
+                _Tab('Videos', Icons.play_circle_outline, const ContentStudioPage(embedded: true)),
                 _Tab('Tests', Icons.assignment_outlined, const TestsPage(embeddedInStudentShell: true)),
                 _Tab('Notifications', Icons.notifications_none_outlined, InboxPage(embeddedInSchoolShell: true, onOpenVideos: () => setState(() => index = 2))),
               ];
@@ -113,8 +116,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       3 => 'Tests',
       _ => 'Notifications',
     };
-    final wide = MediaQuery.sizeOf(context).width >= 720;
-    final pinSideMenu = wide;
+    final pinSideMenu = CoachLayout.pinSidebar(context);
+    final phone = CoachLayout.isPhone(context);
     final adminTitle = switch (index) {
       0 => 'Admin Dashboard',
       1 => 'Courses',
@@ -132,6 +135,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               : null,
       drawer: pinSideMenu ? null : const SideMenu(),
       appBar: AppBar(
+        toolbarHeight: CoachLayout.toolbarHeight(context),
         backgroundColor: isStudent ? StudentCoachColors.header : null,
         foregroundColor: isStudent ? Colors.white : null,
         elevation: isStudent ? 0 : null,
@@ -153,6 +157,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         title: FairylandBrandTitle(
           isStudent ? studentTitle : (adminHome ? adminTitle : teacherTitle),
           onDark: isStudent,
+          showLogo: !pinSideMenu,
         ),
         actions: [
           if (pinSideMenu)
@@ -174,17 +179,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ],
       ),
-      body: _homeBody(
-        pinSideMenu: pinSideMenu,
-        sideMenuOpen: sideMenuOpen,
-        isStudent: isStudent,
-        adminHome: adminHome,
-        index: index,
-        tab: tabs[index].page,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const GlobalUploadProgressBar(),
+          Expanded(
+            child: _homeBody(
+              pinSideMenu: pinSideMenu,
+              sideMenuOpen: sideMenuOpen,
+              isStudent: isStudent,
+              adminHome: adminHome,
+              index: index,
+              tab: tabs[index].page,
+            ),
+          ),
+        ],
       ),
-      bottomNavigationBar: isStudent
-          ? NavigationBar(
+      bottomNavigationBar: pinSideMenu || adminHome
+          ? null
+          : NavigationBar(
               selectedIndex: index,
+              height: CoachLayout.navHeight(context),
               backgroundColor: StudentCoachColors.navBarBg,
               indicatorColor: StudentCoachColors.header.withValues(alpha: 0.14),
               surfaceTintColor: Colors.transparent,
@@ -195,16 +210,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               destinations: [
                 for (final tab in tabs)
                   NavigationDestination(
-                    icon: Icon(tab.icon),
-                    selectedIcon: Icon(tab.icon, color: StudentCoachColors.header),
+                    icon: Icon(tab.icon, size: phone ? 22 : 24),
+                    selectedIcon: Icon(tab.icon, color: StudentCoachColors.header, size: phone ? 22 : 24),
                     label: tab.label,
                   ),
               ],
-            )
-          : NavigationBar(
-              selectedIndex: index,
-              onDestinationSelected: (value) => setState(() => index = value),
-              destinations: [for (final tab in tabs) NavigationDestination(icon: Icon(tab.icon), label: tab.label)],
             ),
     );
 
@@ -259,15 +269,8 @@ Widget _homeBody({
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          width: sideMenuOpen ? 280 : 0,
-          child: sideMenuOpen
-              ? LayoutBuilder(
-                  builder: (context, c) {
-                    if (c.maxWidth < 48) return const SizedBox.shrink();
-                    return const SideMenu(pinnedRail: true);
-                  },
-                )
-              : const SizedBox.shrink(),
+          width: sideMenuOpen ? SidebarLayout.expandedWidth : SidebarLayout.collapsedWidth,
+          child: SideMenu(pinnedRail: true, collapsed: !sideMenuOpen),
         ),
       ),
       Expanded(

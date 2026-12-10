@@ -70,6 +70,8 @@ public class QuizService {
       UUID courseId,
       UUID subjectId,
       String title,
+      String courseTitle,
+      String subjectTitle,
       int timeLimitMinutes,
       Instant openAt,
       Instant closeAt,
@@ -82,6 +84,12 @@ public class QuizService {
 
   public List<QuizView> list(AuthenticatedUser user, UUID subjectId) {
     AccessGuard.requireCoachingAccess(user);
+    if (subjectId == null) {
+      return quizzes.findAllByOrderByOpenAtAsc().stream()
+          .filter(quiz -> canSee(user, quiz.getCourseId()))
+          .map(quiz -> view(user, quiz, false))
+          .toList();
+    }
     SubjectInfo subject = academic.subject(subjectId);
     ensureVisible(user, subject.courseId());
     return quizzes.findBySubjectIdOrderByOpenAtAsc(subjectId).stream()
@@ -172,7 +180,13 @@ public class QuizService {
     }
     Attempt existing = attempts.findByQuizIdAndStudentId(id, user.id()).orElse(null);
     if (existing != null) {
-      if (existing.getSubmittedAt() != null || now.isAfter(existing.getExpiresAt())) {
+      if (existing.getSubmittedAt() != null) {
+        throw new ApiException(HttpStatus.CONFLICT, "You already took this quiz");
+      }
+      if (now.isAfter(existing.getExpiresAt())) {
+        existing.setScore(0);
+        existing.setSubmittedAt(now);
+        attempts.save(existing);
         throw new ApiException(HttpStatus.CONFLICT, "You already took this quiz");
       }
       return view(user, quiz, false);
@@ -235,6 +249,15 @@ public class QuizService {
     return quizzes.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Quiz not found"));
   }
 
+  private boolean canSee(AuthenticatedUser user, UUID courseId) {
+    try {
+      ensureVisible(user, courseId);
+      return true;
+    } catch (ApiException ex) {
+      return false;
+    }
+  }
+
   private void ensureVisible(AuthenticatedUser user, UUID courseId) {
     AccessInfo access = academic.access(courseId, user.id(), user.role());
     boolean allowed = user.role().isAdmin()
@@ -269,7 +292,7 @@ public class QuizService {
         total = attempt.getTotal();
       }
     }
-    boolean includeQuestions = showAnswers || (attempt != null && attempt.getSubmittedAt() == null);
+    boolean includeQuestions = showAnswers || attempt != null;
     List<QuestionView> questions = new ArrayList<>();
     if (includeQuestions) {
       for (Question question : quiz.getQuestions()) {
@@ -279,11 +302,21 @@ public class QuizService {
         questions.add(new QuestionView(question.getId(), question.getPrompt(), options));
       }
     }
+    String courseTitle = null;
+    String subjectTitle = null;
+    try {
+      SubjectInfo subject = academic.subject(quiz.getSubjectId());
+      courseTitle = subject.courseTitle();
+      subjectTitle = subject.title();
+    } catch (RuntimeException ignored) {
+    }
     return new QuizView(
         quiz.getId(),
         quiz.getCourseId(),
         quiz.getSubjectId(),
         quiz.getTitle(),
+        courseTitle,
+        subjectTitle,
         quiz.getTimeLimitMinutes(),
         quiz.getOpenAt(),
         quiz.getCloseAt(),

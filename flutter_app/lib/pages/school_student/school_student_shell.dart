@@ -70,7 +70,7 @@ class _SchoolStudentShellState extends ConsumerState<SchoolStudentShell> {
         backgroundColor: SchoolTheme.header,
         foregroundColor: Colors.white,
         elevation: 0,
-        title: FairylandBrandTitle(title, onDark: true),
+        title: FairylandBrandTitle(title, onDark: true, showLogo: !pinSideMenu),
         leading: pinSideMenu
             ? null
             : Builder(
@@ -103,8 +103,13 @@ class _SchoolStudentShellState extends ConsumerState<SchoolStudentShell> {
       ),
       body: Row(
         children: [
-          if (pinSideMenu && sideMenuOpen)
-            const SizedBox(width: 280, child: SchoolStudentNav(pinnedRail: true)),
+          if (pinSideMenu)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: sideMenuOpen ? SidebarLayout.expandedWidth : SidebarLayout.collapsedWidth,
+              child: SchoolStudentNav(pinnedRail: true, collapsed: !sideMenuOpen),
+            ),
           Expanded(child: widget.child),
         ],
       ),

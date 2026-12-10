@@ -11,6 +11,8 @@ import '../format.dart';
 import '../session.dart';
 import '../video_play.dart';
 import '../widgets.dart';
+import 'video_library/upload_video_session.dart';
+import '../services/global_upload_progress.dart';
 
 const _videoTypes = ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'];
 const _imageTypes = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
@@ -277,6 +279,9 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
       });
       return;
     }
+    final global = ref.read(uploadVideoSessionProvider);
+    final started = DateTime.now();
+    beginGlobalUpload(global, fileLabel: item.video.name, totalBytes: item.video.size);
     setState(() {
       item.status = 'Uploading';
       item.failed = false;
@@ -297,6 +302,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                 imageName: image?.name,
                 onProgress: (sent, total) {
                   if (!mounted || total <= 0) return;
+                  reportGlobalUploadBytes(global, sent: sent, total: total, fileLabel: item.video.name, startedAt: started);
                   setState(() {
                     item.progress = sent / total;
                     item.status = uploadProgressLabel(item.progress);
@@ -316,6 +322,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
             imageName: image?.name,
             onProgress: (sent, total) {
               if (!mounted || total <= 0) return;
+              reportGlobalUploadBytes(global, sent: sent, total: total, fileLabel: item.video.name, startedAt: started);
               setState(() {
                 item.progress = sent / total;
                 item.status = uploadProgressLabel(item.progress);
@@ -323,6 +330,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
             },
           );
       if (!mounted) return;
+      finishGlobalUpload(global);
       setState(() {
         item.done = true;
         item.progress = 1;
@@ -330,6 +338,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
       });
     } catch (err) {
       if (!mounted) return;
+      finishGlobalUpload(global, failed: true);
       setState(() {
         item.failed = true;
         item.status = errorText(err);

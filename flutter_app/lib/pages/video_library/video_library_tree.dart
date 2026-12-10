@@ -42,15 +42,21 @@ class VideoLibraryTree {
     String? publishAtIso,
     String? academicYear,
     bool notifyStudents = true,
+    bool notifyTeachers = true,
+    String? catalogSectionId,
+    String? catalogSubjectId,
   }) {
     final parts = <String>[
       if (topic.isNotEmpty) 'Topic: $topic',
       if (academicYear != null && academicYear.isNotEmpty) 'Year: $academicYear',
       'Visibility: $visibility',
       if (sectionLabel != null && sectionLabel.isNotEmpty) 'Section: $sectionLabel',
+      if (catalogSectionId != null && catalogSectionId.isNotEmpty) 'SectionId: $catalogSectionId',
+      if (catalogSubjectId != null && catalogSubjectId.isNotEmpty) 'CatalogSubjectId: $catalogSubjectId',
       if (status != null) 'Status: $status',
       if (publishAtIso != null && publishAtIso.isNotEmpty) 'PublishAt: $publishAtIso',
       'Notify: ${notifyStudents ? 'students' : 'none'}',
+      'NotifyTeachers: ${notifyTeachers ? 'yes' : 'no'}',
     ];
     return parts.join('\n');
   }

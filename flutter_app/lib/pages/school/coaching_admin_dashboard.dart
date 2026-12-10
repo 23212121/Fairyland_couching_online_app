@@ -526,6 +526,7 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
       _QuickAction('Add Student', Icons.person_add_alt_1_outlined, const Color(0xFF3B82F6), () => context.push('/school/admission')),
       _QuickAction('Add Teacher', Icons.person_add_outlined, const Color(0xFF22C55E), () => context.push('${SchoolTheme.managePrefix}/teachers?action=add')),
       _QuickAction('Create Course', Icons.add_box_outlined, const Color(0xFF8B5CF6), () => context.push('/course-wizard')),
+      _QuickAction('Create batch', Icons.groups_3_outlined, const Color(0xFF0D9488), () => context.push('/coaching/batches')),
       _QuickAction('Schedule Class', Icons.event_outlined, const Color(0xFFF97316), () => context.push('/admin/schedule-class')),
       _QuickAction('Send Message', Icons.send_outlined, const Color(0xFFEC4899), () => context.push('/admin/broadcast')),
       _QuickAction('Generate Report', Icons.assessment_outlined, const Color(0xFF14B8A6), () => context.push('${SchoolTheme.managePrefix}/modules')),

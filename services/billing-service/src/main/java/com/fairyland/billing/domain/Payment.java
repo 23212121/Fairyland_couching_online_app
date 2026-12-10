@@ -47,6 +47,12 @@ public class Payment {
 
   private String razorpayPaymentId;
 
+  @Column(length = 40)
+  private String razorpayQrId;
+
+  @Column(length = 1000)
+  private String razorpayQrUrl;
+
   @Column(length = 24)
   private String method;
 

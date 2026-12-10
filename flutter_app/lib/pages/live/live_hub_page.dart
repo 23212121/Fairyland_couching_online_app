@@ -163,12 +163,18 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
                   ),
           ),
           if (staff)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-              child: FilledButton.icon(
-                onPressed: () => _create(),
-                icon: const Icon(Icons.add),
-                label: const Text('Create live class'),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => _create(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create live class'),
+                  ),
+                ),
               ),
             ),
         ],

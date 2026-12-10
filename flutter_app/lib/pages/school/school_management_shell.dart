@@ -24,6 +24,7 @@ class SchoolManagementShell extends ConsumerWidget {
     }
     final uri = GoRouterState.of(context).uri;
     return SchoolShell(
+      key: const ValueKey('school-management-shell'),
       embeddedInApp: true,
       session: session,
       currentPath: uri.path,

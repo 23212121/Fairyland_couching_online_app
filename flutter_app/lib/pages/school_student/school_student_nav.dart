@@ -4,14 +4,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../format.dart';
 import '../../session.dart';
-import '../../theme/sidebar_colors.dart';
-import '../../widgets/fairyland_logo.dart';
+import '../../widgets/sidebar_brand_header.dart';
+import '../../widgets/sidebar_nav_tile.dart';
 import '../school/school_theme.dart';
 
 class SchoolStudentNav extends ConsumerWidget {
-  const SchoolStudentNav({super.key, this.pinnedRail = false});
+  const SchoolStudentNav({super.key, this.pinnedRail = false, this.collapsed = false});
 
   final bool pinnedRail;
+  final bool collapsed;
 
   static String titleFor(String path) {
     for (final item in items) {
@@ -47,73 +48,71 @@ class SchoolStudentNav extends ConsumerWidget {
     return ColoredBox(
       color: SchoolTheme.sideBg,
       child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(8, 0, 8, 12),
-              child: FairylandLogo(height: 44, onDark: true),
+            SidebarBrandHeader(
+              collapsed: collapsed,
+              onTap: () {
+                if (!pinnedRail) Navigator.maybePop(context);
+                context.go('/school/student');
+              },
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(8, 2, 8, 16),
-              child: Text('Student Portal', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-            ),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(14)),
-              child: Row(
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 24),
                 children: [
-                  CircleAvatar(
-                    backgroundColor: Colors.white,
-                    foregroundColor: SchoolTheme.header,
-                    child: Text((session.fullName ?? 'S').substring(0, 1).toUpperCase()),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(session.fullName ?? 'Student', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                        Text(roleLabel(session.role), style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                      ],
+                  if (!collapsed) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(8, 2, 8, 16),
+                      child: Text('Student Portal', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
                     ),
-                  ),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(14)),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: Colors.white,
+                            foregroundColor: SchoolTheme.header,
+                            child: Text((session.fullName ?? 'S').substring(0, 1).toUpperCase()),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(session.fullName ?? 'Student', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                                Text(roleLabel(session.role), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Text('MAIN MENU', style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
+                    ),
+                  ],
+                  for (final item in items)
+                    SidebarNavTile(
+                      icon: item.icon,
+                      label: item.label,
+                      iconOnly: collapsed,
+                      selected: item.path == '/school/student'
+                          ? location == '/school/student'
+                          : location == item.path || location.startsWith('${item.path}/'),
+                      onTap: () {
+                        if (!pinnedRail) Navigator.maybePop(context);
+                        context.go(item.path);
+                      },
+                    ),
                 ],
               ),
             ),
-            const SizedBox(height: 18),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(8, 0, 8, 8),
-              child: Text('MAIN MENU', style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.1)),
-            ),
-            for (final item in items)
-              _tile(
-                context,
-                item,
-                selected: item.path == '/school/student'
-                    ? location == '/school/student'
-                    : location == item.path || location.startsWith('${item.path}/'),
-              ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _tile(BuildContext context, _NavItem item, {required bool selected}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: selected ? const Color(0xFF1F6F6A) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: ListTile(
-          dense: true,
-          leading: Icon(item.icon, color: selected ? Colors.white : SidebarColors.textMuted),
-          title: Text(item.label, style: TextStyle(color: selected ? Colors.white : SidebarColors.text, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, fontSize: 13.5)),
-          onTap: () {
-            if (!pinnedRail) Navigator.maybePop(context);
-            context.go(item.path);
-          },
         ),
       ),
     );

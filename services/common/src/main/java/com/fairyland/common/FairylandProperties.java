@@ -22,6 +22,7 @@ public class FairylandProperties {
   private Sms sms = new Sms();
   private Seed seed = new Seed();
   private School school = new School();
+  private VideoUpload videoUpload = new VideoUpload();
 
   @Getter
   @Setter
@@ -102,6 +103,22 @@ public class FairylandProperties {
      * from these IPs can pass Wi-Fi handshake without SSID.
      */
     private String allowedPublicIps = "127.0.0.1,::1,0:0:0:0:0:0:0:1";
+  }
+
+  @Getter
+  @Setter
+  public static class VideoUpload {
+    /** Maximum object size (5 GiB default). */
+    private long maxBytes = 5L * 1024 * 1024 * 1024;
+    /** Multipart part size (32 MiB). */
+    private long partSizeBytes = 32L * 1024 * 1024;
+    private int parallelParts = 4;
+    private int retryAttempts = 3;
+    /** Presigned URL lifetime for each part upload. */
+    private int presignMinutes = 60;
+    /** Legacy single-request uploads below this size may still use /api/menus/.../files. */
+    private long directUploadMaxBytes = 512L * 1024 * 1024;
+    private String allowedExtensions = "mp4,mov,mkv,avi,webm,m4v";
   }
 
   public boolean razorpayConfigured() {

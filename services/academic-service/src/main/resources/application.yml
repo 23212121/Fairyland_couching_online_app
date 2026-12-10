@@ -51,6 +51,14 @@ fairyland:
   upi:
     vpa: ${UPI_VPA:fairyland@upi}
     merchant-name: ${UPI_MERCHANT_NAME:Fairyland Education}
+  video-upload:
+    max-bytes: ${VIDEO_UPLOAD_MAX_BYTES:5368709120}
+    part-size-bytes: ${VIDEO_UPLOAD_PART_BYTES:33554432}
+    parallel-parts: ${VIDEO_UPLOAD_PARALLEL:4}
+    retry-attempts: ${VIDEO_UPLOAD_RETRY:3}
+    presign-minutes: ${VIDEO_UPLOAD_PRESIGN_MIN:60}
+    direct-upload-max-bytes: ${VIDEO_UPLOAD_DIRECT_MAX:536870912}
+    allowed-extensions: ${VIDEO_UPLOAD_EXTENSIONS:mp4,mov,mkv,avi,webm,m4v}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MINIO_ACCESS_KEY:fairyland}

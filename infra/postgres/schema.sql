@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS payments (
   status varchar(255) NOT NULL,
   razorpay_order_id varchar(255) UNIQUE,
   razorpay_payment_id varchar(255),
+  razorpay_qr_id varchar(40),
+  razorpay_qr_url varchar(1000),
   created_at timestamptz NOT NULL,
   captured_at timestamptz,
   CONSTRAINT payments_status_check CHECK (status IN ('PENDING', 'CAPTURED', 'FAILED'))
@@ -529,6 +531,42 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS map_location_link varchar(1000);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS latitude double precision;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS longitude double precision;
 
+CREATE TABLE IF NOT EXISTS video_upload_sessions (
+  id uuid PRIMARY KEY,
+  upload_id varchar(200) NOT NULL,
+  s3_bucket varchar(120) NOT NULL,
+  s3_object_key varchar(700) NOT NULL,
+  file_name varchar(500) NOT NULL,
+  file_size bigint NOT NULL,
+  content_type varchar(255) NOT NULL,
+  part_size bigint NOT NULL,
+  total_parts integer NOT NULL,
+  teacher_id uuid NOT NULL,
+  menu_id uuid NOT NULL,
+  catalog_course_id uuid,
+  catalog_chapter_id uuid,
+  title varchar(255),
+  description varchar(1000),
+  menu_file_id uuid,
+  status varchar(24) NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  completed_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS video_upload_parts (
+  id uuid PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES video_upload_sessions (id) ON DELETE CASCADE,
+  part_number integer NOT NULL,
+  etag varchar(80),
+  part_size bigint NOT NULL,
+  status varchar(24) NOT NULL,
+  uploaded_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS video_upload_sessions_teacher_idx ON video_upload_sessions (teacher_id, status, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS video_upload_parts_session_part_idx ON video_upload_parts (session_id, part_number);
+
 DO $$
 BEGIN
   IF EXISTS (
@@ -910,7 +948,11 @@ CREATE TABLE IF NOT EXISTS school_grade_classes (
 CREATE TABLE IF NOT EXISTS school_grade_sections (
   id uuid PRIMARY KEY,
   class_id uuid NOT NULL,
-  name varchar(16) NOT NULL,
+  name varchar(64) NOT NULL,
+  display_name varchar(120),
+  schedule_summary varchar(120),
+  schedule_days varchar(80),
+  description varchar(500),
   room varchar(64),
   max_capacity int NOT NULL DEFAULT 50,
   class_teacher_id uuid,
@@ -1160,6 +1202,63 @@ CREATE TABLE IF NOT EXISTS live_class_attendance (
   joined_at timestamptz NOT NULL,
   left_at timestamptz,
   duration_seconds bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog_subjects (
+  id uuid PRIMARY KEY,
+  title varchar(120) NOT NULL,
+  description varchar(2000),
+  code varchar(32),
+  sort_order integer NOT NULL,
+  published boolean NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS catalog_subject_id uuid;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS approval_status varchar(24);
+
+CREATE TABLE IF NOT EXISTS course_chapters (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  description varchar(2000),
+  sort_order integer NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS course_chapters_course_idx ON course_chapters (course_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS course_lessons (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  chapter_id uuid,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  source_type varchar(24) NOT NULL,
+  object_key varchar(700),
+  external_url varchar(1000),
+  thumbnail_url varchar(1000),
+  duration_seconds integer,
+  sequence_no integer NOT NULL,
+  preview boolean NOT NULL,
+  status varchar(24) NOT NULL,
+  publish_at timestamptz,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS course_lessons_course_idx ON course_lessons (course_id, sequence_no);
+
+CREATE TABLE IF NOT EXISTS lesson_progress (
+  id uuid PRIMARY KEY,
+  lesson_id uuid NOT NULL,
+  course_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  position_seconds integer NOT NULL,
+  completed boolean NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT lesson_progress_student_uk UNIQUE (lesson_id, student_id)
 );
 
 SELECT refresh_schema_columns();

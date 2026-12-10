@@ -2,6 +2,7 @@ package com.fairyland.academic.seed;
 
 import com.fairyland.academic.config.ModuleQueryProperties;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -128,7 +129,92 @@ public class StudentPortalDataSeeder implements ApplicationRunner {
         "objectives", "Master algebra, geometry and trigonometry for Class 10\nSolve board-style questions with step-by-step methods\nAttend 3 live doubt classes every week\nDownload notes, assignments and practice tests"));
     runQuiet("enroll-course", queries.coaching("enroll-course"), Map.of(
         "studentId", UUID.fromString(coachingStudentId)));
+    UUID courseId = UUID.fromString("a1000000-0000-4000-8000-000000000010");
+    UUID subjectId = UUID.fromString("a1000000-0000-4000-8000-000000000011");
+    runQuiet("insert-demo-subject", queries.coaching("insert-demo-subject"), Map.of(
+        "id", subjectId,
+        "courseId", courseId,
+        "title", "Algebra",
+        "description", "Chapter-wise algebra lectures, quizzes and practice tests for Class 10."));
+    Map<String, Object> enrollParams = Map.of(
+        "courseId", courseId,
+        "studentId", UUID.fromString(coachingStudentId));
+    runQuiet("enroll-demo-course", queries.coaching("enroll-demo-course"), enrollParams);
+    runQuiet("enroll-demo-course-basic", queries.coaching("enroll-demo-course-basic"), enrollParams);
+    runQuiet("assign-demo-teacher", queries.coaching("assign-demo-teacher"), Map.of(
+        "courseId", courseId,
+        "subjectId", subjectId));
+    seedDemoAssessments(courseId, subjectId);
     log.info("Seeded coaching student data for {}", coachingStudentId);
+  }
+
+  private void seedDemoAssessments(UUID courseId, UUID subjectId) {
+    UUID quizId = UUID.fromString("b1000000-0000-4000-8000-000000000010");
+    runQuiet("insert-demo-quiz", queries.coaching("insert-demo-quiz"), Map.of(
+        "id", quizId,
+        "courseId", courseId,
+        "subjectId", subjectId,
+        "title", "Algebra basics"));
+    seedQuizQuestion(quizId, "b1000000-0000-4000-8000-000000000011", 0,
+        "What is the value of x if 2x + 4 = 10?",
+        List.of("2", "3", "6", "8"), 1);
+    seedQuizQuestion(quizId, "b1000000-0000-4000-8000-000000000012", 1,
+        "Which of these is a linear equation?",
+        List.of("x^2 + 1 = 0", "2x + 3 = 7", "x^3 = 8", "1/x = 4"), 1);
+    seedQuizQuestion(quizId, "b1000000-0000-4000-8000-000000000013", 2,
+        "The square of 12 is:",
+        List.of("24", "112", "144", "164"), 2);
+
+    UUID testId = UUID.fromString("b1000000-0000-4000-8000-000000000040");
+    runQuiet("insert-demo-test", queries.coaching("insert-demo-test"), Map.of(
+        "id", testId,
+        "courseId", courseId,
+        "subjectId", subjectId,
+        "name", "Chapter 4 practice test",
+        "description", "Short MCQ test on algebra. Instant score after submit."));
+    seedTestQuestion(testId, "b1000000-0000-4000-8000-000000000041", 0,
+        "Solve: 5x = 20. What is x?",
+        List.of("2", "4", "5", "15"), 1);
+    seedTestQuestion(testId, "b1000000-0000-4000-8000-000000000042", 1,
+        "The coefficient of x in 7x - 3 is:",
+        List.of("3", "-3", "7", "x"), 2);
+    seedTestQuestion(testId, "b1000000-0000-4000-8000-000000000043", 2,
+        "True or false: every linear equation has exactly one solution.",
+        List.of("True", "False", "Only when x is positive", "Cannot say"), 0);
+  }
+
+  private void seedQuizQuestion(UUID quizId, String questionId, int order, String prompt, List<String> options, int correct) {
+    UUID qid = UUID.fromString(questionId);
+    runQuiet("insert-demo-question", queries.coaching("insert-demo-question"), Map.of(
+        "id", qid,
+        "quizId", quizId,
+        "prompt", prompt,
+        "sortOrder", order));
+    for (int i = 0; i < options.size(); i++) {
+      runQuiet("insert-demo-option", queries.coaching("insert-demo-option"), Map.of(
+          "id", UUID.fromString("b1000000-0000-4000-8000-" + String.format("%012d", 21 + order * 4 + i)),
+          "questionId", qid,
+          "text", options.get(i),
+          "correct", i == correct,
+          "sortOrder", i));
+    }
+  }
+
+  private void seedTestQuestion(UUID testId, String questionId, int order, String text, List<String> options, int correct) {
+    UUID qid = UUID.fromString(questionId);
+    runQuiet("insert-demo-test-question", queries.coaching("insert-demo-test-question"), Map.of(
+        "id", qid,
+        "testId", testId,
+        "text", text,
+        "sortOrder", order));
+    for (int i = 0; i < options.size(); i++) {
+      runQuiet("insert-demo-test-option", queries.coaching("insert-demo-test-option"), Map.of(
+          "id", UUID.fromString("b1000000-0000-4000-8000-" + String.format("%012d", 51 + order * 4 + i)),
+          "questionId", qid,
+          "value", options.get(i),
+          "correct", i == correct,
+          "sortOrder", i));
+    }
   }
 
   private void runQuiet(String name, String sql, Map<String, Object> params) {

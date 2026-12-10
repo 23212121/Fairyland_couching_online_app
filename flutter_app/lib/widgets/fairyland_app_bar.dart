@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../router_utils.dart';
+import '../theme/coach_layout.dart';
 import 'coaching_menu_shell.dart';
 import 'fairyland_logo.dart';
 import 'notification_center.dart';
@@ -25,9 +26,10 @@ AppBar fairylandAppBar(
 }) {
   final path = currentRoutePath(context);
   final menu = showMenu ?? coachingMenuDrawerEnabled(path);
-  final wide = MediaQuery.sizeOf(context).width >= 720;
+  final wide = CoachLayout.pinSidebar(context);
   final hamburger = menu && !wide;
   return AppBar(
+    toolbarHeight: CoachLayout.toolbarHeight(context),
     automaticallyImplyLeading: false,
     leading: hamburger
         ? IconButton(
@@ -42,7 +44,7 @@ AppBar fairylandAppBar(
                 onPressed: () => fairylandBack(context),
               )
             : null,
-    title: FairylandBrandTitle(title),
+    title: FairylandBrandTitle(title, showLogo: !wide),
     actions: [
       if (hamburger && showBack)
         IconButton(

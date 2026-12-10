@@ -16,6 +16,7 @@ import 'pages/menu_pages.dart';
 import 'pages/study_menus_page.dart';
 import 'pages/syllabus_page.dart';
 import 'pages/quiz_page.dart';
+import 'pages/quizzes_hub_page.dart';
 import 'pages/menu_rights_page.dart';
 import 'pages/admin/admin_broadcast_page.dart';
 import 'pages/admin/admin_schedule_class_page.dart';
@@ -26,6 +27,7 @@ import 'pages/school/classes/classes_pages.dart';
 import 'pages/school/classes/teacher_assignment_page.dart';
 import 'pages/school/classes/available_classes_page.dart';
 import 'pages/school/classes/class_performance_page.dart';
+import 'pages/school/classes/coaching_batches_page.dart';
 import 'pages/school/classes/classes_sections_page.dart';
 import 'pages/school/classes/classes_students_page.dart';
 import 'pages/school/classes/classes_subjects_page.dart';
@@ -55,6 +57,12 @@ import 'pages/assessment/create_question_answer_page.dart';
 import 'pages/assessment/question_draft.dart';
 import 'pages/test_results_page.dart';
 import 'pages/tests_page.dart';
+import 'pages/catalog/catalog_checkout_page.dart';
+import 'pages/catalog/catalog_course_page.dart';
+import 'pages/catalog/catalog_player_page.dart';
+import 'pages/catalog/content_studio_page.dart';
+import 'pages/catalog/explore_courses_page.dart';
+import 'pages/catalog/my_learning_page.dart';
 import 'pages/portal_videos_page.dart';
 import 'pages/upload_page.dart';
 import 'pages/upload_video_page.dart';
@@ -148,6 +156,29 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __, child) => CoachingMenuShell(key: const ValueKey('coaching-shell-main'), child: child),
         routes: [
       GoRoute(path: '/profile', builder: (_, __) => const UserProfilePage()),
+      GoRoute(path: '/content', builder: (_, __) => const ContentStudioPage()),
+      GoRoute(path: '/content/explore', builder: (_, __) => const ExploreCoursesPage()),
+      GoRoute(path: '/content/learning', builder: (_, __) => const MyLearningPage()),
+      GoRoute(
+        path: '/content/course/:id/manage',
+        builder: (_, state) => CatalogCoursePage(courseId: state.pathParameters['id']!, manage: true),
+      ),
+      GoRoute(
+        path: '/content/course/:id/pay',
+        builder: (_, state) => CatalogCheckoutPage(courseId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/content/course/:id',
+        builder: (_, state) => CatalogCoursePage(courseId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/content/lesson/:id',
+        builder: (_, state) => CatalogPlayerPage(
+          lessonId: state.pathParameters['id']!,
+          title: state.extra is String ? state.extra as String : null,
+        ),
+      ),
+      GoRoute(path: '/coaching/batches', builder: (_, __) => const CoachingBatchesPage(coachingContext: true)),
       GoRoute(path: '/menu/videos', builder: (_, __) => const PortalVideosPage()),
       GoRoute(path: '/menu/upload-video', builder: (_, __) => const UploadVideoPage()),
       GoRoute(path: '/menu/video-library-setup', builder: (_, __) => const VideoLibraryMenusPage()),
@@ -170,16 +201,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/menu/quiz-feed',
-        builder: (_, __) => const CourseMenuPage(
-          title: 'Khelo quiz feed',
-          detail: 'Open your course and subject to play quizzes from the feed.',
-          enrolledOnly: true,
-        ),
+        builder: (_, __) => const QuizzesHubPage(title: 'Khelo quiz feed'),
       ),
       GoRoute(path: '/menu/saved', builder: (_, __) => const SavedItemsPage()),
       GoRoute(path: '/menu/plus', builder: (_, __) => const CourseMenuPage(title: 'Plus', detail: 'Open a Plus course to study.')),
       GoRoute(path: '/menu/bookshala', builder: (_, __) => const CourseMenuPage(title: 'Pass Bookshala', detail: 'Open a course, then a subject folder, for books and files.')),
-      GoRoute(path: '/menu/quiz', builder: (_, __) => const CourseMenuPage(title: 'Khelo Quiz', detail: 'Open a course and subject to play a quiz.')),
+      GoRoute(path: '/menu/quiz', builder: (_, __) => const QuizzesHubPage()),
       GoRoute(path: '/tests', builder: (_, __) => const TestsPage()),
       GoRoute(path: '/homework', builder: (_, __) => const SchoolHomeworkPage()),
       GoRoute(path: '/events', builder: (_, __) => const SchoolEventsPage()),
@@ -248,6 +275,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/school/manage/class-time', builder: (_, __) => const ClassTimetablePage()),
           GoRoute(path: '/school/manage/classes/dashboard', builder: (_, __) => const ClassesDashboardPage()),
           GoRoute(path: '/school/manage/classes/manage', builder: (_, __) => const ManageClassesPage()),
+          GoRoute(path: '/school/manage/batches', builder: (_, __) => const CoachingBatchesPage()),
           GoRoute(path: '/school/manage/classes/sections', builder: (_, __) => const ClassesSectionsPage()),
           GoRoute(path: '/school/manage/navigation-menus', builder: (_, __) => const SchoolNavigationMenusPage()),
           GoRoute(path: '/school/manage/classes/subjects', builder: (_, __) => const ClassesSubjectsPage()),

@@ -29,6 +29,7 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
   List<Map<String, dynamic>> videos = [];
   List<Map<String, dynamic>> tests = [];
   List<Map<String, dynamic>> todaySessions = [];
+  List<Map<String, dynamic>> myBatches = [];
   bool loading = true;
   String? error;
 
@@ -54,6 +55,10 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
       try {
         testRows = await api.tests();
       } catch (_) {}
+      List<Map<String, dynamic>> batchRows = [];
+      try {
+        batchRows = await api.myClassCatalogBatches();
+      } catch (_) {}
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final sessions = (loaded['sessions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -66,6 +71,7 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
       if (!mounted) return;
       setState(() {
         home = loaded;
+        myBatches = batchRows;
         videos = videoRows;
         tests = testRows;
         todaySessions = forToday;
@@ -90,7 +96,7 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
     return RefreshIndicator(
       onRefresh: load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: CoachLayout.pagePadding(context),
         children: [
           if (error != null)
             Padding(
@@ -103,57 +109,69 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
             'Your coaching desk — classes, videos, and tests for assigned students.',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)),
           ),
+          if (myBatches.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('My batches', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            ...myBatches.take(4).map((b) {
+              final title = (b['displayName']?.toString().isNotEmpty == true) ? b['displayName'] : b['name'];
+              final when = [b['scheduleSummary'], b['scheduleDays']].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: Text(title?.toString() ?? 'Batch'),
+                  subtitle: Text([b['className'], when].whereType<String>().where((s) => s.isNotEmpty).join(' · ')),
+                  trailing: Text('${b['studentCount'] ?? 0} students'),
+                ),
+              );
+            }),
+          ],
           const SizedBox(height: 16),
-          Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _Tile(
-                    label: 'Students',
-                    value: '${home['studentCount'] ?? 0}',
-                    icon: Icons.groups_outlined,
-                    color: StudentCoachColors.statAssign,
-                    onTap: () => context.go('/school/manage/classes/students'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _Tile(
-                    label: 'Classes today',
-                    value: '${home['classesToday'] ?? todaySessions.length}',
-                    icon: Icons.videocam_outlined,
-                    color: StudentCoachColors.statLive,
-                    onTap: widget.onLiveClasses,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _Tile(
-                    label: 'Videos',
-                    value: '${videos.length}',
-                    icon: Icons.play_circle_outline,
-                    color: StudentCoachColors.header,
-                    onTap: widget.onVideos,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _Tile(
-                    label: 'Tests',
-                    value: '${tests.length}',
-                    icon: Icons.assignment_outlined,
-                    color: StudentCoachColors.statTests,
-                    onTap: widget.onTests,
-                  ),
-                ),
-              ],
-            ),
+          GridView.count(
+            crossAxisCount: CoachLayout.statColumns(context),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 10,
+            childAspectRatio: CoachLayout.statAspect(context),
+            children: [
+              _Tile(
+                label: 'Students',
+                value: '${home['studentCount'] ?? 0}',
+                icon: Icons.groups_outlined,
+                color: StudentCoachColors.statAssign,
+                onTap: () => context.go('/school/manage/classes/students'),
+              ),
+              _Tile(
+                label: 'Classes today',
+                value: '${home['classesToday'] ?? todaySessions.length}',
+                icon: Icons.videocam_outlined,
+                color: StudentCoachColors.statLive,
+                onTap: widget.onLiveClasses,
+              ),
+              _Tile(
+                label: 'Videos',
+                value: '${videos.length}',
+                icon: Icons.play_circle_outline,
+                color: StudentCoachColors.header,
+                onTap: widget.onVideos,
+              ),
+              _Tile(
+                label: 'Tests',
+                value: '${tests.length}',
+                icon: Icons.assignment_outlined,
+                color: StudentCoachColors.statTests,
+                onTap: widget.onTests,
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               FilledButton.icon(onPressed: () => context.push('/menu/upload-video'), icon: const Icon(Icons.cloud_upload_outlined), label: const Text('Upload video')),
+              OutlinedButton.icon(onPressed: () => context.go('/coaching/batches'), icon: const Icon(Icons.groups_3_outlined), label: const Text('Batches')),
               OutlinedButton.icon(onPressed: () => context.push('/tests/new'), icon: const Icon(Icons.add), label: const Text('Create test')),
               OutlinedButton.icon(onPressed: () => context.go('/school/manage/dashboard'), icon: const Icon(Icons.school_outlined), label: const Text('School desk')),
               OutlinedButton.icon(onPressed: () => context.go('/school/manage/classes/available'), icon: const Icon(Icons.event_available_outlined), label: const Text('Available classes')),
@@ -256,12 +274,20 @@ class _Tile extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color),
-              const SizedBox(height: 12),
-              Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+              Icon(icon, color: color, size: CoachLayout.isPhone(context) ? 22 : 24),
+              const SizedBox(height: 8),
+              FittedBox(
+                child: Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+              ),
               const SizedBox(height: 4),
-              Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B))),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: const Color(0xFF64748B)),
+              ),
             ],
           ),
         ),

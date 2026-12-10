@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'sidebar_colors.dart';
 
+export 'coach_layout.dart';
+
 /// Colors aligned with the Online Coaching student mockup.
 abstract final class StudentCoachColors {
   static const header = Color(0xFF4F46E5);

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api.dart';
+import '../../sidebar_expansion.dart';
 import '../../theme/sidebar_colors.dart';
 import '../../widgets.dart';
 import '../../widgets/sidebar_nav_tile.dart';
@@ -28,10 +29,8 @@ class SchoolStudentsNavGroup extends ConsumerStatefulWidget {
 }
 
 class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup> {
-  bool? _expandedManual;
   List<Map<String, dynamic>> roots = [];
   final Map<String, List<Map<String, dynamic>>> children = {};
-  final Set<String> _classExpanded = {};
   bool loading = true;
 
   bool _routeUnderStudents() {
@@ -47,7 +46,11 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
     return false;
   }
 
-  bool get _expanded => _expandedManual ?? _routeUnderStudents();
+  bool _classRouteActive(Map<String, dynamic> root) {
+    final id = root['id']?.toString();
+    if (_routeMatchesMenu(root) || _routeMatchesMenuLoose(root)) return true;
+    return (children[id] ?? []).any(_routeMatchesMenuLoose);
+  }
 
   bool _routeMatchesMenu(Map<String, dynamic> menu) {
     final raw = menu['routePath']?.toString();
@@ -104,7 +107,9 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
 
   @override
   Widget build(BuildContext context) {
+    final expansion = ref.watch(sidebarExpansionProvider);
     final onStudents = _routeUnderStudents();
+    final expanded = expansion.isOpen(SidebarExpansion.schoolStudents, underRoute: onStudents);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -116,7 +121,7 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () {
-                setState(() => _expandedManual = true);
+                ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.schoolStudents);
                 widget.onNavigate();
                 context.go('${SchoolTheme.managePrefix}/students');
               },
@@ -124,7 +129,7 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
               borderRadius: BorderRadius.circular(10),
               child: Ink(
                 decoration: BoxDecoration(
-                  color: onStudents ? SidebarColors.active : Colors.transparent,
+                  color: onStudents && !expanded ? SidebarColors.active : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Padding(
@@ -143,8 +148,11 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                          onPressed: () => setState(() => _expandedManual = !_expanded),
-                          icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more, color: SidebarColors.textMuted, size: 22),
+                          onPressed: () => expansion.toggle(
+                            SidebarExpansion.schoolStudents,
+                            currentlyOpen: expanded,
+                          ),
+                          icon: Icon(expanded ? Icons.expand_less : Icons.expand_more, color: SidebarColors.textMuted, size: 22),
                         ),
                     ],
                   ),
@@ -153,7 +161,7 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
             ),
           ),
         ),
-        if (_expanded && roots.isNotEmpty)
+        if (expanded && roots.isNotEmpty)
           for (final root in roots) ...[
             Padding(
               padding: const EdgeInsets.only(left: 14, right: 6),
@@ -166,22 +174,17 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
                 onTap: () {
                   final id = root['id']?.toString();
                   if (id != null && (children[id]?.isNotEmpty ?? false)) {
-                    setState(() {
-                      if (_classExpanded.contains(id)) {
-                        _classExpanded.remove(id);
-                      } else {
-                        _classExpanded.add(id);
-                      }
-                    });
+                    ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.studentClass(id));
                   }
+                  ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.schoolStudents);
                   _go(root['routePath']?.toString());
                 },
               ),
             ),
-            if (_classExpanded.contains(root['id']?.toString()) ||
-                _routeMatchesMenu(root) ||
-                _routeMatchesMenuLoose(root) ||
-                (children[root['id']?.toString()] ?? []).any(_routeMatchesMenuLoose))
+            if (expansion.isOpen(
+                  SidebarExpansion.studentClass(root['id']?.toString() ?? ''),
+                  underRoute: _classRouteActive(root),
+                ))
               for (final sub in children[root['id']?.toString()] ?? [])
                 Padding(
                   padding: const EdgeInsets.only(left: 28, right: 6),
@@ -197,6 +200,11 @@ class _SchoolStudentsNavGroupState extends ConsumerState<SchoolStudentsNavGroup>
                         showMessage(context, 'Set a page URL for this menu under Navigation menus.');
                         return;
                       }
+                      final id = root['id']?.toString();
+                      if (id != null) {
+                        ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.studentClass(id));
+                      }
+                      ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.schoolStudents);
                       _go(path);
                     },
                   ),

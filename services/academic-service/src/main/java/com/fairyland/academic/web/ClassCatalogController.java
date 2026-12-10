@@ -11,6 +11,7 @@ import com.fairyland.academic.dto.ClassCatalogDtos.ExtraClassRescheduleRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.ExtraClassView;
 import com.fairyland.academic.dto.ClassCatalogDtos.GradeClassRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.GradeClassView;
+import com.fairyland.academic.dto.ClassCatalogDtos.MyBatchView;
 import com.fairyland.academic.dto.ClassCatalogDtos.PagedClassEnrollments;
 import com.fairyland.academic.dto.ClassCatalogDtos.PagedTeacherRoster;
 import com.fairyland.academic.dto.ClassCatalogDtos.ScheduleConflictCheck;
@@ -61,6 +62,11 @@ public class ClassCatalogController {
   @GetMapping("/dashboard")
   public DashboardView dashboard(HttpServletRequest request) {
     return catalog.dashboard(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/batches/mine")
+  public List<MyBatchView> myBatches(HttpServletRequest request) {
+    return catalog.myBatches(CurrentUsers.require(request));
   }
 
   @GetMapping("/teachers")

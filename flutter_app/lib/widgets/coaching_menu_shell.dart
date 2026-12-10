@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../pages/side_menu.dart';
 import '../router_utils.dart';
+import '../theme/coach_layout.dart';
+import 'global_upload_progress_bar.dart';
+import 'sidebar_brand_header.dart';
 
 /// Opens the FAIRYLAND [SideMenu] from nested scaffolds (shell drawer or local drawer).
 void openCoachingSideMenu(BuildContext context) {
@@ -56,7 +59,14 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
     if (!coachingMenuDrawerEnabled(path)) {
       return widget.child;
     }
-    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final wide = CoachLayout.pinSidebar(context);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const GlobalUploadProgressBar(),
+        Expanded(child: widget.child),
+      ],
+    );
     return Scaffold(
       key: _scaffoldKey,
       drawer: wide ? null : const SideMenu(),
@@ -65,15 +75,13 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(
-                  width: 280,
+                  width: SidebarLayout.expandedWidth,
                   child: SideMenu(pinnedRail: true),
                 ),
-                Expanded(
-                  child: SizedBox.expand(child: widget.child),
-                ),
+                Expanded(child: body),
               ],
             )
-          : widget.child,
+          : body,
     );
   }
 }

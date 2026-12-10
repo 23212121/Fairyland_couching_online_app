@@ -59,6 +59,10 @@ public final class ClassCatalogDtos {
 
   public record SectionRequest(
       @NotBlank String name,
+      String displayName,
+      String scheduleSummary,
+      String scheduleDays,
+      String description,
       String room,
       @NotNull @Min(1) @Max(500) Integer maxCapacity,
       UUID classTeacherId,
@@ -68,7 +72,12 @@ public final class ClassCatalogDtos {
       UUID id,
       UUID classId,
       String className,
+      String academicYear,
       String name,
+      String displayName,
+      String scheduleSummary,
+      String scheduleDays,
+      String description,
       String room,
       int maxCapacity,
       int studentCount,
@@ -76,6 +85,24 @@ public final class ClassCatalogDtos {
       String classTeacherName,
       String status,
       List<SubjectTeacherLine> subjectTeachers) {}
+
+  public record BatchSubjectLine(
+      UUID subjectId, String subjectName, UUID teacherId, String teacherName, String startTime, String endTime) {}
+
+  public record MyBatchView(
+      UUID id,
+      UUID classId,
+      String className,
+      String academicYear,
+      String name,
+      String displayName,
+      String scheduleSummary,
+      String scheduleDays,
+      String description,
+      int studentCount,
+      int subjectCount,
+      String status,
+      List<BatchSubjectLine> subjects) {}
 
   public record SubjectTeacherLine(
       String subjectName, UUID teacherId, String teacherName, String startTime, String endTime) {}
@@ -90,7 +117,8 @@ public final class ClassCatalogDtos {
       String description,
       @NotNull @Min(1) @Max(1000) Integer maxMarks,
       @NotNull @Min(0) @Max(1000) Integer passMarks,
-      boolean compulsory) {}
+      boolean compulsory,
+      List<UUID> sectionIds) {}
 
   public record SubjectView(
       UUID id,

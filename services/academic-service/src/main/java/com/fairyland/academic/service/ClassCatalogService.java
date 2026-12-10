@@ -23,6 +23,8 @@ import com.fairyland.academic.dto.ClassCatalogDtos.RecentClassRow;
 import com.fairyland.academic.dto.ClassCatalogDtos.SectionRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SectionView;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.BatchSubjectLine;
+import com.fairyland.academic.dto.ClassCatalogDtos.MyBatchView;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectTeacherLine;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
@@ -275,7 +277,9 @@ public class ClassCatalogService {
     if (body.sectionNames() != null) {
       for (String sectionName : body.sectionNames()) {
         if (sectionName == null || sectionName.isBlank()) continue;
-        createSectionInternal(row.getId(), new SectionRequest(sectionName.trim(), null, 50, null, "ACTIVE"));
+        createSectionInternal(
+            row.getId(),
+            new SectionRequest(sectionName.trim(), null, null, null, null, null, 50, null, "ACTIVE"));
       }
     }
     return classView(row);
@@ -408,13 +412,42 @@ public class ClassCatalogService {
     if (body.classTeacherId() != null) {
       requireTeacher(body.classTeacherId());
     }
-    section.setName(clean(body.name(), 16));
-    section.setRoom(blankToNull(body.room()));
-    section.setMaxCapacity(body.maxCapacity());
-    section.setClassTeacherId(body.classTeacherId());
-    section.setStatus(normalizeSectionStatus(body.status()));
+    applySectionFields(section, body);
     SchoolGradeClass grade = requireClass(section.getClassId());
     return sectionView(grade, sections.save(section), teacherNames(), TeacherAssignmentScope.all(), user.id());
+  }
+
+  public List<MyBatchView> myBatches(AuthenticatedUser user) {
+    TeacherAssignmentScope scope = assignmentScope(user);
+    Map<UUID, SchoolGradeClass> grades = classes.findAll().stream()
+        .collect(Collectors.toMap(SchoolGradeClass::getId, g -> g));
+    Map<UUID, String> teachers = teacherNames();
+    Map<UUID, SchoolGradeSubject> subjectById = subjects.findAll().stream()
+        .collect(Collectors.toMap(SchoolGradeSubject::getId, s -> s));
+  List<SchoolGradeSection> visible = new ArrayList<>();
+    if (user.role() == Role.STUDENT) {
+      Set<UUID> sectionIds = new HashSet<>();
+      for (SectionEnrollment row : enrollments.findByStudentUserIdAndStatus(user.id(), "ACTIVE")) {
+        sectionIds.add(row.getSectionId());
+      }
+      for (UUID id : sectionIds) {
+        sections.findById(id).filter(s -> "ACTIVE".equals(s.getStatus())).ifPresent(visible::add);
+      }
+    } else if (user.role().isAdmin() || scope.fullAccess()) {
+      visible = sections.findAll().stream()
+          .filter(s -> "ACTIVE".equals(s.getStatus()))
+          .sorted(Comparator.comparing(SchoolGradeSection::getName, String.CASE_INSENSITIVE_ORDER))
+          .toList();
+    } else {
+      Set<UUID> ids = scope.sectionIds();
+      for (UUID id : ids) {
+        sections.findById(id).filter(s -> "ACTIVE".equals(s.getStatus())).ifPresent(visible::add);
+      }
+      visible.sort(Comparator.comparing(SchoolGradeSection::getName, String.CASE_INSENSITIVE_ORDER));
+    }
+    return visible.stream()
+        .map(section -> batchView(section, grades, teachers, subjectById))
+        .toList();
   }
 
   public List<SubjectView> listSubjects(AuthenticatedUser user, UUID classId) {
@@ -459,7 +492,7 @@ public class ClassCatalogService {
     SchoolGradeSubject row = new SchoolGradeSubject();
     applySubject(row, classId, body);
     SchoolGradeSubject saved = subjects.save(row);
-    assignDefaultTeacherToSections(saved);
+    assignDefaultTeacherToSections(saved, body.sectionIds());
     return subjectView(grade, saved, teacherNames(), teacherBySubject());
   }
 
@@ -471,7 +504,7 @@ public class ClassCatalogService {
     SchoolGradeClass grade = requireClass(row.getClassId());
     applySubject(row, row.getClassId(), body);
     SchoolGradeSubject saved = subjects.save(row);
-    assignDefaultTeacherToSections(saved);
+    assignDefaultTeacherToSections(saved, body.sectionIds());
     return subjectView(grade, saved, teacherNames(), teacherBySubject());
   }
 
@@ -750,12 +783,59 @@ public class ClassCatalogService {
     }
     SchoolGradeSection section = new SchoolGradeSection();
     section.setClassId(classId);
-    section.setName(clean(body.name(), 16));
+    applySectionFields(section, body);
+    return sections.save(section);
+  }
+
+  private void applySectionFields(SchoolGradeSection section, SectionRequest body) {
+    section.setName(clean(body.name(), 64));
+    section.setDisplayName(blankToNull(body.displayName()));
+    section.setScheduleSummary(blankToNull(body.scheduleSummary()));
+    section.setScheduleDays(blankToNull(body.scheduleDays()));
+    section.setDescription(blankToNull(body.description()));
     section.setRoom(blankToNull(body.room()));
     section.setMaxCapacity(body.maxCapacity());
     section.setClassTeacherId(body.classTeacherId());
     section.setStatus(normalizeSectionStatus(body.status()));
-    return sections.save(section);
+  }
+
+  private MyBatchView batchView(
+      SchoolGradeSection section,
+      Map<UUID, SchoolGradeClass> grades,
+      Map<UUID, String> teachers,
+      Map<UUID, SchoolGradeSubject> subjectById) {
+    SchoolGradeClass grade = grades.getOrDefault(section.getClassId(), new SchoolGradeClass());
+    int students = (int) enrollments.countBySectionIdAndStatus(section.getId(), "ACTIVE");
+    List<BatchSubjectLine> subjectLines = new ArrayList<>();
+    for (SectionSubjectTeacher link : subjectTeachers.findBySectionId(section.getId())) {
+      SchoolGradeSubject subject = subjectById.get(link.getSubjectId());
+      String subjectName = subject == null ? "Subject" : subject.getSubjectName();
+      subjectLines.add(new BatchSubjectLine(
+          link.getSubjectId(),
+          subjectName,
+          link.getTeacherId(),
+          teachers.getOrDefault(link.getTeacherId(), "Teacher"),
+          null,
+          null));
+    }
+    subjectLines.sort(Comparator.comparing(BatchSubjectLine::subjectName, String.CASE_INSENSITIVE_ORDER));
+    String title = section.getDisplayName() != null && !section.getDisplayName().isBlank()
+        ? section.getDisplayName()
+        : section.getName();
+    return new MyBatchView(
+        section.getId(),
+        section.getClassId(),
+        grade.getName() == null ? "—" : grade.getName(),
+        grade.getAcademicYear() == null ? "" : grade.getAcademicYear(),
+        section.getName(),
+        title,
+        section.getScheduleSummary(),
+        section.getScheduleDays(),
+        section.getDescription(),
+        students,
+        subjectLines.size(),
+        section.getStatus(),
+        subjectLines);
   }
 
   private void ensureNotEnrolledSameYear(UUID studentUserId, String academicYear, UUID exceptSectionId) {
@@ -874,11 +954,19 @@ public class ClassCatalogService {
         visibleClassTeacherId = null;
       }
     }
+    String batchTitle = section.getDisplayName() != null && !section.getDisplayName().isBlank()
+        ? section.getDisplayName()
+        : section.getName();
     return new SectionView(
         section.getId(),
         section.getClassId(),
         grade.getName(),
+        grade.getAcademicYear(),
         section.getName(),
+        batchTitle,
+        section.getScheduleSummary(),
+        section.getScheduleDays(),
+        section.getDescription(),
         section.getRoom(),
         section.getMaxCapacity(),
         studentCount,
@@ -1015,12 +1103,18 @@ public class ClassCatalogService {
     return subjectMasters.save(master);
   }
 
-  private void assignDefaultTeacherToSections(SchoolGradeSubject subject) {
+  private void assignDefaultTeacherToSections(SchoolGradeSubject subject, List<UUID> onlySectionIds) {
     UUID teacherId = subject.getDefaultTeacherId();
     if (teacherId == null) {
       return;
     }
+    Set<UUID> filter = onlySectionIds == null || onlySectionIds.isEmpty()
+        ? null
+        : new HashSet<>(onlySectionIds);
     for (SchoolGradeSection section : sections.findByClassIdOrderByNameAsc(subject.getClassId())) {
+      if (filter != null && !filter.contains(section.getId())) {
+        continue;
+      }
       SectionSubjectTeacher link = subjectTeachers.findBySectionId(section.getId()).stream()
           .filter(row -> row.getSubjectId().equals(subject.getId()))
           .findFirst()

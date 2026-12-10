@@ -83,7 +83,15 @@ public class TestService {
     if (user.role().isAdmin() || user.role() == Role.TEACHER) {
       rows = tests.findAllByOrderByCreatedAtDesc();
     } else {
-      rows = tests.findByStatusInOrderByStartAtAsc(List.of(TestStatus.PUBLISHED, TestStatus.CLOSED));
+      rows = tests.findByStatusInOrderByStartAtAsc(List.of(TestStatus.PUBLISHED, TestStatus.CLOSED)).stream()
+          .filter(test -> {
+            try {
+              return academic.access(test.getCourseId(), user.id(), user.role()).state().enrolled();
+            } catch (RuntimeException ex) {
+              return false;
+            }
+          })
+          .toList();
     }
     if (status != null && !status.isBlank()) {
       TestStatus wanted = parseStatus(status);

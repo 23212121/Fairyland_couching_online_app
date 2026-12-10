@@ -20,8 +20,20 @@ public class SchoolGradeSection {
   @Column(nullable = false)
   private UUID classId;
 
-  @Column(nullable = false, length = 16)
+  @Column(nullable = false, length = 64)
   private String name;
+
+  @Column(length = 120)
+  private String displayName;
+
+  @Column(length = 120)
+  private String scheduleSummary;
+
+  @Column(length = 80)
+  private String scheduleDays;
+
+  @Column(length = 500)
+  private String description;
 
   @Column(length = 64)
   private String room;
