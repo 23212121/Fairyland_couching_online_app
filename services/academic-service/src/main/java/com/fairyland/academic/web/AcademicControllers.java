@@ -31,7 +31,9 @@ import com.fairyland.academic.dto.AcademicDtos.UpsertCourseRequest;
 import com.fairyland.academic.dto.AcademicDtos.UpsertSubjectRequest;
 import com.fairyland.academic.service.AccessService;
 import com.fairyland.academic.service.AnnouncementService;
+import com.fairyland.academic.service.ClassCatalogService;
 import com.fairyland.academic.service.CourseService;
+import com.fairyland.common.dto.InternalDtos.GradeSubjectInfo;
 import com.fairyland.academic.service.FolderService;
 import com.fairyland.academic.service.MaterialService;
 import com.fairyland.web.CurrentUsers;
@@ -325,11 +327,13 @@ class AnnouncementController {
 class InternalAcademicController {
   private final AccessService access;
   private final CourseService courses;
+  private final ClassCatalogService classCatalog;
 
   @Autowired
-  InternalAcademicController(AccessService access, CourseService courses) {
+  InternalAcademicController(AccessService access, CourseService courses, ClassCatalogService classCatalog) {
     this.access = access;
     this.courses = courses;
+    this.classCatalog = classCatalog;
   }
 
   @GetMapping("/internal/courses/{id}")
@@ -355,6 +359,11 @@ class InternalAcademicController {
     Subject subject = courses.requireSubject(id);
     Course course = access.requireCourse(subject.getCourseId());
     return new SubjectInfo(subject.getId(), course.getId(), subject.getTitle(), course.getTitle(), course.getStartAt(), course.getEndAt());
+  }
+
+  @GetMapping("/internal/grade-subjects/{id}")
+  GradeSubjectInfo gradeSubject(@PathVariable UUID id) {
+    return classCatalog.gradeSubjectInfo(id);
   }
 
   @GetMapping("/internal/access")

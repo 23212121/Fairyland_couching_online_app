@@ -19,6 +19,7 @@ import com.fairyland.academic.dto.ClassCatalogDtos.ScheduleConflictResult;
 import com.fairyland.academic.service.ClassTeacherRosterService;
 import com.fairyland.academic.dto.ClassCatalogDtos.SectionRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SectionView;
+import com.fairyland.academic.dto.ClassCatalogDtos.AssignStudentSubjectsRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
@@ -252,6 +253,15 @@ public class ClassCatalogController {
   public EnrollmentView enroll(
       @PathVariable UUID id, @Valid @RequestBody EnrollStudentRequest body, HttpServletRequest request) {
     return catalog.enrollStudent(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/students/{studentUserId}/subjects")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void assignStudentSubjects(
+      @PathVariable UUID studentUserId,
+      @Valid @RequestBody AssignStudentSubjectsRequest body,
+      HttpServletRequest request) {
+    catalog.assignStudentSubjects(CurrentUsers.require(request), studentUserId, body);
   }
 
   @PostMapping("/enrollments/{id}/transfer")

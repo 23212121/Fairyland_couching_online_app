@@ -12,5 +12,8 @@ public interface StudentAcademicRecordRepository extends JpaRepository<StudentAc
   Optional<StudentAcademicRecord> findByStudentUserIdAndTeacherIdAndSubjectName(
       UUID studentUserId, UUID teacherId, String subjectName);
 
+  Optional<StudentAcademicRecord> findByStudentUserIdAndTeacherIdAndSubjectId(
+      UUID studentUserId, UUID teacherId, UUID subjectId);
+
   List<StudentAcademicRecord> findByStudentUserIdOrderByUpdatedAtDesc(UUID studentUserId);
 }

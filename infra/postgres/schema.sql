@@ -583,15 +583,19 @@ END $$;
 CREATE TABLE IF NOT EXISTS teacher_subjects (
   id uuid PRIMARY KEY,
   teacher_id uuid NOT NULL,
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   class_name varchar(120) NOT NULL
 );
+
+ALTER TABLE teacher_subjects ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE INDEX IF NOT EXISTS teacher_subjects_teacher_idx ON teacher_subjects (teacher_id);
 
 CREATE TABLE IF NOT EXISTS class_periods (
   id uuid PRIMARY KEY,
   teacher_id uuid NOT NULL,
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   class_name varchar(120) NOT NULL,
   section_name varchar(64),
@@ -606,8 +610,10 @@ ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS section_name varchar(64);
 ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS days varchar(64);
 ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS room varchar(64);
 ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS status varchar(16);
+ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE INDEX IF NOT EXISTS class_periods_teacher_idx ON class_periods (teacher_id, start_time);
+CREATE INDEX IF NOT EXISTS class_periods_subject_idx ON class_periods (subject_id);
 
 CREATE TABLE IF NOT EXISTS staff_attendance (
   id uuid PRIMARY KEY,
@@ -998,6 +1004,11 @@ ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS subject_type varchar(
 ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS duration_minutes int NOT NULL DEFAULT 40;
 ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS default_teacher_id uuid;
 ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS description varchar(500);
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS public_id varchar(32);
+
+CREATE SEQUENCE IF NOT EXISTS school_grade_subject_public_id_seq START 1;
+CREATE UNIQUE INDEX IF NOT EXISTS school_grade_subjects_public_id_uk ON school_grade_subjects (public_id) WHERE public_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS school_grade_subjects_code_uk ON school_grade_subjects (subject_code) WHERE subject_code IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS school_section_subject_teachers (
   id uuid PRIMARY KEY,
@@ -1018,6 +1029,24 @@ CREATE TABLE IF NOT EXISTS school_section_enrollments (
 );
 
 CREATE INDEX IF NOT EXISTS school_section_enrollments_student_idx ON school_section_enrollments (student_user_id);
+
+CREATE TABLE IF NOT EXISTS school_student_subjects (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  section_id uuid,
+  status varchar(16) NOT NULL DEFAULT 'ACTIVE',
+  assigned_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT school_student_subjects_status_check CHECK (status IN ('ACTIVE', 'INACTIVE')),
+  CONSTRAINT school_student_subjects_student_subject_uk UNIQUE (student_user_id, subject_id)
+);
+
+CREATE INDEX IF NOT EXISTS school_student_subjects_student_idx ON school_student_subjects (student_user_id);
+CREATE INDEX IF NOT EXISTS school_student_subjects_subject_idx ON school_student_subjects (subject_id);
+
+ALTER TABLE class_schedule_history ADD COLUMN IF NOT EXISTS subject_id uuid;
+ALTER TABLE class_assignment_requests ADD COLUMN IF NOT EXISTS subject_id uuid;
+ALTER TABLE student_academic_records ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE TABLE IF NOT EXISTS school_extra_classes (
   id uuid PRIMARY KEY,
@@ -1067,6 +1096,7 @@ CREATE TABLE IF NOT EXISTS class_schedule_history (
   teacher_id uuid,
   action varchar(24) NOT NULL,
   class_name varchar(120),
+  subject_id uuid,
   subject_name varchar(120),
   previous_start varchar(5),
   previous_end varchar(5),
@@ -1084,6 +1114,7 @@ CREATE TABLE IF NOT EXISTS class_assignment_requests (
   teacher_id uuid NOT NULL,
   class_name varchar(120) NOT NULL,
   section_name varchar(32),
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   start_time varchar(5) NOT NULL,
   end_time varchar(5) NOT NULL,
@@ -1110,6 +1141,7 @@ CREATE TABLE IF NOT EXISTS student_academic_records (
   teacher_id uuid NOT NULL,
   class_name varchar(120) NOT NULL,
   section_name varchar(32),
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   attendance_percent int,
   test_marks int,

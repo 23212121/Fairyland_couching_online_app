@@ -26,8 +26,12 @@ import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.BatchSubjectLine;
 import com.fairyland.academic.dto.ClassCatalogDtos.MyBatchView;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectTeacherLine;
+import com.fairyland.academic.dto.ClassCatalogDtos.AssignStudentSubjectsRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
+import com.fairyland.academic.domain.StudentSubjectLink;
+import com.fairyland.academic.repo.StudentSubjectLinkRepository;
+import com.fairyland.common.dto.InternalDtos.GradeSubjectInfo;
 import com.fairyland.academic.dto.ClassCatalogDtos.PromoteStudentRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.TransferStudentRequest;
 import com.fairyland.academic.repo.StudentEnrollmentRepository;
@@ -76,6 +80,8 @@ public class ClassCatalogService {
   private final SchoolExtraClassRepository extraClasses;
   private final ClassPeriodRepository periods;
   private final IdentityClient identity;
+  private final SubjectPublicIdService subjectIdentity;
+  private final StudentSubjectLinkRepository studentSubjectLinks;
 
   @Autowired
   public ClassCatalogService(
@@ -89,7 +95,9 @@ public class ClassCatalogService {
       StudentEnrollmentRepository studentEnrollments,
       SchoolExtraClassRepository extraClasses,
       ClassPeriodRepository periods,
-      IdentityClient identity) {
+      IdentityClient identity,
+      SubjectPublicIdService subjectIdentity,
+      StudentSubjectLinkRepository studentSubjectLinks) {
     this.classes = classes;
     this.sections = sections;
     this.subjects = subjects;
@@ -101,6 +109,8 @@ public class ClassCatalogService {
     this.extraClasses = extraClasses;
     this.periods = periods;
     this.identity = identity;
+    this.subjectIdentity = subjectIdentity;
+    this.studentSubjectLinks = studentSubjectLinks;
   }
 
   public record TeacherAssignmentScope(
@@ -333,6 +343,7 @@ public class ClassCatalogService {
       newSub.setMaxMarks(sub.getMaxMarks());
       newSub.setPassMarks(sub.getPassMarks());
       newSub.setCompulsory(sub.isCompulsory());
+      subjectIdentity.ensureIdentity(newSub, null);
       subjects.save(newSub);
       subjectMap.put(sub.getId(), newSub.getId());
     }
@@ -1068,16 +1079,60 @@ public class ClassCatalogService {
     return periodClass.endsWith("-" + needle) || periodClass.endsWith(" " + needle);
   }
 
+  public GradeSubjectInfo gradeSubjectInfo(UUID subjectId) {
+    SchoolGradeSubject row = subjects.findById(subjectId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    SchoolGradeClass grade = requireClass(row.getClassId());
+    return new GradeSubjectInfo(
+        row.getId(),
+        row.getPublicId(),
+        row.getSubjectCode(),
+        row.getSubjectName(),
+        grade.getId(),
+        grade.getName());
+  }
+
+  @Transactional
+  public void assignStudentSubjects(
+      AuthenticatedUser user, UUID studentUserId, AssignStudentSubjectsRequest body) {
+    AccessGuard.requireAdmin(user);
+    if (body.subjectIds() == null || body.subjectIds().isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose at least one subject");
+    }
+    for (UUID subjectId : body.subjectIds()) {
+      subjects.findById(subjectId)
+          .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Subject not found: " + subjectId));
+      if (studentSubjectLinks.existsByStudentUserIdAndSubjectId(studentUserId, subjectId)) {
+        continue;
+      }
+      StudentSubjectLink link = new StudentSubjectLink();
+      link.setStudentUserId(studentUserId);
+      link.setSubjectId(subjectId);
+      link.setSectionId(body.sectionId());
+      studentSubjectLinks.save(link);
+    }
+  }
+
   private void applySubject(SchoolGradeSubject row, UUID classId, SubjectRequest body) {
+    boolean isNew = row.getId() == null;
     String name = clean(body.subjectName(), 120);
-    String code = subjectCode(name, body.subjectCode());
+    String preferredCode = body.subjectCode();
     String type = normalizeSubjectType(body.subjectType());
     int duration = body.durationMinutes() == null ? 40 : body.durationMinutes();
+    if (isNew) {
+      subjectIdentity.ensureIdentity(row, preferredCode);
+    } else {
+      if (row.getPublicId() == null || row.getPublicId().isBlank()) {
+        subjectIdentity.ensureIdentity(row, preferredCode);
+      } else if (preferredCode != null && !preferredCode.isBlank()) {
+        row.setSubjectCode(preferredCode.trim().toUpperCase());
+      }
+    }
+    String code = row.getSubjectCode();
     SchoolSubjectMaster master = upsertSubjectMaster(name, code, body.description());
     row.setClassId(classId);
     row.setSubjectMasterId(master.getId());
     row.setSubjectName(name);
-    row.setSubjectCode(code);
     row.setSubjectType(type);
     row.setWeeklyPeriods(body.weeklyPeriods());
     row.setDurationMinutes(duration);
@@ -1160,7 +1215,9 @@ public class ClassCatalogService {
         row.getDescription(),
         row.getMaxMarks(),
         row.getPassMarks(),
-        row.isCompulsory());
+        row.isCompulsory(),
+        row.getId(),
+        row.getPublicId());
   }
 
   private static String subjectCode(String name, String provided) {

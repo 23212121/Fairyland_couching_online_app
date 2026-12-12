@@ -21,7 +21,8 @@ public final class AssignmentDtos {
       String endTime,
       int durationMinutes,
       String room,
-      String status) {}
+      String status,
+      UUID subjectId) {}
 
   public record AssignmentStats(
       int totalPeriods,
@@ -41,7 +42,8 @@ public final class AssignmentDtos {
       String startTime,
       String endTime,
       String kind,
-      boolean substitution) {}
+      boolean substitution,
+      UUID subjectId) {}
 
   public record TimetableSlot(String label, String startTime, String endTime, List<TimetableCell> cellsByDay) {}
 
@@ -53,7 +55,7 @@ public final class AssignmentDtos {
 
   public record AssignRequest(
       @NotNull UUID teacherId,
-      @NotBlank String subjectName,
+      String subjectName,
       @NotBlank String className,
       String sectionName,
       String days,
@@ -65,7 +67,8 @@ public final class AssignmentDtos {
       UUID otherTeacherId,
       String rescheduleStart,
       String rescheduleEnd,
-      String rescheduleDays) {}
+      String rescheduleDays,
+      UUID subjectId) {}
 
   public record ConflictBlock(
       UUID existingId,
@@ -118,7 +121,8 @@ public final class AssignmentDtos {
   public record RequestAssignBody(
       @NotBlank String className,
       String sectionName,
-      @NotBlank String subjectName,
+      String subjectName,
+      UUID subjectId,
       String startTime,
       String endTime,
       String days,
@@ -145,13 +149,15 @@ public final class AssignmentDtos {
       String homeworkStatus,
       String performanceBand,
       String remarks,
-      Instant updatedAt) {}
+      Instant updatedAt,
+      UUID subjectId) {}
 
   public record PerformanceUpdate(
       @NotNull UUID studentUserId,
       @NotBlank String className,
       String sectionName,
-      @NotBlank String subjectName,
+      String subjectName,
+      UUID subjectId,
       Integer attendancePercent,
       Integer testMarks,
       Integer testMax,

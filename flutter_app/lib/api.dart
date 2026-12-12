@@ -964,6 +964,13 @@ class Api {
   Future<Map<String, dynamic>> extraClassAttendance(String id, List<Map<String, dynamic>> marks) async =>
       asMap((await dio.put('/api/school/class-catalog/extra-classes/$id/attendance', data: marks)).data);
 
+  Future<void> assignStudentCatalogSubjects(String studentUserId, List<String> subjectIds, {String? sectionId}) async {
+    await dio.post('/api/school/class-catalog/students/$studentUserId/subjects', data: {
+      'subjectIds': subjectIds,
+      if (sectionId != null) 'sectionId': sectionId,
+    });
+  }
+
   Future<void> assignClassCatalogSubjectTeacher(String sectionId, String subjectId, String teacherId) async {
     await dio.post('/api/school/class-catalog/sections/$sectionId/subject-teachers', data: {
       'subjectId': subjectId,

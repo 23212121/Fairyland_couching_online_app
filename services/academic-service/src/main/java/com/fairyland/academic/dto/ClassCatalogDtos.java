@@ -136,7 +136,11 @@ public final class ClassCatalogDtos {
       String description,
       int maxMarks,
       int passMarks,
-      boolean compulsory) {}
+      boolean compulsory,
+      UUID subjectId,
+      String publicId) {}
+
+  public record AssignStudentSubjectsRequest(@NotNull List<UUID> subjectIds, UUID sectionId) {}
 
   public record ExtraClassRequest(
       @NotNull UUID classId,
