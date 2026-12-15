@@ -22,6 +22,11 @@ public class SubjectPublicIdService {
   @EventListener(ApplicationReadyEvent.class)
   @Transactional
   public void backfillMissingIdentities() {
+    jdbc.update("UPDATE school_grade_subjects SET duration_minutes = 40 WHERE duration_minutes IS NULL");
+    jdbc.update("UPDATE school_grade_subjects SET weekly_periods = 5 WHERE weekly_periods IS NULL");
+    jdbc.update("UPDATE school_grade_subjects SET max_marks = 100 WHERE max_marks IS NULL");
+    jdbc.update("UPDATE school_grade_subjects SET pass_marks = 33 WHERE pass_marks IS NULL");
+    jdbc.update("UPDATE school_grade_subjects SET subject_type = 'REGULAR' WHERE subject_type IS NULL");
     for (SchoolGradeSubject row : subjects.findAll()) {
       if (row.getPublicId() == null || row.getPublicId().isBlank()) {
         ensureIdentity(row, null);

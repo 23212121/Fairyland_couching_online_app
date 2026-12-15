@@ -10,14 +10,19 @@ import com.fairyland.academic.dto.VideoUploadDtos.PartUrlsResponse;
 import com.fairyland.academic.dto.VideoUploadDtos.ResumeRequest;
 import com.fairyland.academic.dto.VideoUploadDtos.UploadStatusResponse;
 import com.fairyland.academic.service.VideoMultipartUploadService;
+import com.fairyland.common.api.ApiException;
 import com.fairyland.web.CurrentUsers;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import jakarta.servlet.ServletInputStream;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -56,5 +61,21 @@ public class VideoUploadController {
   @PostMapping("/api/videos/upload/abort")
   public void abort(@Valid @RequestBody AbortRequest body, HttpServletRequest request) {
     uploads.abort(CurrentUsers.require(request), body);
+  }
+
+  /** Proxies one multipart chunk to storage (used by Flutter web when direct S3 PUT is unavailable). */
+  @PutMapping("/api/videos/upload/{sessionId}/parts/{partNumber}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void uploadPart(
+      @PathVariable UUID sessionId,
+      @PathVariable int partNumber,
+      HttpServletRequest request) throws Exception {
+    long length = request.getContentLengthLong();
+    if (length <= 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Content-Length is required for each chunk");
+    }
+    try (ServletInputStream body = request.getInputStream()) {
+      uploads.uploadPart(CurrentUsers.require(request), sessionId, partNumber, body, length);
+    }
   }
 }

@@ -38,6 +38,7 @@ import software.amazon.awssdk.services.s3.model.Part;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
+import software.amazon.awssdk.services.s3.model.UploadPartResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
@@ -186,6 +187,25 @@ public class ObjectStorage {
     }
   }
 
+  public String uploadPart(String objectKey, String uploadId, int partNumber, InputStream body, long contentLength) {
+    String key = keyFor(objectKey);
+    try {
+      UploadPartResponse response = client.uploadPart(
+          UploadPartRequest.builder()
+              .bucket(sdkBucket())
+              .key(key)
+              .uploadId(uploadId)
+              .partNumber(partNumber)
+              .contentLength(contentLength)
+              .build(),
+          RequestBody.fromInputStream(body, contentLength));
+      return trimEtag(response.eTag());
+    } catch (RuntimeException ex) {
+      log.warn("Could not upload part {} for {}: {}", partNumber, key, ex.getMessage());
+      throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not store upload chunk");
+    }
+  }
+
   public String presignUploadPart(String objectKey, String uploadId, int partNumber, Duration expiry) {
     try (S3Presigner presigner = presigner()) {
       UploadPartRequest part = UploadPartRequest.builder()
@@ -296,9 +316,17 @@ public class ObjectStorage {
             .useArnRegionEnabled(true)
             .build());
     if (!amazon(minio)) {
-      builder.endpointOverride(URI.create(minio.getEndpoint()));
+      builder.endpointOverride(URI.create(presignEndpoint()));
     }
     return builder.build();
+  }
+
+  private String presignEndpoint() {
+    FairylandProperties.Minio minio = properties.getMinio();
+    if (!blank(minio.getPublicEndpoint())) {
+      return minio.getPublicEndpoint().trim();
+    }
+    return minio.getEndpoint();
   }
 
   private void confirmAmazon() {

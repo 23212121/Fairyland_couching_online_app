@@ -527,9 +527,6 @@ ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_s3_location varchar(1000);
 ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_content_type varchar(255);
 ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_id uuid;
 ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_name varchar(255);
-ALTER TABLE students ADD COLUMN IF NOT EXISTS map_location_link varchar(1000);
-ALTER TABLE students ADD COLUMN IF NOT EXISTS latitude double precision;
-ALTER TABLE students ADD COLUMN IF NOT EXISTS longitude double precision;
 
 CREATE TABLE IF NOT EXISTS video_upload_sessions (
   id uuid PRIMARY KEY,
@@ -719,6 +716,10 @@ CREATE TABLE IF NOT EXISTS students (
   account_status varchar(20) NOT NULL,
   created_at timestamptz NOT NULL
 );
+
+ALTER TABLE students ADD COLUMN IF NOT EXISTS map_location_link varchar(1000);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS latitude double precision;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS longitude double precision;
 
 CREATE TABLE IF NOT EXISTS student_guardians (
   id uuid PRIMARY KEY,
@@ -1044,10 +1045,6 @@ CREATE TABLE IF NOT EXISTS school_student_subjects (
 CREATE INDEX IF NOT EXISTS school_student_subjects_student_idx ON school_student_subjects (student_user_id);
 CREATE INDEX IF NOT EXISTS school_student_subjects_subject_idx ON school_student_subjects (subject_id);
 
-ALTER TABLE class_schedule_history ADD COLUMN IF NOT EXISTS subject_id uuid;
-ALTER TABLE class_assignment_requests ADD COLUMN IF NOT EXISTS subject_id uuid;
-ALTER TABLE student_academic_records ADD COLUMN IF NOT EXISTS subject_id uuid;
-
 CREATE TABLE IF NOT EXISTS school_extra_classes (
   id uuid PRIMARY KEY,
   class_id uuid NOT NULL,
@@ -1158,6 +1155,10 @@ CREATE TABLE IF NOT EXISTS student_academic_records (
   recommended_activities varchar(500),
   updated_at timestamptz NOT NULL
 );
+
+ALTER TABLE class_schedule_history ADD COLUMN IF NOT EXISTS subject_id uuid;
+ALTER TABLE class_assignment_requests ADD COLUMN IF NOT EXISTS subject_id uuid;
+ALTER TABLE student_academic_records ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE TABLE IF NOT EXISTS student_academic_history (
   id uuid PRIMARY KEY,

@@ -57,6 +57,7 @@ public final class VideoUploadDtos {
       long uploadedBytes,
       long totalBytes,
       long partSizeBytes,
+      int parallelParts,
       String fileName,
       UUID menuFileId) {}
 }

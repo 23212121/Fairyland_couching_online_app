@@ -36,7 +36,7 @@ spring:
 fairyland:
   jwt:
     secret: ${JWT_SECRET:dev-jwt-secret-key-must-be-32-bytes-min!!}
-    access-minutes: 60
+    access-minutes: ${JWT_ACCESS_MINUTES:240}
     refresh-days: 14
   internal-token: ${INTERNAL_TOKEN:dev-internal-token}
   seed:

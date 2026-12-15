@@ -28,6 +28,9 @@ String errorText(Object error) {
     if (error.response?.statusCode == 504) {
       return 'Upload timed out at the gateway. Try a smaller video or wait and retry.';
     }
+    if (error.response?.statusCode == 401) {
+      return 'Session expired. Sign in again — you can retry the upload to resume if the session is still open.';
+    }
     if (error.response?.statusCode == 403) {
       return 'You are not allowed to upload. Sign in as a teacher or administrator.';
     }
@@ -66,24 +69,57 @@ class Api {
           handler.next(error);
           return;
         }
-        try {
-          final fresh = Dio(BaseOptions(baseUrl: session.apiBase));
-          final response = await fresh.post('/api/auth/refresh', data: {'refreshToken': session.refreshToken});
-          await session.applyAuth(asMap(response.data));
-          final request = error.requestOptions;
-          request.extra['retried'] = true;
-          request.headers['Authorization'] = 'Bearer ${session.accessToken}';
-          handler.resolve(await dio.fetch(request));
-        } catch (_) {
-          await session.clear();
+        final refreshed = await refreshAccessToken();
+        if (!refreshed || session.accessToken == null) {
           handler.next(error);
+          return;
         }
+        final request = error.requestOptions;
+        request.extra['retried'] = true;
+        request.headers['Authorization'] = 'Bearer ${session.accessToken}';
+        handler.resolve(await dio.fetch(request));
       },
     ));
   }
 
   final Session session;
   late final Dio dio;
+  Future<bool>? _refreshInFlight;
+
+  /// Single-flight refresh (identity rotates refresh tokens; concurrent refresh calls cause 401).
+  Future<bool> refreshAccessToken() async {
+    final refresh = session.refreshToken;
+    if (refresh == null || refresh.isEmpty) return false;
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight;
+    final job = _performTokenRefresh(refresh);
+    _refreshInFlight = job;
+    try {
+      return await job;
+    } finally {
+      if (identical(_refreshInFlight, job)) {
+        _refreshInFlight = null;
+      }
+    }
+  }
+
+  Future<bool> _performTokenRefresh(String refreshToken) async {
+    try {
+      final fresh = Dio(BaseOptions(
+        baseUrl: session.apiBase,
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+      ));
+      final response = await fresh.post('/api/auth/refresh', data: {'refreshToken': refreshToken});
+      await session.applyAuth(asMap(response.data));
+      return true;
+    } catch (_) {
+      if (session.refreshToken == refreshToken) {
+        await session.clear();
+      }
+      return session.accessToken != null;
+    }
+  }
 
   Future<void> login(String email, String password) async {
     final response = await dio.post('/api/auth/login', data: {'email': email, 'password': password});
@@ -92,6 +128,11 @@ class Api {
 
   Future<void> resetPassword(String email, String newPassword) async {
     await dio.post('/api/auth/reset-password', data: {'email': email, 'newPassword': newPassword});
+  }
+
+  /// Keeps JWT valid during long multipart uploads (call before upload API steps).
+  Future<void> refreshAuthForLongRunning() async {
+    await refreshAccessToken();
   }
 
   Future<void> logout() async {
@@ -444,6 +485,20 @@ class Api {
 
   Future<void> abortVideoUpload(String sessionId) async {
     await dio.post('/api/videos/upload/abort', data: {'sessionId': sessionId});
+  }
+
+  /// Sends one multipart chunk through the API (Flutter web — avoids browser → MinIO CORS/host issues).
+  Future<void> uploadVideoPartProxy(String sessionId, int partNumber, Uint8List chunk) async {
+    await dio.put(
+      '/api/videos/upload/$sessionId/parts/$partNumber',
+      data: chunk,
+      options: Options(
+        contentType: 'application/octet-stream',
+        headers: {Headers.contentLengthHeader: chunk.length},
+        sendTimeout: const Duration(minutes: 30),
+        receiveTimeout: const Duration(minutes: 5),
+      ),
+    );
   }
 
   Future<Map<String, dynamic>> uploadMenuVideo(

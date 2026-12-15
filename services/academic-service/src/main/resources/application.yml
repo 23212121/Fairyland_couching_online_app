@@ -53,8 +53,8 @@ fairyland:
     merchant-name: ${UPI_MERCHANT_NAME:Fairyland Education}
   video-upload:
     max-bytes: ${VIDEO_UPLOAD_MAX_BYTES:5368709120}
-    part-size-bytes: ${VIDEO_UPLOAD_PART_BYTES:33554432}
-    parallel-parts: ${VIDEO_UPLOAD_PARALLEL:4}
+    part-size-bytes: ${VIDEO_UPLOAD_PART_BYTES:134217728}
+    parallel-parts: ${VIDEO_UPLOAD_PARALLEL:6}
     retry-attempts: ${VIDEO_UPLOAD_RETRY:3}
     presign-minutes: ${VIDEO_UPLOAD_PRESIGN_MIN:60}
     direct-upload-max-bytes: ${VIDEO_UPLOAD_DIRECT_MAX:536870912}
@@ -68,6 +68,7 @@ fairyland:
     region: ${MINIO_REGION:us-east-1}
     path-style: ${MINIO_PATH_STYLE:true}
     prefix: ${MINIO_PREFIX:}
+    public-endpoint: ${MINIO_PUBLIC_ENDPOINT:}
   sms:
     from: ${SMS_FROM:FAIRYLAND}
     url: ${SMS_URL:}

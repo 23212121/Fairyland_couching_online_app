@@ -21,6 +21,8 @@ class UploadVideoSession extends ChangeNotifier {
   String? classMenuId;
   String? sectionMenuId;
   String? subjectMenuId;
+  /// Child folder under [subjectMenuId] when topics are nested (upload target).
+  String? subjectSubfolderMenuId;
   String visibility = 'all';
   bool notifyStudents = true;
   DateTime? publishAt;

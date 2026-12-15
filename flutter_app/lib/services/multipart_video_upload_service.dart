@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../api.dart';
 import '../picked_video_file.dart';
-import 'video_chunk_reader.dart';
+import 'video_part_byte_reader.dart';
 
 class MultipartUploadProgress {
   MultipartUploadProgress({
@@ -34,12 +35,14 @@ class MultipartVideoUploadService {
   final Dio _s3 = Dio(BaseOptions(
     connectTimeout: const Duration(minutes: 2),
     receiveTimeout: const Duration(minutes: 30),
-    sendTimeout: const Duration(minutes: 30),
+    sendTimeout: const Duration(minutes: 90),
     validateStatus: (code) => code != null && code >= 200 && code < 300,
   ));
 
   bool _paused = false;
   bool _cancelled = false;
+  bool _useApiProxy = false;
+  DateTime? _lastAuthRefresh;
   String? _sessionId;
 
   String? get sessionId => _sessionId;
@@ -70,13 +73,18 @@ class MultipartVideoUploadService {
     late int totalParts;
     late int parallel;
     late int retries;
+    final partReader = VideoPartByteReader(video);
+    await partReader.prepare();
+    _useApiProxy = false;
+    _lastAuthRefresh = null;
+    await _maybeRefreshAuth();
 
     if (existingSessionId != null) {
       _sessionId = existingSessionId;
       final status = await api.videoUploadStatus(existingSessionId);
       partSize = (status['partSizeBytes'] as num).toInt();
       totalParts = (status['totalParts'] as num).toInt();
-      parallel = 4;
+      parallel = (status['parallelParts'] as num?)?.toInt() ?? 6;
       retries = 3;
     } else {
       final session = await api.initiateVideoUpload(
@@ -92,8 +100,16 @@ class MultipartVideoUploadService {
       _sessionId = session['sessionId']?.toString();
       partSize = (session['partSizeBytes'] as num).toInt();
       totalParts = (session['totalParts'] as num).toInt();
-      parallel = (session['parallelParts'] as num?)?.toInt() ?? 4;
+      parallel = (session['parallelParts'] as num?)?.toInt() ?? 6;
       retries = (session['retryAttempts'] as num?)?.toInt() ?? 3;
+    }
+    if (partReader.usesSequentialStream) {
+      parallel = 1;
+    } else if (kIsWeb) {
+      parallel = parallel.clamp(1, 6);
+    }
+    if (_useApiProxy && partReader.usesSequentialStream) {
+      parallel = 1;
     }
 
     final started = DateTime.now();
@@ -117,6 +133,7 @@ class MultipartVideoUploadService {
     }
 
     while (true) {
+      await _maybeRefreshAuth();
       if (_cancelled) {
         await api.abortVideoUpload(_sessionId!);
         throw DioException(requestOptions: RequestOptions(path: '/upload'), message: 'Upload cancelled');
@@ -134,17 +151,44 @@ class MultipartVideoUploadService {
       emit('Uploading', uploadedBytes, uploadedParts);
       if (missing.isEmpty) break;
 
-      for (var offset = 0; offset < missing.length; offset += parallel) {
-        final batch = missing.skip(offset).take(parallel).toList();
-        final signed = await api.videoUploadPartUrls(_sessionId!, batch);
-        await _uploadBatch(
-          video: video,
-          sessionId: _sessionId!,
-          signed: signed,
-          partSize: partSize,
-          totalParts: totalParts,
-          retries: retries,
-        );
+      final ordered = List<int>.from(missing)..sort();
+      for (var offset = 0; offset < ordered.length; offset += parallel) {
+        final batch = ordered.skip(offset).take(parallel).toList();
+        if (_useApiProxy) {
+          await _uploadBatchProxy(
+            sessionId: _sessionId!,
+            partReader: partReader,
+            partNumbers: batch,
+            partSize: partSize,
+            totalParts: totalParts,
+            retries: retries,
+          );
+        } else {
+          final signed = await api.videoUploadPartUrls(_sessionId!, batch);
+          try {
+            await _uploadBatch(
+              video: video,
+              partReader: partReader,
+              sessionId: _sessionId!,
+              signed: signed,
+              partSize: partSize,
+              totalParts: totalParts,
+              retries: retries,
+            );
+          } catch (err) {
+            if (!kIsWeb || _useApiProxy || !_isDirectStorageFailure(err)) rethrow;
+            _useApiProxy = true;
+            parallel = 1;
+            await _uploadBatchProxy(
+              sessionId: _sessionId!,
+              partReader: partReader,
+              partNumbers: batch,
+              partSize: partSize,
+              totalParts: totalParts,
+              retries: retries,
+            );
+          }
+        }
       }
     }
 
@@ -152,8 +196,40 @@ class MultipartVideoUploadService {
     return api.completeVideoUpload(_sessionId!);
   }
 
+  Future<void> _uploadBatchProxy({
+    required String sessionId,
+    required VideoPartByteReader partReader,
+    required List<int> partNumbers,
+    required int partSize,
+    required int totalParts,
+    required int retries,
+  }) async {
+    if (partReader.usesSequentialStream) {
+      for (final partNumber in partNumbers) {
+        await _uploadOneProxy(
+          sessionId: sessionId,
+          partReader: partReader,
+          partNumber: partNumber,
+          partSize: partSize,
+          totalParts: totalParts,
+          retries: retries,
+        );
+      }
+      return;
+    }
+    await Future.wait(partNumbers.map((partNumber) => _uploadOneProxy(
+          sessionId: sessionId,
+          partReader: partReader,
+          partNumber: partNumber,
+          partSize: partSize,
+          totalParts: totalParts,
+          retries: retries,
+        )));
+  }
+
   Future<void> _uploadBatch({
     required PickedVideoFile video,
+    required VideoPartByteReader partReader,
     required String sessionId,
     required Map<String, dynamic> signed,
     required int partSize,
@@ -164,12 +240,12 @@ class MultipartVideoUploadService {
     await Future.wait(items.map((row) async {
       final partNumber = (row['partNumber'] as num).toInt();
       final url = row['uploadUrl']?.toString() ?? '';
-      final start = (partNumber - 1) * partSize;
-      final len = partNumber < totalParts ? partSize : (video.size - start);
       await _uploadOne(
+        partReader: partReader,
+        partNumber: partNumber,
+        partSize: partSize,
+        totalParts: totalParts,
         video: video,
-        start: start,
-        length: len,
         url: url,
         contentType: video.mimeType,
         retries: retries,
@@ -183,10 +259,35 @@ class MultipartVideoUploadService {
     }));
   }
 
+  Future<void> _uploadOneProxy({
+    required String sessionId,
+    required VideoPartByteReader partReader,
+    required int partNumber,
+    required int partSize,
+    required int totalParts,
+    required int retries,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      if (_cancelled) return;
+      try {
+        final chunk = await partReader.readPart(partNumber, partSize, totalParts);
+        await api.uploadVideoPartProxy(sessionId, partNumber, chunk);
+        return;
+      } catch (err) {
+        attempt++;
+        if (attempt > retries) rethrow;
+        await Future<void>.delayed(Duration(seconds: attempt));
+      }
+    }
+  }
+
   Future<void> _uploadOne({
     required PickedVideoFile video,
-    required int start,
-    required int length,
+    required VideoPartByteReader partReader,
+    required int partNumber,
+    required int partSize,
+    required int totalParts,
     required String url,
     required String contentType,
     required int retries,
@@ -197,7 +298,7 @@ class MultipartVideoUploadService {
     while (true) {
       if (_cancelled) return;
       try {
-        final chunk = await readVideoChunk(video, start, length);
+        final chunk = await partReader.readPart(partNumber, partSize, totalParts);
         final response = await _s3.put(
           currentUrl,
           data: chunk,
@@ -222,6 +323,24 @@ class MultipartVideoUploadService {
       }
     }
   }
+
+  Future<void> _maybeRefreshAuth() async {
+    final now = DateTime.now();
+    if (_lastAuthRefresh != null && now.difference(_lastAuthRefresh!) < const Duration(minutes: 8)) {
+      return;
+    }
+    _lastAuthRefresh = now;
+    await api.refreshAuthForLongRunning();
+  }
 }
 
 bool useMultipartVideoUpload(int bytes) => bytes > 80 * 1024 * 1024;
+
+bool _isDirectStorageFailure(Object err) {
+  if (err is! DioException) return false;
+  final status = err.response?.statusCode;
+  if (status == 401 || status == 403) return false;
+  final path = err.requestOptions.uri.path;
+  if (path.contains('/api/videos/upload') || path.contains('/api/auth/')) return false;
+  return true;
+}

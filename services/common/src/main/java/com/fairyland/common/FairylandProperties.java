@@ -45,6 +45,11 @@ public class FairylandProperties {
     private boolean pathStyle = true;
     /** Object key prefix required by the bucket policy, for example patient-documents. */
     private String prefix = "";
+    /**
+     * Host browsers use for presigned PUT (e.g. http://localhost:9000). SDK uploads from Docker still use
+     * {@link #endpoint}.
+     */
+    private String publicEndpoint = "";
   }
 
   @Getter
@@ -111,8 +116,8 @@ public class FairylandProperties {
     /** Maximum object size (5 GiB default). */
     private long maxBytes = 5L * 1024 * 1024 * 1024;
     /** Multipart part size (32 MiB). */
-    private long partSizeBytes = 32L * 1024 * 1024;
-    private int parallelParts = 4;
+    private long partSizeBytes = 128L * 1024 * 1024;
+    private int parallelParts = 6;
     private int retryAttempts = 3;
     /** Presigned URL lifetime for each part upload. */
     private int presignMinutes = 60;

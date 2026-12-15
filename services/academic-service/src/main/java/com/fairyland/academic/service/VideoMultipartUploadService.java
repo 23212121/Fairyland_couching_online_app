@@ -24,6 +24,7 @@ import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.storage.ObjectStorage;
 import com.fairyland.common.storage.ObjectStorage.ListedPart;
 import com.fairyland.common.storage.ObjectStorage.MultipartUploadRef;
+import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -197,6 +198,7 @@ public class VideoMultipartUploadService {
         uploadedBytes,
         session.getFileSize(),
         session.getPartSize(),
+        properties.getVideoUpload().getParallelParts(),
         session.getFileName(),
         session.getMenuFileId());
   }
@@ -230,6 +232,35 @@ public class VideoMultipartUploadService {
       }
     }
     return partUrls(user, new PartUrlsRequest(session.getId(), toSign));
+  }
+
+  @Transactional
+  public void uploadPart(AuthenticatedUser user, UUID sessionId, int partNumber, InputStream body, long contentLength) {
+    VideoUploadSession session = requireActiveSession(user, sessionId);
+    validatePartNumber(session, partNumber);
+    long expected = partSizeFor(session, partNumber);
+    if (contentLength != expected) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "Chunk size must be " + expected + " bytes (got " + contentLength + ")");
+    }
+    String etag = storage.uploadPart(session.getS3ObjectKey(), session.getUploadId(), partNumber, body, contentLength);
+    VideoUploadPart row = parts.findBySessionIdOrderByPartNumberAsc(session.getId()).stream()
+        .filter(item -> item.getPartNumber() == partNumber)
+        .findFirst()
+        .orElseGet(() -> {
+          VideoUploadPart created = new VideoUploadPart();
+          created.setSessionId(session.getId());
+          created.setPartNumber(partNumber);
+          created.setPartSize(expected);
+          return created;
+        });
+    row.setEtag(etag);
+    row.setStatus("UPLOADED");
+    row.setUploadedAt(Instant.now());
+    parts.save(row);
+    session.setStatus(VideoUploadSessionStatus.IN_PROGRESS);
+    sessions.save(session);
   }
 
   @Transactional
