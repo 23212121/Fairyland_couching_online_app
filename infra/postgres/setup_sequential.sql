@@ -13,6 +13,10 @@
 --
 --   psql -h localhost -p 15432 -U fairyland -d postgres -v ON_ERROR_STOP=1 -f setup_sequential.sql
 --
+-- SINGLE FILE (bootstrap + all DDL in order: tables → alters → sequences → indexes → functions):
+--
+--   psql -h localhost -p 15432 -U fairyland -d postgres -v ON_ERROR_STOP=1 -f fairyland_complete_schema.sql
+--
 -- Windows without psql (Docker DB only) — run files in order via PowerShell:
 --   .\infra\postgres\setup_sequential.ps1
 --
