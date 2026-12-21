@@ -58,9 +58,11 @@ class MultipartVideoUploadService {
 
   Future<Map<String, dynamic>> upload({
     required PickedVideoFile video,
-    required String menuId,
+    String? menuId,
+    bool contentLibrary = false,
     required String title,
     String? description,
+    String? catalogSubjectId,
     String? catalogCourseId,
     String? catalogChapterId,
     String? existingSessionId,
@@ -92,8 +94,10 @@ class MultipartVideoUploadService {
         fileSize: video.size,
         contentType: video.mimeType,
         menuId: menuId,
+        contentLibrary: contentLibrary,
         title: title,
         description: description,
+        catalogSubjectId: catalogSubjectId,
         catalogCourseId: catalogCourseId,
         catalogChapterId: catalogChapterId,
       );

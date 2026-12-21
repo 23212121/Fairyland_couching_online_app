@@ -1,0 +1,80 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import 'network_video_view.dart';
+import 'web_video_url.dart';
+
+/// Local file preview — no `dart:io`, safe on Flutter web.
+class LocalVideoPreviewPage extends StatefulWidget {
+  const LocalVideoPreviewPage({
+    super.key,
+    required this.title,
+    required this.bytes,
+    this.mimeType = 'video/mp4',
+  });
+
+  final String title;
+  final Uint8List bytes;
+  final String mimeType;
+
+  @override
+  State<LocalVideoPreviewPage> createState() => _LocalVideoPreviewPageState();
+}
+
+class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
+  String? blobUrl;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.bytes.isEmpty) {
+      error = 'No video data loaded. Pick a smaller MP4 and try again.';
+      return;
+    }
+    if (kIsWeb) {
+      blobUrl = webVideoObjectUrl(widget.bytes, widget.mimeType);
+      if (blobUrl == null) {
+        error = 'Could not open preview in this browser';
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (blobUrl != null) revokeWebVideoObjectUrl(blobUrl!);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: Center(
+        child: error != null
+            ? Padding(padding: const EdgeInsets.all(24), child: Text(error!, textAlign: TextAlign.center))
+            : kIsWeb && blobUrl != null
+                ? Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: buildNetworkVideoView(
+                        url: blobUrl!,
+                        onError: (message) => setState(() => error = message ?? 'Could not play preview'),
+                      ),
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Before-upload preview on web uses the browser player. '
+                      'If this screen is empty, upload the file and play it from Watch videos.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+      ),
+    );
+  }
+}

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -12,6 +13,8 @@ import 'pages/inbox_page.dart';
 import 'pages/library_page.dart';
 import 'pages/live_page.dart';
 import 'pages/login_page.dart';
+import 'pages/portal_landing_page.dart';
+import 'portal.dart';
 import 'pages/menu_pages.dart';
 import 'pages/study_menus_page.dart';
 import 'pages/syllabus_page.dart';
@@ -63,6 +66,11 @@ import 'pages/catalog/catalog_player_page.dart';
 import 'pages/catalog/content_studio_page.dart';
 import 'pages/catalog/explore_courses_page.dart';
 import 'pages/catalog/my_learning_page.dart';
+import 'pages/lms/content_library_page.dart';
+import 'pages/lms/content_library_upload_page.dart';
+import 'pages/lms/learning_assignments_page.dart';
+import 'pages/lms/learning_plans_page.dart';
+import 'pages/lms/lms_library_player_page.dart';
 import 'pages/portal_videos_page.dart';
 import 'pages/upload_page.dart';
 import 'pages/upload_video_page.dart';
@@ -75,6 +83,7 @@ import 'widgets.dart';
 import 'widgets/coaching_menu_shell.dart';
 
 void main() {
+  usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
   SemanticsBinding.instance.ensureSemantics();
   runApp(const ProviderScope(child: FairylandApp()));
@@ -88,16 +97,28 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final location = state.matchedLocation;
       if (!session.ready) return location == '/splash' ? null : '/splash';
-      if (!session.signedIn) return location == '/login' ? null : '/login';
-      if (location == '/login' || location == '/splash') {
-        return signedInHomePath(session.role, session.studentType);
+      if (!session.signedIn) {
+        if (location == '/splash') return '/portal';
+        if (AppPortal.isPublicRoute(location)) return null;
+        return '/portal';
       }
-      if (isSchoolStudent(session.role, session.studentType) && _isCoachingOnlyPath(location)) {
-        return '/school/student';
+      final portal = session.activePortal ?? AppPortal.inferForUser(session.role, session.studentType);
+      if (AppPortal.isPublicRoute(location) || location == '/splash') {
+        if (portal == null) return location == '/portal' ? null : '/portal';
+        return signedInHomePath(session.role, session.studentType, portal);
       }
-      if (isCoachingStudent(session.role, session.studentType) && _isSchoolStudentOnlyPath(location)) {
-        return '/home';
+      if (portal == null) return '/portal';
+      if (portal == AppPortal.school) {
+        if (AppPortal.isCoachingRoute(location)) {
+          return signedInHomePath(session.role, session.studentType, portal);
+        }
       }
+      if (portal == AppPortal.coaching) {
+        if (AppPortal.isSchoolRoute(location)) {
+          return signedInHomePath(session.role, session.studentType, portal);
+        }
+      }
+      if (location == '/school/manage/batches') return '/coaching/batches';
       if (location == '/school/admin' || location == '/school/admin/') {
         return '/school/manage/dashboard';
       }
@@ -129,7 +150,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/splash', builder: (_, __) => const SplashPage()),
-      GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
+      GoRoute(path: '/portal', builder: (_, __) => const PortalLandingPage()),
+      GoRoute(
+        path: '/login',
+        builder: (_, state) {
+          final p = state.uri.queryParameters['portal'];
+          final portal = p == AppPortal.school ? AppPortal.school : AppPortal.coaching;
+          return LoginPage(portal: portal);
+        },
+      ),
+      GoRoute(path: '/login/school', builder: (_, __) => const LoginPage(portal: AppPortal.school)),
+      GoRoute(path: '/login/coaching', builder: (_, __) => const LoginPage(portal: AppPortal.coaching)),
       GoRoute(path: '/home', builder: (_, __) => const HomeShell()),
       ShellRoute(
         builder: (_, __, child) => SchoolStudentShell(child: child),
@@ -159,6 +190,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/content', builder: (_, __) => const ContentStudioPage()),
       GoRoute(path: '/content/explore', builder: (_, __) => const ExploreCoursesPage()),
       GoRoute(path: '/content/learning', builder: (_, __) => const MyLearningPage()),
+      GoRoute(path: '/lms/content-library', builder: (_, __) => const ContentLibraryPage()),
+      GoRoute(path: '/lms/content-library/upload', builder: (_, __) => const ContentLibraryUploadPage()),
+      GoRoute(path: '/lms/plans', builder: (_, __) => const LearningPlansPage()),
+      GoRoute(path: '/lms/assignments', builder: (_, __) => const LearningAssignmentsPage()),
+      GoRoute(
+        path: '/lms/play/:id',
+        builder: (_, state) => LmsLibraryPlayerPage(
+          contentLibraryId: state.pathParameters['id']!,
+          title: state.extra is String ? state.extra as String : null,
+        ),
+      ),
       GoRoute(
         path: '/content/course/:id/manage',
         builder: (_, state) => CatalogCoursePage(courseId: state.pathParameters['id']!, manage: true),
@@ -275,7 +317,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/school/manage/class-time', builder: (_, __) => const ClassTimetablePage()),
           GoRoute(path: '/school/manage/classes/dashboard', builder: (_, __) => const ClassesDashboardPage()),
           GoRoute(path: '/school/manage/classes/manage', builder: (_, __) => const ManageClassesPage()),
-          GoRoute(path: '/school/manage/batches', builder: (_, __) => const CoachingBatchesPage()),
           GoRoute(path: '/school/manage/classes/sections', builder: (_, __) => const ClassesSectionsPage()),
           GoRoute(path: '/school/manage/navigation-menus', builder: (_, __) => const SchoolNavigationMenusPage()),
           GoRoute(path: '/school/manage/classes/subjects', builder: (_, __) => const ClassesSubjectsPage()),
@@ -385,25 +426,6 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-bool _isCoachingOnlyPath(String location) {
-  if (location == '/menu/settings' || location.startsWith('/menu/helpdesk')) return false;
-  return location == '/home' ||
-      location.startsWith('/course') ||
-      location.startsWith('/live') ||
-      location.startsWith('/quiz') ||
-      location.startsWith('/menus') ||
-      location.startsWith('/menu/') ||
-      location.startsWith('/tests') ||
-      location.startsWith('/school/manage');
-}
-
-bool _isSchoolStudentOnlyPath(String location) {
-  return location.startsWith('/school/student') ||
-      location.startsWith('/school/manage') ||
-      location == '/homework' ||
-      location == '/events';
-}
-
 class FairylandApp extends ConsumerWidget {
   const FairylandApp({super.key});
 
@@ -431,7 +453,7 @@ class _SplashPageState extends ConsumerState<SplashPage> {
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(seconds: 2), () {
+    Future.microtask(() {
       if (!mounted) return;
       ref.read(sessionProvider).markReady();
     });

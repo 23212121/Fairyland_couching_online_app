@@ -37,7 +37,8 @@ public final class AcademicDtos {
       Integer liveClassesPerWeek,
       Integer lectureCount,
       String durationLabel,
-      String teacherDisplayName) {}
+      String teacherDisplayName,
+      UUID catalogSectionId) {}
 
   public record PricingPlanRequest(
       String name,
@@ -233,6 +234,7 @@ public final class AcademicDtos {
       String className,
       String sectionName,
       String subjectCode,
+      UUID catalogSectionId,
       String libraryGroup,
       List<PricingPlanView> plans,
       String bannerUrl,

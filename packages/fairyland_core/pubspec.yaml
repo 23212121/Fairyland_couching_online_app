@@ -1,0 +1,15 @@
+name: fairyland_core
+description: Shared API, session, and utilities for Fairyland Flutter apps (not UI).
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.7.0
+  flutter_riverpod: ^2.6.1
+  flutter_secure_storage: ^9.2.4
+  shared_preferences: ^2.3.4

@@ -45,6 +45,7 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
   List<Map<String, dynamic>> catalogSubjects = [];
   List<Map<String, dynamic>> catalogCourses = [];
   List<Map<String, dynamic>> courseChapters = [];
+  List<Map<String, dynamic>> subjectChapters = [];
   bool loadingBatches = false;
   bool loadingChapters = false;
   bool syncingFolders = false;
@@ -125,9 +126,9 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
       catalogRows = List<Map<String, dynamic>>.from(results[1] as List);
       final years = catalogRows.map((c) => c['academicYear']?.toString()).whereType<String>().toSet().toList()..sort();
       var loadedTree = results[0] as VideoLibraryTree;
-      if (loadedTree.classMenus.isEmpty && catalogRows.isNotEmpty) {
+      if (catalogRows.isNotEmpty && _videoFoldersMissingForCatalog(loadedTree, catalogRows)) {
         try {
-          await VideoLibrarySync.syncFromCatalog(api);
+          await VideoLibrarySync.syncFromCatalog(api, academicYear: session.academicYear);
           loadedTree = await VideoLibraryTree.load(api);
         } catch (_) {}
       }
@@ -156,6 +157,9 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
       if (session.catalogCourseId != null) {
         await _loadCatalogChapters(session.catalogCourseId!);
       }
+      if (session.catalogSubjectId != null) {
+        await _loadSubjectChapters(session.catalogSubjectId!);
+      }
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -168,6 +172,22 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
   List<String> get _years {
     final y = catalogClasses.map((c) => c['academicYear']?.toString()).whereType<String>().toSet().toList()..sort();
     return y;
+  }
+
+  bool _videoFoldersMissingForCatalog(VideoLibraryTree tree, List<Map<String, dynamic>> programs) {
+    if (programs.isEmpty) return false;
+    for (final p in programs) {
+      final cid = p['id']?.toString();
+      final name = p['name']?.toString().toLowerCase() ?? '';
+      if (cid == null || cid.isEmpty) continue;
+      final found = tree.classMenus.any((m) {
+        final route = _menuRoute(m) ?? '';
+        if (route.contains(cid)) return true;
+        return m['name']?.toString().toLowerCase() == name;
+      });
+      if (!found) return true;
+    }
+    return false;
   }
 
   List<Map<String, dynamic>> get _programsVisible {
@@ -218,24 +238,44 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
     }
   }
 
-  void _onClassFolderChanged(UploadVideoSession session, String? classMenuId) {
-    session.classMenuId = classMenuId;
-    session.sectionMenuId = null;
-    session.subjectMenuId = null;
-    session.subjectSubfolderMenuId = null;
-    session.catalogSectionId = null;
-    session.catalogSubjectId = null;
-    _applyCatalogIdsFromMenus(session);
-    if (session.catalogClassId != null) {
-      _loadCatalogSections(session.catalogClassId!);
+  String? _classMenuIdForSection(String? sectionMenuId) {
+    if (sectionMenuId == null || tree == null) return null;
+    for (final c in tree!.classMenus) {
+      final classMenuId = c['id']?.toString();
+      if (classMenuId == null) continue;
+      if (tree!.sectionsFor(classMenuId).any((s) => s['id']?.toString() == sectionMenuId)) {
+        return classMenuId;
+      }
     }
+    return null;
+  }
+
+  /// Batches across all video library classes (no separate class picker).
+  List<({String sectionId, String label})> _batchDropdownOptions(VideoLibraryTree? t) {
+    if (t == null) return [];
+    final out = <({String sectionId, String label})>[];
+    for (final c in t.classMenus) {
+      final classMenuId = c['id']?.toString();
+      final classLabel = c['name']?.toString() ?? 'Class';
+      if (classMenuId == null) continue;
+      for (final s in t.sectionsFor(classMenuId)) {
+        final sid = s['id']?.toString();
+        if (sid == null) continue;
+        final secName = s['name']?.toString() ?? 'Batch';
+        out.add((sectionId: sid, label: '$classLabel — $secName'));
+      }
+    }
+    return out;
   }
 
   Future<void> _onBatchFolderChanged(UploadVideoSession session, String? sectionMenuId) async {
     session.sectionMenuId = sectionMenuId;
+    session.classMenuId = _classMenuIdForSection(sectionMenuId);
     session.subjectMenuId = null;
     session.subjectSubfolderMenuId = null;
     session.catalogSubjectId = null;
+    session.catalogChapterId = null;
+    subjectChapters = [];
     _applyCatalogIdsFromMenus(session);
     await _refreshSubjectsForBatch(session);
     final subs = tree?.subjectsFor(sectionMenuId) ?? [];
@@ -382,13 +422,46 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
     }
   }
 
+  Future<void> _loadSubjectChapters(String subjectId) async {
+    setState(() => loadingChapters = true);
+    try {
+      for (final s in catalogSubjects) {
+        if (s['id']?.toString() != subjectId) continue;
+        final embedded = s['chapters'];
+        if (embedded is List && embedded.isNotEmpty) {
+          if (!mounted) return;
+          setState(() {
+            subjectChapters = embedded.whereType<Map<String, dynamic>>().toList();
+            loadingChapters = false;
+          });
+          return;
+        }
+        break;
+      }
+      final rows = await ref.read(apiProvider).classCatalogSubjectChapters(subjectId);
+      if (!mounted) return;
+      setState(() {
+        subjectChapters = rows;
+        loadingChapters = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        subjectChapters = [];
+        loadingChapters = false;
+      });
+    }
+  }
+
   Future<void> _syncVideoFolders() async {
     setState(() => syncingFolders = true);
     try {
-      final n = await VideoLibrarySync.syncFromCatalog(ref.read(apiProvider));
+      final session = ref.read(uploadVideoSessionProvider);
+      final n = await VideoLibrarySync.syncFromCatalog(
+        ref.read(apiProvider),
+        academicYear: session.academicYear,
+      );
       final loaded = await VideoLibraryTree.load(ref.read(apiProvider));
       if (!mounted) return;
-      final session = ref.read(uploadVideoSessionProvider);
       _syncMenuFoldersFromCatalog(session);
       setState(() {
         tree = loaded;
@@ -484,6 +557,8 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
   void _onCatalogSubjectSelected(UploadVideoSession session, String? subjectId) {
     if (subjectId == null) return;
     session.catalogSubjectId = subjectId;
+    session.catalogChapterId = null;
+    subjectChapters = [];
     String name = '';
     for (final s in catalogSubjects) {
       if (s['id']?.toString() == subjectId) {
@@ -600,10 +675,9 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
     if (_topicCtrl.text.trim().isEmpty) errs.add('Topic is required.');
     if (_topicCtrl.text.trim().length > _titleMax) errs.add('Topic is too long.');
     if (_descCtrl.text.trim().length > _descMax) errs.add('Description is too long.');
-    if (publish && s.classMenuId == null) errs.add('Select class folder.');
     if (publish && s.sectionMenuId == null) errs.add('Select batch.');
     if (_targetMenuId == null) {
-      errs.add('Select class folder and batch (sync folders if the lists are empty).');
+      errs.add('Select a batch (sync folders from programs if the list is empty).');
     }
     if (tree != null && s.subjectMenuId != null) {
       final nested = tree!.subfoldersFor(s.subjectMenuId);
@@ -632,8 +706,8 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
         showMessage(
           context,
           tree?.classMenus.isEmpty ?? true
-              ? 'Sync video folders from programs, then select class folder and batch.'
-              : 'Select class folder and batch.',
+              ? 'Sync video folders from programs, then select a batch.'
+              : 'Select a batch.',
         );
       }
       return;
@@ -1053,12 +1127,9 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
 
   Widget _detailsCard(UploadVideoSession session) {
     final t = tree;
-    final classMenuValue = t?.classMenus.any((m) => m['id']?.toString() == session.classMenuId) == true
-        ? session.classMenuId
-        : null;
-    final batchMenus = t?.sectionsFor(session.classMenuId) ?? [];
+    final batchOptions = _batchDropdownOptions(t);
     final batchMenuValue =
-        batchMenus.any((m) => m['id']?.toString() == session.sectionMenuId) ? session.sectionMenuId : null;
+        batchOptions.any((o) => o.sectionId == session.sectionMenuId) ? session.sectionMenuId : null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -1090,91 +1161,87 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
               ),
             ],
             const SizedBox(height: 16),
-            LayoutBuilder(
-              builder: (context, c) {
-                final stack = c.maxWidth < 640;
-                final classField = DropdownButtonFormField<String>(
-                  value: classMenuValue,
-                  decoration: const InputDecoration(
-                    labelText: 'Class folder',
-                    border: OutlineInputBorder(),
-                    helperText: 'Video library class',
-                  ),
-                  items: [
-                    for (final row in t?.classMenus ?? [])
-                      DropdownMenuItem(value: row['id']?.toString(), child: Text(row['name']?.toString() ?? '')),
-                  ],
-                  onChanged: (v) => setState(() => _onClassFolderChanged(session, v)),
-                );
-                final batchField = DropdownButtonFormField<String>(
-                  value: batchMenuValue,
-                  decoration: InputDecoration(
-                    labelText: 'Batch',
-                    border: const OutlineInputBorder(),
-                    helperText: session.classMenuId == null
-                        ? 'Choose class folder first'
-                        : batchMenus.isEmpty
-                            ? 'No batches — sync folders or add under Coaching → Batches'
-                            : 'Batch / section in the library',
-                  ),
-                  items: [
-                    for (final row in batchMenus)
-                      DropdownMenuItem(value: row['id']?.toString(), child: Text(row['name']?.toString() ?? '')),
-                  ],
-                  onChanged: session.classMenuId == null || batchMenus.isEmpty
-                      ? null
-                      : (v) async {
-                          await _onBatchFolderChanged(session, v);
-                          if (mounted) setState(() {});
-                        },
-                );
-                if (stack) {
-                  return Column(children: [classField, const SizedBox(height: 12), batchField]);
-                }
-                return Row(children: [Expanded(child: classField), const SizedBox(width: 12), Expanded(child: batchField)]);
-              },
+            DropdownButtonFormField<String>(
+              value: batchMenuValue,
+              decoration: InputDecoration(
+                labelText: 'Batch',
+                border: const OutlineInputBorder(),
+                helperText: batchOptions.isEmpty
+                    ? 'No batches — tap Sync folders from programs or add batches under Coaching → Batches'
+                    : 'Pick batch / section (class name is shown in the label)',
+              ),
+              items: [
+                for (final opt in batchOptions)
+                  DropdownMenuItem(value: opt.sectionId, child: Text(opt.label)),
+              ],
+              onChanged: batchOptions.isEmpty
+                  ? null
+                  : (v) async {
+                      await _onBatchFolderChanged(session, v);
+                      if (mounted) setState(() {});
+                    },
             ),
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, c) {
                 final stack = c.maxWidth < 640;
-                final courseField = DropdownButtonFormField<String>(
-                  value: session.catalogCourseId,
-                  decoration: const InputDecoration(
-                    labelText: 'Catalog course',
-                    border: OutlineInputBorder(),
-                    helperText: 'Optional',
+                final subjectValue = catalogSubjects.any((s) => s['id']?.toString() == session.catalogSubjectId)
+                    ? session.catalogSubjectId
+                    : null;
+                final subjectField = DropdownButtonFormField<String?>(
+                  value: subjectValue,
+                  decoration: InputDecoration(
+                    labelText: 'Subject',
+                    border: const OutlineInputBorder(),
+                    helperText: catalogSubjects.isEmpty
+                        ? 'Choose a batch — subjects come from that program / batch'
+                        : 'e.g. History, Geography',
                   ),
                   items: [
-                    for (final row in catalogCourses)
-                      DropdownMenuItem(value: row['id']?.toString(), child: Text(row['title']?.toString() ?? 'Course')),
+                    for (final row in catalogSubjects)
+                      DropdownMenuItem(
+                        value: row['id']?.toString(),
+                        child: Text(row['subjectName']?.toString() ?? 'Subject'),
+                      ),
                   ],
-                  onChanged: (v) {
-                    setState(() {
-                      session.catalogCourseId = v;
-                      session.catalogChapterId = null;
-                      courseChapters = [];
-                    });
-                    if (v != null) _loadCatalogChapters(v);
-                  },
+                  onChanged: catalogSubjects.isEmpty
+                      ? null
+                      : (v) async {
+                          if (v == null) {
+                            setState(() {
+                              session.catalogSubjectId = null;
+                              session.catalogChapterId = null;
+                              subjectChapters = [];
+                            });
+                            return;
+                          }
+                          _onCatalogSubjectSelected(session, v);
+                          await _loadSubjectChapters(v);
+                          if (mounted) setState(() {});
+                        },
                 );
-                final chapterField = DropdownButtonFormField<String>(
-                  value: session.catalogChapterId,
+                final chapterRows = subjectChapters.isNotEmpty ? subjectChapters : courseChapters;
+                final chapterField = DropdownButtonFormField<String?>(
+                  value: chapterRows.any((r) => r['id']?.toString() == session.catalogChapterId) ? session.catalogChapterId : null,
                   decoration: InputDecoration(
                     labelText: 'Chapter',
                     border: const OutlineInputBorder(),
-                    helperText: loadingChapters ? 'Loading chapters…' : 'Optional — after catalog course',
+                    helperText: loadingChapters
+                        ? 'Loading chapters…'
+                        : chapterRows.isEmpty
+                            ? 'Add chapters when you create the subject (Coaching → Batches → Subjects)'
+                            : 'Pick the chapter this video belongs to',
                   ),
                   items: [
-                    for (final row in courseChapters)
+                    for (final row in chapterRows)
                       DropdownMenuItem(value: row['id']?.toString(), child: Text(row['title']?.toString() ?? 'Chapter')),
                   ],
-                  onChanged: courseChapters.isEmpty ? null : (v) => setState(() => session.catalogChapterId = v),
+                  onChanged: chapterRows.isEmpty ? null : (v) => setState(() => session.catalogChapterId = v),
                 );
                 if (stack) {
-                  return Column(children: [courseField, const SizedBox(height: 12), chapterField]);
+                  return Column(children: [subjectField, const SizedBox(height: 12), chapterField]);
                 }
-                return Row(children: [Expanded(child: courseField), const SizedBox(width: 12), Expanded(child: chapterField)]);
+                return Row(children: [Expanded(child: subjectField), const SizedBox(width: 12), Expanded(child: chapterField)]);
               },
             ),
             const SizedBox(height: 12),

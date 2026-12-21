@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../api.dart';
 import '../../format.dart';
 import '../../session.dart';
+import '../../theme/coach_layout.dart';
 import '../../widgets.dart';
 import '../../widgets/profile_menu_button.dart';
 import '../../widgets/sidebar_toggle_button.dart';
@@ -53,8 +54,8 @@ class _SchoolStudentShellState extends ConsumerState<SchoolStudentShell> {
       return const Scaffold(body: EmptyView(title: 'School student access only', detail: 'Sign in with a school student account.'));
     }
     final path = GoRouterState.of(context).uri.path;
-    final wide = MediaQuery.sizeOf(context).width >= 960;
-    final pinSideMenu = wide;
+    final pinSideMenu = CoachLayout.pinSidebar(context);
+    final compact = CoachLayout.compact(context);
     final title = SchoolStudentNav.titleFor(path);
     final tabIndex = () {
       if (path == '/school/student') return 0;
@@ -65,7 +66,12 @@ class _SchoolStudentShellState extends ConsumerState<SchoolStudentShell> {
     }();
     return Scaffold(
       backgroundColor: SchoolTheme.pageBg,
-      drawer: pinSideMenu ? null : const Drawer(child: SchoolStudentNav()),
+      drawer: pinSideMenu
+          ? null
+          : Drawer(
+              width: CoachLayout.drawerWidth(context),
+              child: const SchoolStudentNav(),
+            ),
       appBar: AppBar(
         backgroundColor: SchoolTheme.header,
         foregroundColor: Colors.white,
@@ -113,16 +119,22 @@ class _SchoolStudentShellState extends ConsumerState<SchoolStudentShell> {
           Expanded(child: widget.child),
         ],
       ),
-      bottomNavigationBar: wide
+      bottomNavigationBar: pinSideMenu
           ? null
           : NavigationBar(
               selectedIndex: tabIndex,
+              height: CoachLayout.navHeight(context),
               backgroundColor: Colors.white,
               indicatorColor: SchoolTheme.tealLight.withValues(alpha: 0.35),
+              labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
               onDestinationSelected: (value) => context.go(_tabs[value].$1),
               destinations: [
                 for (final tab in _tabs)
-                  NavigationDestination(icon: Icon(tab.$3), selectedIcon: Icon(tab.$3, color: SchoolTheme.header), label: tab.$2),
+                  NavigationDestination(
+                    icon: Icon(tab.$3, size: compact ? 22 : 24),
+                    selectedIcon: Icon(tab.$3, color: SchoolTheme.header, size: compact ? 22 : 24),
+                    label: tab.$2,
+                  ),
               ],
             ),
     );

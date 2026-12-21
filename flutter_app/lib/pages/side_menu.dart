@@ -35,6 +35,9 @@ class SideMenu extends ConsumerStatefulWidget {
 
   static const items = <_MenuItem>[
     _MenuItem('Content & Videos', Icons.video_library_outlined, '/content'),
+    _MenuItem('Content library', Icons.inventory_2_outlined, '/lms/content-library'),
+    _MenuItem('Learning plans', Icons.route_outlined, '/lms/plans'),
+    _MenuItem('Assignments', Icons.assignment_turned_in_outlined, '/lms/assignments'),
     _MenuItem('Explore Courses', Icons.explore_outlined, '/content/explore'),
     _MenuItem('My Learning', Icons.menu_book_outlined, '/content/learning'),
     _MenuItem('Watch videos', Icons.play_circle_outline, '/menu/videos'),
@@ -95,6 +98,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     String? keyFor(String path) {
       return switch (path) {
         '/content' => 'content_studio',
+        '/lms/content-library' => 'content_library',
+        '/lms/plans' => 'learning_plans',
+        '/lms/assignments' => 'learning_assignments',
         '/content/explore' => 'explore_courses',
         '/content/learning' => 'my_learning',
         '/menu/videos' => 'watch_videos',
@@ -126,6 +132,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       if (isAdmin(session.role)) return true;
       const teacher = {
         'content_studio',
+        'content_library',
+        'learning_plans',
+        'learning_assignments',
         'watch_videos',
         'upload_video',
         'upload',
@@ -267,15 +276,6 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 ],
               )
             else ...[
-              if (canSchoolDashboard(session.role) && (isAdmin(session.role) || on('school_manage')))
-                _SchoolMenu(
-                  admin: isAdmin(session.role),
-                  currentPath: location,
-                  pinnedRail: widget.pinnedRail,
-                  collapsed: collapsed,
-                  showHrm: (isAdmin(session.role) || session.role == 'TEACHER') && (isAdmin(session.role) || on('hrm')),
-                  showHrmAdmin: isAdmin(session.role) && (on('hrm_manage') || on('leave_admin_override')),
-                ),
               if (visible.isNotEmpty)
                 _CoachingMenu(
                   items: visible,
@@ -341,7 +341,7 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
 
   Future<void> load() async {
     try {
-      final loaded = menuTree(await ref.read(apiProvider).menuOptions());
+      final loaded = menuTree(menusForStudyPicker(await ref.read(apiProvider).menuOptions()));
       if (!mounted) return;
       setState(() => rows = loaded);
       _expandAncestorsOfCurrent();
@@ -644,7 +644,7 @@ class _CoachingMenu extends ConsumerWidget {
               label: 'Batches',
               dense: true,
               nested: true,
-              selected: currentPath.startsWith('/coaching/batches') || currentPath.startsWith('/school/manage/batches'),
+              selected: currentPath.startsWith('/coaching/batches'),
               onTap: () => _go(context, '/coaching/batches'),
             ),
           ),

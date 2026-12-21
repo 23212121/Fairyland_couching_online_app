@@ -171,8 +171,13 @@ bool isSchoolStudent(String? role, [String? studentType]) =>
 bool isCoachingStudent(String? role, [String? studentType]) =>
     role == 'STUDENT' && studentType != 'SCHOOL';
 
-/// Landing page after sign-in.
-String signedInHomePath(String? role, [String? studentType]) {
+/// Landing page after sign-in (uses [activePortal] when set: `school` or `coaching`).
+String signedInHomePath(String? role, [String? studentType, String? activePortal]) {
+  if (activePortal == 'school') {
+    if (isSchoolStudent(role, studentType)) return '/school/student';
+    return '/school/manage/dashboard';
+  }
+  if (activePortal == 'coaching') return '/home';
   if (isSchoolStudent(role, studentType)) return '/school/student';
   return '/home';
 }
@@ -249,6 +254,27 @@ String videoQualityLabel({String? fileName, String? contentType, num? sizeBytes}
   }
   if (sizeBytes != null) parts.add(formatBytes(sizeBytes));
   return parts.isEmpty ? 'Video' : parts.join(' · ');
+}
+
+const _systemMenuClassTags = {'VIDEO_LIBRARY', 'SCHOOL_NAV'};
+
+/// Study menus / sidebar admin tree — hide video-library class folders and school nav roots.
+List<Map<String, dynamic>> menusForStudyPicker(List<Map<String, dynamic>> all) {
+  final byId = <String, Map<String, dynamic>>{for (final m in all) m['id'].toString(): m};
+  bool excluded(String id) {
+    var cur = id;
+    for (var depth = 0; depth < 12; depth++) {
+      final row = byId[cur];
+      if (row == null) return false;
+      final tag = row['className']?.toString().toUpperCase() ?? '';
+      if (_systemMenuClassTags.contains(tag)) return true;
+      final parent = row['parentId']?.toString();
+      if (parent == null || parent.isEmpty) return false;
+      cur = parent;
+    }
+    return false;
+  }
+  return all.where((m) => !excluded(m['id'].toString())).toList();
 }
 
 List<Map<String, dynamic>> menuTree(List<Map<String, dynamic>> menus) {

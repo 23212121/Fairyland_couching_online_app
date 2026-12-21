@@ -92,7 +92,9 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
     });
     try {
       final api = ref.read(apiProvider);
-      final rows = seeAll ? menuTree(await api.menuOptions()) : await api.menus(parentId: parentId);
+      final rows = seeAll
+          ? menuTree(menusForStudyPicker(await api.menuOptions()))
+          : await api.menus(parentId: parentId);
       final nextId = seeAll
           ? (selectId ?? (rows.any((row) => row['id'] == selectedId) ? selectedId : null))
           : selectId;

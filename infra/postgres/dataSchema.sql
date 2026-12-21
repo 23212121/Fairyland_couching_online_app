@@ -2,7 +2,7 @@
 -- Demo INSERT data for tables defined in schema.sql (school + student management focus).
 -- Safe to re-run: removes prior rows tagged with demo emails / demo class codes first.
 --
--- All @demo.fairyland.local logins use password: password
+-- Demo logins (demo.*@fairyland.local): password Admin@12345 (same BCrypt as seeded super admin)
 -- (BCrypt strength 10, compatible with Spring Security BCryptPasswordEncoder)
 --
 -- Fresh database (Docker):
@@ -16,8 +16,8 @@
 
 \set ON_ERROR_STOP on
 
--- BCrypt hash for plaintext password "password"
-\set demo_pwd_hash '$2a$10$dXJ3SW6G7P50lGmMkkmwe.20cQQubk3.BHrR5rZ2/0Q.5b.J.K.Si'
+-- BCrypt hash for plaintext password "Admin@12345" (Spring BCrypt strength 10)
+\set demo_pwd_hash '$2a$10$VgoSpoIAesmmkPsW.cudROeLLYH7X/EDD4REso8tKR8X2sBgtC0yi'
 
 BEGIN;
 

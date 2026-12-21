@@ -26,12 +26,18 @@ public class EnrollmentListener {
   private static final Logger log = LoggerFactory.getLogger(EnrollmentListener.class);
   private final EnrollmentRepository enrollments;
   private final CourseRepository courses;
+  private final ClassCatalogService classCatalog;
   private final ObjectMapper objectMapper;
 
   @Autowired
-  public EnrollmentListener(EnrollmentRepository enrollments, CourseRepository courses, ObjectMapper objectMapper) {
+  public EnrollmentListener(
+      EnrollmentRepository enrollments,
+      CourseRepository courses,
+      ClassCatalogService classCatalog,
+      ObjectMapper objectMapper) {
     this.enrollments = enrollments;
     this.courses = courses;
+    this.classCatalog = classCatalog;
     this.objectMapper = objectMapper;
   }
 
@@ -60,6 +66,14 @@ public class EnrollmentListener {
       enrollment.setStatus("ACTIVE");
       enrollment.setActivatedAt(activatedAt);
       enrollments.save(enrollment);
+      if (course.getCatalogSectionId() != null) {
+        try {
+          classCatalog.enrollStudentAfterOnlinePurchase(course.getCatalogSectionId(), event.studentId());
+        } catch (RuntimeException ex) {
+          log.warn("Could not auto-enroll student {} into batch {} after payment: {}",
+              event.studentId(), course.getCatalogSectionId(), ex.getMessage());
+        }
+      }
       return;
     }
     Enrollment enrollment = new Enrollment();
@@ -73,6 +87,14 @@ public class EnrollmentListener {
       enrollments.saveAndFlush(enrollment);
     } catch (DataIntegrityViolationException ex) {
       log.info("Enrollment already exists for payment {}", event.paymentId());
+    }
+    if (course.getCatalogSectionId() != null) {
+      try {
+        classCatalog.enrollStudentAfterOnlinePurchase(course.getCatalogSectionId(), event.studentId());
+      } catch (RuntimeException ex) {
+        log.warn("Could not auto-enroll student {} into batch {} after payment: {}",
+            event.studentId(), course.getCatalogSectionId(), ex.getMessage());
+      }
     }
   }
 

@@ -40,6 +40,8 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class MenuService {
   public static final String PORTAL_VIDEO_MENU_NAME = "Portal videos";
+  /** Folders for video upload / school sidebar — not shown in Study menus picker. */
+  private static final Set<String> SYSTEM_MENU_CLASS_TAGS = Set.of("VIDEO_LIBRARY", "SCHOOL_NAV");
   private static final int MAX_DEPTH = 8;
   private static final Set<String> IMAGES = Set.of("jpg", "jpeg", "png", "gif", "webp");
   private static final Set<String> FILES = Set.of("pdf", "mp4", "mov", "webm", "mkv", "avi", "m4v", "doc", "docx", "ppt", "pptx", "txt");
@@ -79,6 +81,7 @@ public class MenuService {
 
   public List<MenuResponse> options() {
     return menus.findAll().stream()
+        .filter(menu -> !isSystemMenuTree(menu))
         .sorted(Comparator.comparing(AppMenu::getPathLabel, String.CASE_INSENSITIVE_ORDER))
         .map(this::toResponse)
         .toList();
@@ -343,7 +346,30 @@ public class MenuService {
     List<AppMenu> rows = parentId == null
         ? menus.findByParentIdIsNullOrderBySortOrderAscNameAsc()
         : menus.findByParentIdOrderBySortOrderAscNameAsc(parentId);
-    return rows.stream().map(this::toResponse).toList();
+    return rows.stream()
+        .filter(menu -> parentId != null || !isSystemMenuTree(menu))
+        .map(this::toResponse)
+        .toList();
+  }
+
+  /** Menus tagged VIDEO_LIBRARY / SCHOOL_NAV (and their descendants) are for upload/school nav only. */
+  private boolean isSystemMenuTree(AppMenu menu) {
+    AppMenu cursor = menu;
+    for (int guard = 0; cursor != null && guard < MAX_DEPTH + 1; guard++) {
+      String tag = cursor.getClassName();
+      if (tag != null && !tag.isBlank()) {
+        String normalized = tag.trim().toUpperCase(Locale.ROOT);
+        if (SYSTEM_MENU_CLASS_TAGS.contains(normalized)) {
+          return true;
+        }
+      }
+      UUID parentId = cursor.getParentId();
+      if (parentId == null) {
+        return false;
+      }
+      cursor = menus.findById(parentId).orElse(null);
+    }
+    return false;
   }
 
   private List<MenuFileResponse> fileResponses(UUID menuId) {

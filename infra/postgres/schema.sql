@@ -1011,6 +1011,16 @@ CREATE SEQUENCE IF NOT EXISTS school_grade_subject_public_id_seq START 1;
 CREATE UNIQUE INDEX IF NOT EXISTS school_grade_subjects_public_id_uk ON school_grade_subjects (public_id) WHERE public_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS school_grade_subjects_code_uk ON school_grade_subjects (subject_code) WHERE subject_code IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS school_grade_subject_chapters (
+  id uuid PRIMARY KEY,
+  subject_id uuid NOT NULL REFERENCES school_grade_subjects (id) ON DELETE CASCADE,
+  title varchar(255) NOT NULL,
+  sort_order integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS school_grade_subject_chapters_subject_idx ON school_grade_subject_chapters (subject_id, sort_order);
+
 CREATE TABLE IF NOT EXISTS school_section_subject_teachers (
   id uuid PRIMARY KEY,
   section_id uuid NOT NULL,
@@ -1030,6 +1040,19 @@ CREATE TABLE IF NOT EXISTS school_section_enrollments (
 );
 
 CREATE INDEX IF NOT EXISTS school_section_enrollments_student_idx ON school_section_enrollments (student_user_id);
+
+CREATE TABLE IF NOT EXISTS school_section_teachers (
+  id uuid PRIMARY KEY,
+  section_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  CONSTRAINT school_section_teachers_uk UNIQUE (section_id, teacher_id)
+);
+
+CREATE INDEX IF NOT EXISTS school_section_teachers_section_idx ON school_section_teachers (section_id);
+CREATE INDEX IF NOT EXISTS school_section_teachers_teacher_idx ON school_section_teachers (teacher_id);
+
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS catalog_section_id uuid;
+CREATE INDEX IF NOT EXISTS courses_catalog_section_idx ON courses (catalog_section_id);
 
 CREATE TABLE IF NOT EXISTS school_student_subjects (
   id uuid PRIMARY KEY,
@@ -1293,6 +1316,111 @@ CREATE TABLE IF NOT EXISTS lesson_progress (
   updated_at timestamptz NOT NULL,
   CONSTRAINT lesson_progress_student_uk UNIQUE (lesson_id, student_id)
 );
+
+-- LMS: central content library (draft → approved → published via assignments)
+CREATE TABLE IF NOT EXISTS content_library (
+  id uuid PRIMARY KEY,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  content_type varchar(24) NOT NULL,
+  catalog_subject_id uuid,
+  topic_label varchar(200),
+  object_key varchar(700) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  file_name varchar(500) NOT NULL,
+  content_mime varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  duration_seconds integer,
+  status varchar(24) NOT NULL DEFAULT 'DRAFT',
+  uploaded_by uuid NOT NULL,
+  approved_by uuid,
+  approved_at timestamptz,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT content_library_status_check CHECK (status IN ('DRAFT', 'APPROVED', 'ARCHIVED'))
+);
+
+CREATE INDEX IF NOT EXISTS content_library_status_idx ON content_library (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS content_library_subject_idx ON content_library (catalog_subject_id);
+
+CREATE TABLE IF NOT EXISTS learning_plans (
+  id uuid PRIMARY KEY,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  catalog_subject_id uuid,
+  catalog_course_id uuid,
+  status varchar(24) NOT NULL DEFAULT 'DRAFT',
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT learning_plans_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED'))
+);
+
+CREATE TABLE IF NOT EXISTS learning_plan_items (
+  id uuid PRIMARY KEY,
+  plan_id uuid NOT NULL REFERENCES learning_plans (id) ON DELETE CASCADE,
+  sequence_no integer NOT NULL,
+  content_library_id uuid REFERENCES content_library (id),
+  course_lesson_id uuid,
+  item_type varchar(24) NOT NULL,
+  title varchar(255) NOT NULL,
+  mandatory boolean NOT NULL DEFAULT true,
+  available_from timestamptz,
+  available_until timestamptz,
+  CONSTRAINT learning_plan_items_type_check CHECK (item_type IN ('VIDEO', 'PDF', 'NOTES', 'TEST', 'ASSIGNMENT', 'LIVE', 'EXTERNAL'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS learning_plan_items_plan_seq_uk ON learning_plan_items (plan_id, sequence_no);
+
+CREATE TABLE IF NOT EXISTS learning_assignments (
+  id uuid PRIMARY KEY,
+  plan_id uuid NOT NULL REFERENCES learning_plans (id),
+  title varchar(255) NOT NULL,
+  section_id uuid,
+  course_id uuid,
+  status varchar(24) NOT NULL DEFAULT 'DRAFT',
+  start_at timestamptz,
+  end_at timestamptz,
+  created_by uuid NOT NULL,
+  published_at timestamptz,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT learning_assignments_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED'))
+);
+
+CREATE INDEX IF NOT EXISTS learning_assignments_section_idx ON learning_assignments (section_id, status);
+
+CREATE TABLE IF NOT EXISTS learning_assignment_teachers (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES learning_assignments (id) ON DELETE CASCADE,
+  teacher_id uuid NOT NULL,
+  CONSTRAINT learning_assignment_teachers_uk UNIQUE (assignment_id, teacher_id)
+);
+
+CREATE TABLE IF NOT EXISTS learning_assignment_students (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES learning_assignments (id) ON DELETE CASCADE,
+  student_user_id uuid NOT NULL,
+  CONSTRAINT learning_assignment_students_uk UNIQUE (assignment_id, student_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS student_content_progress (
+  id uuid PRIMARY KEY,
+  content_library_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  position_seconds integer NOT NULL DEFAULT 0,
+  watched_seconds integer NOT NULL DEFAULT 0,
+  completion_percent integer NOT NULL DEFAULT 0,
+  completed boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT student_content_progress_uk UNIQUE (content_library_id, student_id)
+);
+
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS upload_target varchar(24) NOT NULL DEFAULT 'MENU';
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS content_library_id uuid;
+ALTER TABLE video_upload_sessions ALTER COLUMN menu_id DROP NOT NULL;
+ALTER TABLE course_lessons ADD COLUMN IF NOT EXISTS content_library_id uuid;
 
 SELECT refresh_schema_columns();
 

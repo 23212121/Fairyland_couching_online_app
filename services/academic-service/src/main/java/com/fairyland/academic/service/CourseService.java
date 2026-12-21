@@ -345,6 +345,9 @@ public class CourseService {
     if (request.teacherDisplayName() != null || creating) {
       course.setTeacherDisplayName(clean(request.teacherDisplayName()));
     }
+    if (request.catalogSectionId() != null || creating) {
+      course.setCatalogSectionId(request.catalogSectionId());
+    }
   }
 
   private void replacePlans(Course course, UpsertCourseRequest request) {
@@ -610,6 +613,7 @@ public class CourseService {
         course.getClassName(),
         course.getSectionName(),
         course.getSubjectCode(),
+        course.getCatalogSectionId(),
         card.libraryGroup(),
         card.plans(),
         card.bannerUrl(),

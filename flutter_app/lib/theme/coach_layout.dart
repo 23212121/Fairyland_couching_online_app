@@ -54,4 +54,18 @@ abstract final class CoachLayout {
   static double toolbarHeight(BuildContext context) => isPhone(context) ? 52 : kToolbarHeight;
 
   static double navHeight(BuildContext context) => isPhone(context) ? 64 : 72;
+
+  /// Dialogs and sheets on phones use nearly full width.
+  static double dialogMaxWidth(BuildContext context) {
+    final w = widthOf(context) - 32;
+    return w.clamp(280, 480);
+  }
+
+  static double portalTitleSize(BuildContext context) => isPhone(context) ? 22 : 28;
+
+  static double portalLogoHeight(BuildContext context) => isPhone(context) ? 64 : 80;
+
+  static EdgeInsets portalScreenPadding(BuildContext context) {
+    return EdgeInsets.symmetric(horizontal: isPhone(context) ? 16 : 24, vertical: isPhone(context) ? 12 : 20);
+  }
 }

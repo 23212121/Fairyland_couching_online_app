@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../api.dart';
 import '../../../widgets.dart';
+import '../../../widgets/chapter_list_editor.dart';
 import 'classes_pages.dart';
 
 class ClassesSubjectsPage extends ConsumerStatefulWidget {
@@ -518,6 +519,27 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
               return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: teacher), Expanded(child: hours)]);
             },
           ),
+          if (s['chapters'] is List && (s['chapters'] as List).isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Chapters', style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final ch in s['chapters'] as List)
+                  if (ch is Map)
+                    Chip(
+                      label: Text(ch['title']?.toString() ?? 'Chapter'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+              ],
+            ),
+          ],
           if (catalogAdmin) ...[
           const SizedBox(height: 14),
           Row(
@@ -925,6 +947,8 @@ class _SubjectEditorDialogState extends ConsumerState<_SubjectEditorDialog> {
   List<Map<String, dynamic>> classSections = [];
   final Set<String> selectedSectionIds = {};
   bool loadingSections = false;
+  List<String> chapterNames = [];
+  bool loadingChapters = false;
 
   String _batchLabel(Map<String, dynamic> s) =>
       s['displayName']?.toString().trim().isNotEmpty == true
@@ -945,7 +969,41 @@ class _SubjectEditorDialogState extends ConsumerState<_SubjectEditorDialog> {
     teacherId = e?['defaultTeacherId']?.toString();
     type = (e?['subjectType']?.toString() ?? 'REGULAR').toUpperCase();
     compulsory = e?['compulsory'] != false;
+    _seedChaptersFrom(e);
     _loadSections();
+    if (widget.existing != null && chapterNames.isEmpty) {
+      _loadExistingChapters();
+    }
+  }
+
+  void _seedChaptersFrom(Map<String, dynamic>? row) {
+    final ch = row?['chapters'];
+    if (ch is! List) return;
+    for (final entry in ch) {
+      if (entry is Map) {
+        final title = entry['title']?.toString();
+        if (title != null && title.trim().isNotEmpty) chapterNames.add(title.trim());
+      }
+    }
+  }
+
+  Future<void> _loadExistingChapters() async {
+    final id = widget.existing?['id']?.toString();
+    if (id == null) return;
+    setState(() => loadingChapters = true);
+    try {
+      final rows = await ref.read(apiProvider).classCatalogSubjectChapters(id);
+      if (!mounted) return;
+      setState(() {
+        chapterNames = [
+          for (final row in rows)
+            if (row['title'] != null) row['title'].toString().trim(),
+        ];
+        loadingChapters = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => loadingChapters = false);
+    }
   }
 
   Future<void> _loadSections() async {
@@ -1160,6 +1218,17 @@ class _SubjectEditorDialogState extends ConsumerState<_SubjectEditorDialog> {
               const AppFormFieldGap(),
               AppTextField(label: 'Pass marks', controller: passCtrl, keyboardType: TextInputType.number),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compulsory'), value: compulsory, onChanged: (v) => setState(() => compulsory = v)),
+              const AppFormFieldGap(),
+              if (loadingChapters)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: LinearProgressIndicator(),
+                )
+              else
+                ChapterListEditor(
+                  chapters: chapterNames,
+                  onChanged: (next) => setState(() => chapterNames = next),
+                ),
             ],
           ),
         ),
@@ -1193,6 +1262,7 @@ class _SubjectEditorDialogState extends ConsumerState<_SubjectEditorDialog> {
             'passMarks': int.tryParse(passCtrl.text.trim()) ?? 33,
             'compulsory': compulsory,
             'sectionIds': selectedSectionIds.toList(),
+            'chapters': chapterNames,
           });
         },
       ),

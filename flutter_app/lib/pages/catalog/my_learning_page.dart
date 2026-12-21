@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api.dart';
+import '../../format.dart';
+import '../../session.dart';
 import '../../theme/student_coach_theme.dart';
 import '../../widgets.dart';
 import 'catalog_format.dart';
@@ -18,6 +20,7 @@ class MyLearningPage extends ConsumerStatefulWidget {
 
 class _MyLearningPageState extends ConsumerState<MyLearningPage> {
   List<Map<String, dynamic>> courses = [];
+  List<Map<String, dynamic>> assignments = [];
   Map<String, dynamic>? highlight;
   bool loading = true;
   String? error;
@@ -34,16 +37,28 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
       error = null;
     });
     try {
-      final rows = await ref.read(apiProvider).catalogMyLearning();
+      final api = ref.read(apiProvider);
+      final session = ref.read(sessionProvider);
+      List<Map<String, dynamic>> assigned = [];
+      if (isCoachingStudent(session.role, session.studentType)) {
+        try {
+          assigned = await api.lmsMyLearning();
+        } catch (_) {}
+      }
+      final coachStudent = isCoachingStudent(session.role, session.studentType);
+      final rows = coachStudent
+          ? <Map<String, dynamic>>[]
+          : await api.catalogMyLearning();
       Map<String, dynamic>? firstDetail;
-      if (rows.isNotEmpty) {
+      if (rows.isNotEmpty && assigned.isEmpty) {
         try {
           firstDetail = await ref.read(apiProvider).catalogCourse(rows.first['id'].toString());
         } catch (_) {}
       }
       if (!mounted) return;
       setState(() {
-        courses = rows;
+        assignments = assigned;
+        courses = assigned.isEmpty ? rows : [];
         highlight = firstDetail;
         loading = false;
       });
@@ -71,12 +86,44 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                     children: [
                       Text('My Learning', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                       const SizedBox(height: 12),
-                      if (courses.isEmpty)
+                      if (assignments.isNotEmpty) ...[
+                        Text('Assigned learning', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 8),
+                        for (final assignment in assignments) ...[
+                          Text(assignment['title']?.toString() ?? 'Assignment', style: const TextStyle(fontWeight: FontWeight.w700)),
+                          Text(assignment['planTitle']?.toString() ?? '', style: TextStyle(color: Colors.grey.shade700)),
+                          const SizedBox(height: 8),
+                          for (final row in (assignment['items'] as List? ?? []))
+                            if (row is Map && row['content'] != null)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.play_circle_outline),
+                                title: Text(row['item']?['title']?.toString() ?? row['content']?['title']?.toString() ?? 'Video'),
+                                subtitle: Text('${row['completionPercent'] ?? 0}% complete'),
+                                trailing: FilledButton.tonal(
+                                  onPressed: () {
+                                    final id = row['content']?['id']?.toString();
+                                    if (id == null) return;
+                                    context.push(
+                                      '/lms/play/$id',
+                                      extra: row['content']?['title']?.toString(),
+                                    );
+                                  },
+                                  child: const Text('Play'),
+                                ),
+                              ),
+                          const Divider(height: 24),
+                        ],
+                      ],
+                      if (assignments.isEmpty && courses.isEmpty)
                         const Padding(
                           padding: EdgeInsets.only(top: 48),
-                          child: Text('No purchased courses yet. Open Explore to buy a course.', textAlign: TextAlign.center),
+                          child: Text(
+                            'No published assignments yet. After payment, your coach publishes a learning plan here — raw uploads do not appear automatically.',
+                            textAlign: TextAlign.center,
+                          ),
                         )
-                      else ...[
+                      else if (courses.isNotEmpty) ...[
                         for (final course in courses) _LearningHeader(course: course, detail: course['id'] == highlight?['card']?['id'] ? highlight : null),
                         if (highlight != null && highlight!['continueLessonId'] != null) ...[
                           const SizedBox(height: 8),

@@ -6,6 +6,7 @@ import '../../format.dart';
 import '../../session.dart';
 import '../../sidebar_expansion.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/coach_layout.dart';
 import '../../theme/sidebar_colors.dart';
 import '../../widgets/fairyland_logo.dart';
 import '../../widgets/notification_center.dart';
@@ -13,7 +14,6 @@ import '../../widgets/profile_menu_button.dart';
 import '../../widgets/sidebar_brand_header.dart';
 import '../../widgets/sidebar_nav_tile.dart';
 import '../../widgets/sidebar_toggle_button.dart';
-import '../side_menu.dart';
 import 'classes/classes_menu.dart';
 import 'school_manage_menu.dart';
 import 'school_students_nav_group.dart';
@@ -42,31 +42,42 @@ class SchoolShell extends StatefulWidget {
 }
 
 class _SchoolShellState extends State<SchoolShell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   bool sideRailOpen = true;
-  bool compactMenuOpen = false;
 
   @override
   Widget build(BuildContext context) {
     final admin = isAdmin(widget.session.role);
     final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 720;
-    final railOpen = compact ? compactMenuOpen : sideRailOpen;
+    final useDrawer = CoachLayout.compact(context);
     final expandedWidth = width < 900 ? SidebarLayout.schoolNarrow : SidebarLayout.schoolWide;
-    final hideRail = compact && !railOpen;
-    final collapsedRail = !compact && !sideRailOpen;
-    final shownWidth = hideRail
+    final collapsedRail = !useDrawer && !sideRailOpen;
+    final shownWidth = useDrawer
         ? 0.0
         : collapsedRail
             ? SidebarLayout.collapsedWidth
             : expandedWidth;
-    // Coaching FAIRYLAND drawer only on wide screens. Mobile uses a sliding school rail (no modal overlay).
-    final drawer = !compact && widget.embeddedInApp
-        ? const Drawer(child: SideMenu(schoolSection: SideMenuSchoolSection.hidden))
-        : null;
+
+    final sideNav = _SchoolSideNav(
+      key: const ValueKey('school-side-nav'),
+      currentPath: widget.currentPath,
+      query: widget.query,
+      admin: admin,
+      compact: useDrawer || width < 900,
+      collapsed: collapsedRail,
+      inDrawer: useDrawer,
+      onClose: useDrawer ? () => _scaffoldKey.currentState?.closeDrawer() : null,
+    );
 
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: SchoolTheme.pageBg,
-      drawer: drawer,
+      drawer: useDrawer
+          ? Drawer(
+              width: CoachLayout.drawerWidth(context),
+              child: sideNav,
+            )
+          : null,
       body: SafeArea(
         top: false,
         bottom: true,
@@ -77,45 +88,32 @@ class _SchoolShellState extends State<SchoolShell> {
               admin: admin,
               topTab: widget.topTab,
               embeddedInApp: widget.embeddedInApp,
-              showMenuButton: compact || widget.embeddedInApp,
-              menuOpensRail: compact,
+              showMenuButton: useDrawer,
+              menuOpensRail: false,
               showInlineNav: false,
-              showSideRailToggle: !compact,
-              sideRailOpen: railOpen,
-              onToggleSideRail: () => setState(() {
-                if (compact) {
-                  compactMenuOpen = !compactMenuOpen;
+              showSideRailToggle: !useDrawer,
+              sideRailOpen: sideRailOpen,
+              onToggleSideRail: () {
+                if (useDrawer) {
+                  _scaffoldKey.currentState?.openDrawer();
                 } else {
-                  sideRailOpen = !sideRailOpen;
+                  setState(() => sideRailOpen = !sideRailOpen);
                 }
-              }),
+              },
             ),
             Expanded(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ClipRect(
-                    child: IgnorePointer(
-                      ignoring: hideRail,
+                  if (!useDrawer)
+                    ClipRect(
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
                         curve: Curves.easeOutCubic,
                         width: shownWidth,
-                        child: hideRail
-                            ? const SizedBox.shrink()
-                            : _SchoolSideNav(
-                                key: const ValueKey('school-side-nav'),
-                                currentPath: widget.currentPath,
-                                query: widget.query,
-                                admin: admin,
-                                compact: compact || width < 900,
-                                collapsed: collapsedRail,
-                                inDrawer: false,
-                                onClose: compact ? () => setState(() => compactMenuOpen = false) : null,
-                              ),
+                        child: sideNav,
                       ),
                     ),
-                  ),
                   Expanded(
                     child: _VisiblePane(
                       child: ScrollConfiguration(
@@ -231,7 +229,7 @@ class _SchoolTopBar extends StatelessWidget {
                     if (context.canPop()) {
                       context.pop();
                     } else {
-                      context.go('/home');
+                      context.go('${SchoolTheme.managePrefix}/dashboard');
                     }
                   },
                   icon: const Icon(Icons.arrow_back, color: Colors.white),
@@ -297,12 +295,6 @@ class _SchoolTopBar extends StatelessWidget {
                     light: true,
                     onPressed: onToggleSideRail!,
                   ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Coaching home',
-                  onPressed: () => context.go('/home'),
-                  icon: const Icon(Icons.cast_for_education_outlined, color: Colors.white),
-                ),
               ],
               NotificationBellButton(
                 light: true,

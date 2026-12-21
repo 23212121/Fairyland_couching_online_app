@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../format.dart';
+import '../../portal.dart';
 import '../../session.dart';
 import '../../widgets.dart';
 import 'school_shell.dart';
@@ -16,6 +17,16 @@ class SchoolManagementShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
+    final portal = session.activePortal ?? AppPortal.inferForUser(session.role, session.studentType);
+    if (portal != AppPortal.school) {
+      return Scaffold(
+        appBar: fairylandAppBar(context, title: 'School management'),
+        body: const EmptyView(
+          title: 'School portal only',
+          detail: 'Sign out and choose School management on the welcome screen.',
+        ),
+      );
+    }
     if (!canSchoolDashboard(session.role)) {
       return Scaffold(
         appBar: fairylandAppBar(context, title: 'School management'),

@@ -443,9 +443,11 @@ class Api {
     required String fileName,
     required int fileSize,
     required String contentType,
-    required String menuId,
+    String? menuId,
+    bool contentLibrary = false,
     String? title,
     String? description,
+    String? catalogSubjectId,
     String? catalogCourseId,
     String? catalogChapterId,
   }) async {
@@ -453,12 +455,81 @@ class Api {
       'fileName': fileName,
       'fileSize': fileSize,
       'contentType': contentType,
-      'menuId': menuId,
+      if (menuId != null) 'menuId': menuId,
+      if (contentLibrary) 'contentLibrary': true,
       if (title != null) 'title': title,
       if (description != null) 'description': description,
+      if (catalogSubjectId != null) 'catalogSubjectId': catalogSubjectId,
       if (catalogCourseId != null) 'catalogCourseId': catalogCourseId,
       if (catalogChapterId != null) 'catalogChapterId': catalogChapterId,
     })).data);
+  }
+
+  Future<List<Map<String, dynamic>>> lmsContentLibrary({String? status}) async {
+    final response = await dio.get('/api/lms/content-library', queryParameters: {
+      if (status != null) 'status': status,
+    });
+    return asList(response.data);
+  }
+
+  Future<Map<String, dynamic>> lmsUpdateContentLibrary(String id, Map<String, dynamic> body) async {
+    return asMap((await dio.patch('/api/lms/content-library/$id', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> lmsContentPlayUrl(String id) async {
+    return asMap((await dio.get('/api/lms/content-library/$id/play-url')).data);
+  }
+
+  Future<List<Map<String, dynamic>>> lmsPlans() async {
+    return asList((await dio.get('/api/lms/plans')).data);
+  }
+
+  Future<Map<String, dynamic>> lmsCreatePlan(Map<String, dynamic> body) async {
+    return asMap((await dio.post('/api/lms/plans', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> lmsPlanDetail(String id) async {
+    return asMap((await dio.get('/api/lms/plans/$id')).data);
+  }
+
+  Future<Map<String, dynamic>> lmsReplacePlanItems(String id, List<Map<String, dynamic>> items) async {
+    return asMap((await dio.put('/api/lms/plans/$id/items', data: {'items': items})).data);
+  }
+
+  Future<Map<String, dynamic>> lmsPublishPlan(String id) async {
+    return asMap((await dio.post('/api/lms/plans/$id/publish')).data);
+  }
+
+  Future<List<Map<String, dynamic>>> lmsAssignments() async {
+    return asList((await dio.get('/api/lms/assignments')).data);
+  }
+
+  Future<Map<String, dynamic>> lmsCreateAssignment(Map<String, dynamic> body) async {
+    return asMap((await dio.post('/api/lms/assignments', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> lmsPublishAssignment(String id) async {
+    return asMap((await dio.post('/api/lms/assignments/$id/publish')).data);
+  }
+
+  Future<List<Map<String, dynamic>>> lmsMyLearning() async {
+    return asList((await dio.get('/api/lms/my-learning')).data);
+  }
+
+  Future<void> lmsUpsertProgress({
+    required String contentLibraryId,
+    required int positionSeconds,
+    required int watchedSeconds,
+    required int completionPercent,
+    required bool completed,
+  }) async {
+    await dio.post('/api/lms/progress', data: {
+      'contentLibraryId': contentLibraryId,
+      'positionSeconds': positionSeconds,
+      'watchedSeconds': watchedSeconds,
+      'completionPercent': completionPercent,
+      'completed': completed,
+    });
   }
 
   Future<Map<String, dynamic>> videoUploadPartUrls(String sessionId, List<int> partNumbers) async {
@@ -998,6 +1069,22 @@ class Api {
   Future<List<Map<String, dynamic>>> classCatalogAllSubjects() async =>
       asList((await dio.get('/api/school/class-catalog/subjects')).data);
 
+  Future<List<Map<String, dynamic>>> classCatalogSubjectChapters(String subjectId) async =>
+      asList((await dio.get('/api/school/class-catalog/subjects/$subjectId/chapters')).data);
+
+  Future<Map<String, dynamic>> patchClassCatalogSubjectTitle(String subjectId, String subjectName) async =>
+      asMap((await dio.patch('/api/school/class-catalog/subjects/$subjectId/title', data: {'subjectName': subjectName})).data);
+
+  Future<Map<String, dynamic>> addClassCatalogSubjectChapter(String subjectId, String title) async =>
+      asMap((await dio.post('/api/school/class-catalog/subjects/$subjectId/chapters', data: {'title': title})).data);
+
+  Future<Map<String, dynamic>> updateClassCatalogSubjectChapter(String chapterId, String title) async =>
+      asMap((await dio.put('/api/school/class-catalog/subject-chapters/$chapterId', data: {'title': title})).data);
+
+  Future<void> deleteClassCatalogSubjectChapter(String chapterId) async {
+    await dio.delete('/api/school/class-catalog/subject-chapters/$chapterId');
+  }
+
   Future<void> deleteClassCatalogSubject(String subjectId) async {
     await dio.delete('/api/school/class-catalog/subjects/$subjectId');
   }
@@ -1038,6 +1125,22 @@ class Api {
 
   Future<void> enrollClassCatalogStudent(String sectionId, String studentUserId) async {
     await dio.post('/api/school/class-catalog/sections/$sectionId/enrollments', data: {'studentUserId': studentUserId});
+  }
+
+  Future<Map<String, dynamic>> classCatalogBatchAssignments(String sectionId) async =>
+      asMap((await dio.get('/api/school/class-catalog/sections/$sectionId/assignments')).data);
+
+  Future<Map<String, dynamic>> assignClassCatalogBatchMembers(
+    String sectionId, {
+    required List<String> teacherIds,
+    required List<String> studentUserIds,
+    List<String>? studentPhones,
+  }) async {
+    return asMap((await dio.post('/api/school/class-catalog/sections/$sectionId/assign-members', data: {
+      'teacherIds': teacherIds,
+      'studentUserIds': studentUserIds,
+      if (studentPhones != null && studentPhones.isNotEmpty) 'studentPhones': studentPhones,
+    })).data);
   }
 
   Future<void> transferClassCatalogEnrollment(String enrollmentId, String toSectionId) async {

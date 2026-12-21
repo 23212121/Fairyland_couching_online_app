@@ -307,6 +307,7 @@ Future<List<Map<String, dynamic>>> loadStudentAccounts(Api api, {bool schoolWide
               'id': id,
               'fullName': row['fullName'] ?? row['studentName'] ?? 'Student',
               'email': row['email'],
+              'phone': row['phone'] ?? row['mobile'],
             });
       }
     }

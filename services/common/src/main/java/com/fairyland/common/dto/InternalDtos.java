@@ -45,9 +45,13 @@ public final class InternalDtos {
 
   public record AccessInfo(AccessState state, String courseTitle, Instant startAt, Instant endAt) {}
 
-  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType) {
+  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType, String phone) {
+    public UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType) {
+      this(id, email, fullName, role, publicId, studentType, null);
+    }
+
     public UserInfo(UUID id, String email, String fullName, Role role, String publicId) {
-      this(id, email, fullName, role, publicId, null);
+      this(id, email, fullName, role, publicId, null, null);
     }
   }
 

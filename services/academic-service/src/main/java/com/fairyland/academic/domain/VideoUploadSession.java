@@ -48,8 +48,15 @@ public class VideoUploadSession {
   @Column(nullable = false)
   private UUID teacherId;
 
-  @Column(nullable = false)
   private UUID menuId;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, length = 24)
+  private UploadTarget uploadTarget = UploadTarget.MENU;
+
+  private UUID contentLibraryId;
+
+  private UUID catalogSubjectId;
 
   private UUID catalogCourseId;
 

@@ -1,5 +1,8 @@
 package com.fairyland.academic.web;
 
+import com.fairyland.academic.dto.ClassCatalogDtos.AssignBatchMembersRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.AssignBatchMembersResponse;
+import com.fairyland.academic.dto.ClassCatalogDtos.BatchAssignmentView;
 import com.fairyland.academic.dto.ClassCatalogDtos.AssignSubjectTeacherRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.CopyClassRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.DashboardView;
@@ -21,6 +24,9 @@ import com.fairyland.academic.dto.ClassCatalogDtos.SectionRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SectionView;
 import com.fairyland.academic.dto.ClassCatalogDtos.AssignStudentSubjectsRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.SubjectChapterView;
+import com.fairyland.academic.dto.ClassCatalogDtos.SubjectChapterTitleRequest;
+import com.fairyland.academic.dto.ClassCatalogDtos.SubjectTitlePatchRequest;
 import com.fairyland.academic.dto.ClassCatalogDtos.SubjectView;
 import com.fairyland.academic.dto.ClassCatalogDtos.TeacherOption;
 import com.fairyland.academic.dto.ClassCatalogDtos.PromoteStudentRequest;
@@ -37,6 +43,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -205,6 +212,36 @@ public class ClassCatalogController {
     catalog.deleteSubject(CurrentUsers.require(request), id);
   }
 
+  @GetMapping("/subjects/{id}/chapters")
+  public List<SubjectChapterView> subjectChapters(@PathVariable UUID id, HttpServletRequest request) {
+    return catalog.listSubjectChapters(CurrentUsers.require(request), id);
+  }
+
+  @PostMapping("/subjects/{id}/chapters")
+  @ResponseStatus(HttpStatus.CREATED)
+  public SubjectChapterView addSubjectChapter(
+      @PathVariable UUID id, @Valid @RequestBody SubjectChapterTitleRequest body, HttpServletRequest request) {
+    return catalog.addSubjectChapter(CurrentUsers.require(request), id, body);
+  }
+
+  @PutMapping("/subject-chapters/{id}")
+  public SubjectChapterView updateSubjectChapter(
+      @PathVariable UUID id, @Valid @RequestBody SubjectChapterTitleRequest body, HttpServletRequest request) {
+    return catalog.updateSubjectChapter(CurrentUsers.require(request), id, body);
+  }
+
+  @DeleteMapping("/subject-chapters/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteSubjectChapter(@PathVariable UUID id, HttpServletRequest request) {
+    catalog.deleteSubjectChapter(CurrentUsers.require(request), id);
+  }
+
+  @PatchMapping("/subjects/{id}/title")
+  public SubjectView renameSubject(
+      @PathVariable UUID id, @Valid @RequestBody SubjectTitlePatchRequest body, HttpServletRequest request) {
+    return catalog.renameSubject(CurrentUsers.require(request), id, body);
+  }
+
   @GetMapping("/extra-classes")
   public List<ExtraClassView> extraClasses(
       @RequestParam(required = false) UUID classId, HttpServletRequest request) {
@@ -246,6 +283,17 @@ public class ClassCatalogController {
   @GetMapping("/sections/{id}/enrollments")
   public List<EnrollmentView> enrollments(@PathVariable UUID id, HttpServletRequest request) {
     return catalog.listEnrollments(CurrentUsers.require(request), id);
+  }
+
+  @GetMapping("/sections/{id}/assignments")
+  public BatchAssignmentView batchAssignments(@PathVariable UUID id, HttpServletRequest request) {
+    return catalog.batchAssignment(CurrentUsers.require(request), id);
+  }
+
+  @PostMapping("/sections/{id}/assign-members")
+  public AssignBatchMembersResponse assignMembers(
+      @PathVariable UUID id, @Valid @RequestBody AssignBatchMembersRequest body, HttpServletRequest request) {
+    return catalog.assignBatchMembers(CurrentUsers.require(request), id, body);
   }
 
   @PostMapping("/sections/{id}/enrollments")

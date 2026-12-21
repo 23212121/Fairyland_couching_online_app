@@ -20,7 +20,7 @@ void openCoachingSideMenu(BuildContext context) {
 }
 
 bool coachingMenuDrawerEnabled(String path) {
-  if (path == '/home' || path == '/login' || path.startsWith('/splash')) return false;
+  if (path == '/home' || path == '/portal' || path.startsWith('/login') || path.startsWith('/splash')) return false;
   if (path.startsWith('/school/manage')) return false;
   return true;
 }
@@ -69,7 +69,12 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
     );
     return Scaffold(
       key: _scaffoldKey,
-      drawer: wide ? null : const SideMenu(),
+      drawer: wide
+          ? null
+          : Drawer(
+              width: CoachLayout.drawerWidth(context),
+              child: const SideMenu(),
+            ),
       body: wide
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,

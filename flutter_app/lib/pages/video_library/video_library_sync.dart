@@ -3,20 +3,22 @@ import 'video_library_constants.dart';
 
 /// Creates class → section → subject menu folders from school/coaching class catalog.
 class VideoLibrarySync {
-  static Future<int> syncFromCatalog(Api api) async {
+  static Future<int> syncFromCatalog(Api api, {String? academicYear}) async {
     var created = 0;
-    final catalog = await api.classCatalogClasses();
+    final catalog = await api.classCatalogClasses(academicYear: academicYear);
     for (final c in catalog) {
       final cid = c['id']?.toString();
       if (cid == null) continue;
       final className = c['name']?.toString() ?? 'Class';
       final roots = await api.menus(className: VideoLibraryNavConstants.menuClassTag);
+      final routePath = '/coaching/batches?classId=$cid';
       final classMenu = await _ensureMenu(
         api,
         roots,
         className,
         parentId: null,
-        routePath: '/coaching/batches?classId=$cid',
+        routePath: routePath,
+        catalogId: cid,
       );
       created += classMenu.$2;
       final classMenuId = classMenu.$1['id']?.toString();
@@ -68,8 +70,9 @@ class VideoLibrarySync {
     String name, {
     required String? parentId,
     String? routePath,
+    String? catalogId,
   }) async {
-    final match = siblings.where((m) => m['name']?.toString().toLowerCase() == name.toLowerCase()).toList();
+    final match = siblings.where((m) => _sameMenu(m, name, catalogId)).toList();
     if (match.isNotEmpty) {
       final found = match.first;
       final id = found['id']?.toString();
@@ -92,5 +95,13 @@ class VideoLibrarySync {
       routePath: routePath,
     );
     return (row, 1);
+  }
+
+  static bool _sameMenu(Map<String, dynamic> menu, String name, String? catalogId) {
+    if (catalogId != null && catalogId.isNotEmpty) {
+      final route = menu['routePath']?.toString() ?? menu['route_path']?.toString() ?? '';
+      if (route.contains('classId=$catalogId')) return true;
+    }
+    return menu['name']?.toString().toLowerCase() == name.toLowerCase();
   }
 }

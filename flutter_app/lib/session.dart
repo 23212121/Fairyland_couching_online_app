@@ -18,6 +18,8 @@ class Session extends ChangeNotifier {
   String? role;
   String? studentType;
   String? publicId;
+  /// [AppPortal.school] or [AppPortal.coaching] — which UI the user signed into.
+  String? activePortal;
   bool ready = false;
 
   bool get signedIn => accessToken != null && role != null;
@@ -50,6 +52,7 @@ class Session extends ChangeNotifier {
     role = await _read('role');
     studentType = await _read('studentType');
     publicId = await _read('publicId');
+    activePortal = prefs.getString('active_portal');
   }
 
   Future<String?> _read(String key) async {
@@ -58,6 +61,15 @@ class Session extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> setActivePortal(String portal) async {
+    activePortal = portal;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 3));
+      await prefs.setString('active_portal', portal);
+    } catch (_) {}
   }
 
   Future<void> setApiBase(String value) async {
@@ -82,6 +94,15 @@ class Session extends ChangeNotifier {
     role = roleValue;
     studentType = data['studentType']?.toString();
     publicId = data['publicId']?.toString();
+    notifyListeners();
+    try {
+      await _persistTokens().timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Web secure storage can hang; keep in-memory session so sign-in still completes.
+    }
+  }
+
+  Future<void> _persistTokens() async {
     await _storage.write(key: 'access', value: accessToken);
     await _storage.write(key: 'refresh', value: refreshToken);
     await _storage.write(key: 'userId', value: userId);
@@ -98,7 +119,6 @@ class Session extends ChangeNotifier {
     } else {
       await _storage.delete(key: 'publicId');
     }
-    notifyListeners();
   }
 
   Future<void> clear() async {
@@ -110,8 +130,13 @@ class Session extends ChangeNotifier {
     role = null;
     studentType = null;
     publicId = null;
+    activePortal = null;
     try {
       await _storage.deleteAll();
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('active_portal');
     } catch (_) {}
     notifyListeners();
   }

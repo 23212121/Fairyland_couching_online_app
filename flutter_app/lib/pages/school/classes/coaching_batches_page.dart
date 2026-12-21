@@ -6,6 +6,7 @@ import '../../../api.dart';
 import '../../../format.dart';
 import '../../../widgets.dart';
 import '../school_theme.dart';
+import 'batch_assign_dialog.dart';
 import 'classes_pages.dart';
 
 const _weekdayOptions = <String, String>{
@@ -31,6 +32,7 @@ class CoachingBatchesPage extends ConsumerStatefulWidget {
 
 class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with ClassCatalogLoader {
   List<Map<String, dynamic>> batches = [];
+  List<Map<String, dynamic>> studentUsers = [];
   bool loading = true;
   String? error;
 
@@ -47,6 +49,11 @@ class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with 
     });
     try {
       await loadCatalogBase();
+      if (catalogAdmin) {
+        loadStudentAccounts(ref.read(apiProvider), schoolWide: true).then((users) {
+          if (mounted) setState(() => studentUsers = users);
+        }).catchError((_) {});
+      }
       final rows = await ref.read(apiProvider).myClassCatalogBatches();
       if (!mounted) return;
       setState(() {
@@ -204,10 +211,25 @@ class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with 
               children: [
                 if (catalogAdmin)
                   TextButton(
+                    onPressed: () async {
+                      final ok = await showBatchAssignDialog(
+                        context: context,
+                        ref: ref,
+                        sectionId: b['id'].toString(),
+                        batchLabel: _batchLabel(b),
+                        teachers: teachers,
+                        students: studentUsers,
+                      );
+                      if (ok) await _reload();
+                    },
+                    child: const Text('Assign teachers & students'),
+                  ),
+                if (catalogAdmin)
+                  TextButton(
                     onPressed: () => context.go(
                       '/school/manage/classes/sections?classId=${b['classId']}&sectionId=${b['id']}',
                     ),
-                    child: const Text('Students & teachers'),
+                    child: const Text('Section details'),
                   ),
                 TextButton(
                   onPressed: () => context.go('/school/manage/classes/subjects?classId=${b['classId']}'),

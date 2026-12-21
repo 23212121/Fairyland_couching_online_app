@@ -195,7 +195,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ],
       ),
-      bottomNavigationBar: pinSideMenu || adminHome
+      bottomNavigationBar: pinSideMenu
           ? null
           : NavigationBar(
               selectedIndex: index,
@@ -206,7 +206,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               shadowColor: const Color(0x1A000000),
               elevation: 8,
               onDestinationSelected: (value) => setState(() => index = value),
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              labelBehavior: phone
+                  ? NavigationDestinationLabelBehavior.onlyShowSelected
+                  : NavigationDestinationLabelBehavior.alwaysShow,
               destinations: [
                 for (final tab in tabs)
                   NavigationDestination(
