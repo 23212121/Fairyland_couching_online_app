@@ -361,6 +361,11 @@ class InternalAcademicController {
     return new SubjectInfo(subject.getId(), course.getId(), subject.getTitle(), course.getTitle(), course.getStartAt(), course.getEndAt());
   }
 
+  @GetMapping("/internal/scheduling-subjects/{id}")
+  SubjectInfo schedulingSubject(@PathVariable UUID id, @RequestParam UUID createdBy) {
+    return courses.resolveSubjectForLiveScheduling(id, createdBy);
+  }
+
   @GetMapping("/internal/grade-subjects/{id}")
   GradeSubjectInfo gradeSubject(@PathVariable UUID id) {
     return classCatalog.gradeSubjectInfo(id);

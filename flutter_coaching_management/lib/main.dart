@@ -26,6 +26,8 @@ import 'pages/quizzes_hub_page.dart';
 import 'pages/admin/admin_broadcast_page.dart';
 import 'pages/admin/admin_schedule_class_page.dart';
 import 'pages/coaching/batch_hub_page.dart';
+import 'pages/courses/course_management_detail_page.dart';
+import 'pages/courses/course_management_list_page.dart';
 import 'pages/coaching/coaching_content_library_page.dart';
 import 'pages/coaching/coaching_manage_hub_page.dart';
 import 'pages/school/classes/class_teachers_roster_page.dart';
@@ -168,6 +170,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(path: '/coaching/manage', builder: (_, __) => const CoachingManageHubPage()),
+          GoRoute(path: '/coaching/courses', builder: (_, __) => const CourseManagementListPage()),
+          GoRoute(
+            path: '/coaching/courses/:courseId',
+            builder: (_, state) => CourseManagementDetailPage(courseId: state.pathParameters['courseId']!),
+          ),
           GoRoute(path: '/coaching/batches', builder: (_, __) => const CoachingBatchesPage(coachingContext: true)),
           GoRoute(
             path: '/coaching/batch',

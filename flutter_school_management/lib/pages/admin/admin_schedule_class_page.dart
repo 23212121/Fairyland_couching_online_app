@@ -17,20 +17,28 @@ class AdminScheduleClassPage extends ConsumerStatefulWidget {
 
 class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage> {
   final title = TextEditingController();
-  List<Map<String, dynamic>> courses = [];
-  String? courseId;
+  List<Map<String, dynamic>> catalogSubjects = [];
   String? subjectId;
-  List<Map<String, dynamic>> subjects = [];
+  String? filterClassId;
   DateTime start = DateTime.now().add(const Duration(hours: 1));
   DateTime end = DateTime.now().add(const Duration(hours: 2));
   String? teacherId;
   bool loading = true;
   bool saving = false;
+  String? loadHint;
 
   @override
   void initState() {
     super.initState();
-    _loadCourses();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initFromRoute());
+  }
+
+  void _initFromRoute() {
+    final classId = GoRouterState.of(context).uri.queryParameters['classId'];
+    if (classId != null && classId.isNotEmpty) {
+      filterClassId = classId;
+    }
+    _loadSubjects();
   }
 
   @override
@@ -39,34 +47,67 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
     super.dispose();
   }
 
-  Future<void> _loadCourses() async {
-    try {
-      final api = ref.read(apiProvider);
-      final list = await api.myCourses();
-      if (!mounted) return;
-      setState(() {
-        courses = list;
-        loading = false;
-        if (list.isNotEmpty) {
-          courseId = list.first['id']?.toString();
-        }
-      });
-      await _loadSubjects();
-    } catch (err) {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
   Future<void> _loadSubjects() async {
-    if (courseId == null) return;
+    setState(() {
+      loading = true;
+      loadHint = null;
+    });
+    final api = ref.read(apiProvider);
+    final rows = <Map<String, dynamic>>[];
+
     try {
-      final course = await ref.read(apiProvider).course(courseId!);
-      final subs = (course['subjects'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      setState(() {
-        subjects = subs;
-        subjectId = subs.isEmpty ? null : subs.first['id']?.toString();
-      });
-    } catch (_) {}
+      if (filterClassId != null) {
+        final batchSubs = await api.classCatalogSubjects(filterClassId!);
+        for (final s in batchSubs) {
+          rows.add({
+            'id': s['id']?.toString(),
+            'label': s['subjectName']?.toString() ?? 'Subject',
+          });
+        }
+      } else {
+        final catalog = await api.classCatalogAllSubjects();
+        for (final s in catalog) {
+          final name = s['subjectName']?.toString() ?? 'Subject';
+          final batch = s['className']?.toString() ?? '';
+          rows.add({
+            'id': s['id']?.toString(),
+            'label': batch.isEmpty ? name : '$batch · $name',
+          });
+        }
+      }
+    } catch (err) {
+      loadHint = errorText(err);
+    }
+
+    if (rows.isEmpty) {
+      try {
+        final courses = await api.courses();
+        final details = await Future.wait(courses.map((c) => api.course(c['id'].toString())));
+        for (final course in details) {
+          final courseTitle = course['title']?.toString() ?? 'Course';
+          for (final item in course['subjects'] as List? ?? []) {
+            final sub = Map<String, dynamic>.from(item as Map);
+            rows.add({
+              'id': sub['id']?.toString(),
+              'label': '$courseTitle · ${sub['title']}',
+            });
+          }
+        }
+        if (rows.isNotEmpty) loadHint = null;
+      } catch (err) {
+        loadHint ??= errorText(err);
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      catalogSubjects = rows;
+      subjectId = rows.isEmpty ? null : rows.first['id']?.toString();
+      loading = false;
+      if (rows.isEmpty && loadHint == null) {
+        loadHint = 'No subjects yet. Add subjects to the batch under Classes & subjects.';
+      }
+    });
   }
 
   Future<DateTime?> _pick(DateTime initial) async {
@@ -126,41 +167,41 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
                     children: [
                       Text('Schedule live class', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 4),
-                      const Text('Pick course, subject, time, and host teacher.'),
-                      const AppFormFieldGap(),
-                      AppDropdownField<String>(
-                        label: 'Course',
-                        value: courseId,
-                        prefixIconData: Icons.menu_book_outlined,
-                        items: [
-                          for (final c in courses)
-                            DropdownMenuItem(value: c['id']?.toString(), child: Text(c['title']?.toString() ?? 'Course')),
-                        ],
-                        onChanged: (v) async {
-                          setState(() => courseId = v);
-                          await _loadSubjects();
-                        },
+                      Text(
+                        filterClassId == null
+                            ? 'Choose the batch subject, then set title and time.'
+                            : 'Subjects for this batch only.',
+                        style: const TextStyle(color: Color(0xFF64748B)),
                       ),
+                      if (loadHint != null) ...[
+                        const SizedBox(height: 8),
+                        Text(loadHint!, style: const TextStyle(color: AppColors.error)),
+                      ],
                       const AppFormFieldGap(),
                       AppDropdownField<String>(
                         label: 'Subject',
                         value: subjectId,
+                        isRequired: true,
+                        enabled: catalogSubjects.isNotEmpty,
                         prefixIconData: Icons.folder_outlined,
+                        helperText: catalogSubjects.isEmpty ? 'Add batch subjects first' : null,
                         items: [
-                          for (final s in subjects)
-                            DropdownMenuItem(value: s['id']?.toString(), child: Text(s['title']?.toString() ?? 'Subject')),
+                          for (final s in catalogSubjects)
+                            DropdownMenuItem(value: s['id']?.toString(), child: Text(s['label']?.toString() ?? 'Subject')),
                         ],
-                        onChanged: (v) => setState(() => subjectId = v),
+                        onChanged: catalogSubjects.isEmpty ? null : (v) => setState(() => subjectId = v),
                       ),
                       const AppFormFieldGap(),
                       AppTextField(label: 'Class title', controller: title, isRequired: true, prefixIconData: Icons.video_camera_front_outlined),
                       const AppFormFieldGap(),
                       _dateTile('Starts', start, () async {
                         final p = await _pick(start);
-                        if (p != null) setState(() {
-                          start = p;
-                          if (!end.isAfter(start)) end = start.add(const Duration(hours: 1));
-                        });
+                        if (p != null) {
+                          setState(() {
+                            start = p;
+                            if (!end.isAfter(start)) end = start.add(const Duration(hours: 1));
+                          });
+                        }
                       }),
                       _dateTile('Ends', end, () async {
                         final p = await _pick(end);
@@ -168,7 +209,7 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
                       }),
                       const AppFormFieldGap(height: 24),
                       FilledButton(
-                        onPressed: saving ? null : _save,
+                        onPressed: saving || subjectId == null ? null : _save,
                         child: saving ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Schedule class'),
                       ),
                     ],

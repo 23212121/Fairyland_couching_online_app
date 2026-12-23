@@ -649,4 +649,17 @@ public class CatalogService {
     }
     return value.trim();
   }
+
+  /** Courses visible in admin/teacher course management. */
+  public List<Course> managementCourseRows(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    if (user.role().isAdmin()) {
+      return courses.findAllByOrderByCreatedAtDesc();
+    }
+    return staffCourses(user);
+  }
+
+  public LessonView staffLessonView(CourseLesson lesson) {
+    return lessonView(lesson, true, null);
+  }
 }

@@ -41,6 +41,12 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     icon: Icons.video_library_outlined,
   ),
   CoachingAdminMenuEntry(
+    title: 'All courses',
+    subtitle: 'Every course — chapters, videos, teachers and student counts',
+    route: '/coaching/courses',
+    icon: Icons.library_books_outlined,
+  ),
+  CoachingAdminMenuEntry(
     title: 'Teacher Management',
     subtitle: 'Teacher profiles and subject assignments',
     route: '/coaching/teachers',

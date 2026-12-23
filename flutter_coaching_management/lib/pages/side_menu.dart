@@ -123,6 +123,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         '/menu/helpdesk' => 'helpdesk',
         '/menu/scan' => 'scan',
         '/menu/settings' => 'settings',
+        '/coaching/courses' => 'course_management',
         _ => null,
       };
     }
@@ -146,6 +147,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         'settings',
         'student_board',
         'hrm',
+        'course_management',
       };
       const student = {
         'explore_courses',
@@ -178,6 +180,9 @@ class _SideMenuState extends ConsumerState<SideMenu> {
     };
 
     bool menuAllowed(_MenuItem item) {
+      if (item.path == '/coaching/courses') {
+        return isAdmin(session.role) || session.role == 'TEACHER';
+      }
       if (isAdmin(session.role) && adminHiddenPaths.contains(item.path)) return false;
       final key = keyFor(item.path);
       if (!forRole(key)) return false;
@@ -244,6 +249,17 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 ),
                 title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
                 subtitle: Text(roleLabel(session.role), style: drawerSub),
+              ),
+            if (isAdmin(session.role) || session.role == 'TEACHER')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: SidebarNavTile(
+                  icon: Icons.library_books_outlined,
+                  label: isAdmin(session.role) ? 'All courses' : 'My courses',
+                  iconOnly: collapsed,
+                  selected: location.startsWith('/coaching/courses'),
+                  onTap: () => _go(context, '/coaching/courses'),
+                ),
               ),
             if (visible.isNotEmpty)
               _CoachingMenu(
@@ -618,6 +634,18 @@ class _CoachingMenu extends ConsumerWidget {
                   currentPath.startsWith('/coaching/subjects') ||
                   currentPath.startsWith('/coaching/content-library'),
               onTap: () => _go(context, '/coaching/manage'),
+            ),
+          ),
+        if (showBatchManagement)
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.library_books_outlined,
+              label: isAdmin(ref.watch(sessionProvider).role) ? 'All courses' : 'My courses',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/coaching/courses'),
+              onTap: () => _go(context, '/coaching/courses'),
             ),
           ),
         if (showBatchManagement)

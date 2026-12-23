@@ -360,28 +360,30 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
     final rows = <Map<String, dynamic>>[];
     String? loadError;
     try {
-      final courses = await ref.read(apiProvider).myCourses();
-      final details = await Future.wait(courses.map((course) => ref.read(apiProvider).course(course['id'].toString())));
-      for (final course in details) {
-        for (final item in course['subjects'] as List? ?? []) {
-          final subject = Map<String, dynamic>.from(item as Map);
-          rows.add({
-            'id': subject['id'],
-            'title': '${course['title']} · ${subject['title']}',
-          });
-        }
+      final catalog = await ref.read(apiProvider).classCatalogAllSubjects();
+      for (final subject in catalog) {
+        final name = subject['subjectName']?.toString() ?? subject['title']?.toString() ?? 'Subject';
+        final batch = subject['className']?.toString() ?? '';
+        rows.add({
+          'id': subject['id'],
+          'title': batch.isEmpty ? name : '$batch · $name',
+        });
       }
     } catch (err) {
       loadError = errorText(err);
     }
     if (rows.isEmpty) {
       try {
-        final catalog = await ref.read(apiProvider).classCatalogAllSubjects();
-        for (final subject in catalog) {
-          rows.add({
-            'id': subject['id'],
-            'title': '${subject['className'] ?? ''} · ${subject['subjectName'] ?? subject['title'] ?? 'Subject'}'.trim(),
-          });
+        final courses = await ref.read(apiProvider).courses();
+        final details = await Future.wait(courses.map((course) => ref.read(apiProvider).course(course['id'].toString())));
+        for (final course in details) {
+          for (final item in course['subjects'] as List? ?? []) {
+            final subject = Map<String, dynamic>.from(item as Map);
+            rows.add({
+              'id': subject['id'],
+              'title': '${course['title']} · ${subject['title']}',
+            });
+          }
         }
         if (rows.isNotEmpty) loadError = null;
       } catch (_) {}
@@ -448,12 +450,12 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               value: subjectId,
-              decoration: const InputDecoration(labelText: 'Course / subject'),
+              decoration: const InputDecoration(labelText: 'Subject'),
               items: [
                 for (final row in subjects)
                   DropdownMenuItem(value: row['id'].toString(), child: Text(row['title']?.toString() ?? 'Subject')),
               ],
-              onChanged: (value) => setState(() => subjectId = value),
+              onChanged: subjects.isEmpty ? null : (value) => setState(() => subjectId = value),
             ),
             AppTextField(label: 'Class (e.g. Class 10)', controller: className),
             AppTextField(label: 'Section', controller: sectionName),

@@ -44,6 +44,9 @@ class Session extends ChangeNotifier {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     apiBase = prefs.getString('api_base') ?? apiBase;
+    activePortal = prefs.getString('active_portal');
+    // Web: do not restore tokens from browser storage — user must sign in on each visit.
+    if (kIsWeb) return;
     accessToken = await _read('access');
     refreshToken = await _read('refresh');
     userId = await _read('userId');
@@ -52,7 +55,6 @@ class Session extends ChangeNotifier {
     role = await _read('role');
     studentType = await _read('studentType');
     publicId = await _read('publicId');
-    activePortal = prefs.getString('active_portal');
   }
 
   Future<String?> _read(String key) async {
@@ -95,6 +97,7 @@ class Session extends ChangeNotifier {
     studentType = data['studentType']?.toString();
     publicId = data['publicId']?.toString();
     notifyListeners();
+    if (kIsWeb) return;
     try {
       await _persistTokens().timeout(const Duration(seconds: 4));
     } catch (_) {}

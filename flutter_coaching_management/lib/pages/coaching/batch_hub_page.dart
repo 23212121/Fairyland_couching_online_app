@@ -304,7 +304,15 @@ class _BatchHubPageState extends ConsumerState<BatchHubPage> with SingleTickerPr
             const Text('Schedule live classes for this batch', textAlign: TextAlign.center),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () => context.push('/admin/schedule-class'),
+              onPressed: () => context.push(
+                Uri(
+                  path: '/admin/schedule-class',
+                  queryParameters: {
+                    if (widget.classId != null) 'classId': widget.classId!,
+                    'sectionId': widget.sectionId,
+                  },
+                ).toString(),
+              ),
               child: const Text('Open live class scheduler'),
             ),
           ],

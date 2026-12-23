@@ -57,6 +57,10 @@ public final class ServiceClients {
       return get("/internal/subjects/{id}", SubjectInfo.class, id);
     }
 
+    public SubjectInfo schedulingSubject(UUID id, UUID createdBy) {
+      return get("/internal/scheduling-subjects/{id}?createdBy={createdBy}", SubjectInfo.class, id, createdBy);
+    }
+
     public AccessInfo access(UUID courseId, UUID userId, Role role) {
       return get("/internal/access?courseId={courseId}&userId={userId}&role={role}", AccessInfo.class, courseId, userId, role.name());
     }

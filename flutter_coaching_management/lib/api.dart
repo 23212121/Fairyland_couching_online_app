@@ -161,6 +161,27 @@ class Api {
 
   Future<List<Map<String, dynamic>>> courses() async => asList((await dio.get('/api/courses')).data);
 
+  Future<List<Map<String, dynamic>>> courseManagementList() async =>
+      asList((await dio.get('/api/courses/management')).data);
+
+  Future<Map<String, dynamic>> courseOverview(String courseId) async =>
+      asMap((await dio.get('/api/courses/$courseId/overview')).data);
+
+  Future<Map<String, dynamic>> courseStatistics(String courseId) async =>
+      asMap((await dio.get('/api/courses/$courseId/statistics')).data);
+
+  Future<List<Map<String, dynamic>>> courseAssignedTeachers(String courseId) async =>
+      asList((await dio.get('/api/courses/$courseId/teachers')).data);
+
+  Future<List<Map<String, dynamic>>> courseManagementStudents(String courseId) async =>
+      asList((await dio.get('/api/courses/$courseId/students')).data);
+
+  Future<List<Map<String, dynamic>>> courseChapters(String courseId) async =>
+      asList((await dio.get('/api/courses/$courseId/chapters')).data);
+
+  Future<List<Map<String, dynamic>>> chapterVideos(String chapterId) async =>
+      asList((await dio.get('/api/chapters/$chapterId/videos')).data);
+
   Future<List<Map<String, dynamic>>> myCourses() async => asList((await dio.get('/api/me/courses')).data);
 
   Future<Map<String, dynamic>> courseLibrary() async => asMap((await dio.get('/api/me/course-library')).data);

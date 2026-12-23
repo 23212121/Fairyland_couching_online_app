@@ -126,7 +126,7 @@ public class ClassroomService {
       Boolean recordingEnabled,
       String studentSelection,
       List<UUID> studentIds) {
-    SubjectInfo subject = academic.subject(subjectId);
+    SubjectInfo subject = academic.schedulingSubject(subjectId, user.id());
     if (!endAt.isAfter(startAt)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Class end must be after the start");
     }
