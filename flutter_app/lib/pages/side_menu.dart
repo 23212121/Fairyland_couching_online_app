@@ -203,7 +203,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Create Test', Icons.assignment_outlined, '/tests'),
               if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
               if (session.role == 'STUDENT') const _MenuItem('Tests & Exams', Icons.fact_check_outlined, '/tests'),
-              if (isAdmin(session.role)) const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
+              if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
               if (isAdmin(session.role)) const _MenuItem('Send message', Icons.send_outlined, '/admin/broadcast'),
               ...SideMenu.items.skip(quizAt + 1),
             ])

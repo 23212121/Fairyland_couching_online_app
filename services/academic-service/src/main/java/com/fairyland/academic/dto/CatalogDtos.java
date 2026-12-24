@@ -94,7 +94,8 @@ public final class CatalogDtos {
       String approvalStatus,
       boolean enrolled,
       boolean free,
-      String access) {}
+      String access,
+      int progressPercent) {}
 
   public record CatalogCourseDetail(
       CatalogCourseCard card,

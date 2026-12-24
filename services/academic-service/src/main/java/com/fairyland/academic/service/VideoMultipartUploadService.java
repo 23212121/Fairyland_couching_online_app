@@ -5,6 +5,7 @@ import com.fairyland.academic.domain.VideoUploadPart;
 import com.fairyland.academic.domain.UploadTarget;
 import com.fairyland.academic.domain.VideoUploadSession;
 import com.fairyland.academic.domain.VideoUploadSessionStatus;
+import com.fairyland.academic.dto.CatalogDtos.LessonView;
 import com.fairyland.academic.dto.LmsDtos.ContentLibraryItemView;
 import com.fairyland.academic.dto.AcademicDtos.MenuFileResponse;
 import com.fairyland.academic.dto.VideoUploadDtos.AbortRequest;
@@ -46,6 +47,7 @@ public class VideoMultipartUploadService {
   private final VideoUploadPartRepository parts;
   private final MenuService menus;
   private final ContentLibraryService contentLibrary;
+  private final CatalogService catalog;
   private final PortalVideoService portal;
   private final ObjectStorage storage;
   private final FairylandProperties properties;
@@ -55,6 +57,7 @@ public class VideoMultipartUploadService {
       VideoUploadPartRepository parts,
       MenuService menus,
       ContentLibraryService contentLibrary,
+      CatalogService catalog,
       PortalVideoService portal,
       ObjectStorage storage,
       FairylandProperties properties) {
@@ -62,6 +65,7 @@ public class VideoMultipartUploadService {
     this.parts = parts;
     this.menus = menus;
     this.contentLibrary = contentLibrary;
+    this.catalog = catalog;
     this.portal = portal;
     this.storage = storage;
     this.properties = properties;
@@ -73,6 +77,10 @@ public class VideoMultipartUploadService {
     FairylandProperties.VideoUpload config = properties.getVideoUpload();
     validateVideo(body.fileName(), body.contentType(), body.fileSize(), config);
     boolean toLibrary = Boolean.TRUE.equals(body.contentLibrary());
+    boolean toCatalog = body.catalogCourseId() != null;
+    if (toLibrary && toCatalog) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose either content library or catalog course upload");
+    }
 
     long partSize = config.getPartSizeBytes();
     int totalParts = partCount(body.fileSize(), partSize);
@@ -81,17 +89,25 @@ public class VideoMultipartUploadService {
     }
 
     String safeName = MaterialService.safeName(body.fileName());
-  String key;
+    String key;
     AppMenu menu = null;
-    if (toLibrary) {
+    UploadTarget target;
+    if (toCatalog) {
+      UUID courseId = body.catalogCourseId();
+      catalog.requireStaffCourseForUpload(user, courseId);
+      key = "catalog/" + courseId + "/lessons/" + UUID.randomUUID() + "-" + safeName.replaceAll("[^a-zA-Z0-9._-]", "_");
+      target = UploadTarget.CATALOG;
+    } else if (toLibrary) {
       String prefix = properties.getMinio().getPrefix() == null ? "" : properties.getMinio().getPrefix();
       key = prefix + "content-library/" + UUID.randomUUID() + "-" + safeName;
+      target = UploadTarget.CONTENT_LIBRARY;
     } else {
       if (body.menuId() == null) {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "menuId is required unless contentLibrary is true");
+        throw new ApiException(HttpStatus.BAD_REQUEST, "menuId is required unless contentLibrary or catalogCourseId is set");
       }
       menu = menus.require(body.menuId());
       key = menu.getS3Prefix() + "files/" + UUID.randomUUID() + "-" + safeName;
+      target = UploadTarget.MENU;
     }
     MultipartUploadRef upload = storage.beginMultipartUpload(key, normalizeVideoType(body.contentType(), safeName));
 
@@ -105,11 +121,13 @@ public class VideoMultipartUploadService {
     session.setPartSize(partSize);
     session.setTotalParts(totalParts);
     session.setTeacherId(user.id());
-    session.setUploadTarget(toLibrary ? UploadTarget.CONTENT_LIBRARY : UploadTarget.MENU);
+    session.setUploadTarget(target);
     session.setMenuId(menu == null ? null : menu.getId());
     session.setCatalogSubjectId(body.catalogSubjectId());
     session.setCatalogCourseId(body.catalogCourseId());
     session.setCatalogChapterId(body.catalogChapterId());
+    session.setCatalogPreview(Boolean.TRUE.equals(body.preview()));
+    session.setCatalogPublish(body.publish() == null || Boolean.TRUE.equals(body.publish()));
     session.setTitle(titleOrName(body.title(), safeName));
     session.setDescription(cleanDescription(body.description()));
     session.setStatus(VideoUploadSessionStatus.IN_PROGRESS);
@@ -148,10 +166,13 @@ public class VideoMultipartUploadService {
     if (session.getStatus() == VideoUploadSessionStatus.COMPLETED && session.getContentLibraryId() != null) {
       ContentLibraryItemView libraryItem =
           contentLibrary.toView(contentLibrary.require(session.getContentLibraryId()));
-      return new CompleteResponse(session.getId(), null, libraryItem);
+      return new CompleteResponse(session.getId(), null, libraryItem, null);
+    }
+    if (session.getStatus() == VideoUploadSessionStatus.COMPLETED && session.getCatalogLessonId() != null) {
+      return new CompleteResponse(session.getId(), null, null, catalog.lessonViewForStaff(user, session.getCatalogLessonId()));
     }
     if (session.getStatus() == VideoUploadSessionStatus.COMPLETED && session.getMenuFileId() != null) {
-      return new CompleteResponse(session.getId(), menus.menuFileResponse(session.getMenuFileId()), null);
+      return new CompleteResponse(session.getId(), menus.menuFileResponse(session.getMenuFileId()), null, null);
     }
     if (session.getStatus() == VideoUploadSessionStatus.ABORTED) {
       throw new ApiException(HttpStatus.CONFLICT, "This upload was cancelled");
@@ -172,7 +193,26 @@ public class VideoMultipartUploadService {
       ContentLibraryItemView libraryItem = contentLibrary.registerFromUpload(user, session, stored);
       session.setContentLibraryId(libraryItem.id());
       sessions.save(session);
-      return new CompleteResponse(session.getId(), null, libraryItem);
+      return new CompleteResponse(session.getId(), null, libraryItem, null);
+    }
+
+    if (session.getUploadTarget() == UploadTarget.CATALOG) {
+      UUID courseId = session.getCatalogCourseId();
+      if (courseId == null) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Catalog course is missing on this upload");
+      }
+      LessonView lesson = catalog.registerMultipartLesson(
+          user,
+          courseId,
+          session.getCatalogChapterId(),
+          session.getTitle(),
+          session.getDescription(),
+          session.isCatalogPreview(),
+          session.isCatalogPublish(),
+          stored.objectKey());
+      session.setCatalogLessonId(lesson.id());
+      sessions.save(session);
+      return new CompleteResponse(session.getId(), null, null, lesson);
     }
 
     MenuFileResponse saved = menus.registerStoredVideo(
@@ -188,7 +228,7 @@ public class VideoMultipartUploadService {
     session.setMenuFileId(saved.id());
     sessions.save(session);
 
-    return new CompleteResponse(session.getId(), saved, null);
+    return new CompleteResponse(session.getId(), saved, null, null);
   }
 
   @Transactional(readOnly = true)
@@ -198,17 +238,28 @@ public class VideoMultipartUploadService {
     long uploadedBytes = 0;
     if (session.getStatus() != VideoUploadSessionStatus.ABORTED
         && session.getStatus() != VideoUploadSessionStatus.COMPLETED) {
-      try {
-        for (ListedPart part : storage.listUploadedParts(session.getS3ObjectKey(), session.getUploadId())) {
-          uploaded.add(part.partNumber());
-          uploadedBytes += part.sizeBytes() > 0 ? part.sizeBytes() : partSizeFor(session, part.partNumber());
-        }
-      } catch (ApiException ignored) {
-        // fall back to DB rows
-        for (VideoUploadPart row : parts.findBySessionIdOrderByPartNumberAsc(session.getId())) {
+      List<VideoUploadPart> dbRows = parts.findBySessionIdOrderByPartNumberAsc(session.getId());
+      long dbUploadedCount = dbRows.stream().filter(row -> "UPLOADED".equals(row.getStatus())).count();
+      boolean useDbOnly = dbUploadedCount > 0 && dbUploadedCount < session.getTotalParts();
+      if (useDbOnly) {
+        for (VideoUploadPart row : dbRows) {
           if ("UPLOADED".equals(row.getStatus())) {
             uploaded.add(row.getPartNumber());
             uploadedBytes += row.getPartSize();
+          }
+        }
+      } else {
+        try {
+          for (ListedPart part : storage.listUploadedParts(session.getS3ObjectKey(), session.getUploadId())) {
+            uploaded.add(part.partNumber());
+            uploadedBytes += part.sizeBytes() > 0 ? part.sizeBytes() : partSizeFor(session, part.partNumber());
+          }
+        } catch (ApiException ignored) {
+          for (VideoUploadPart row : dbRows) {
+            if ("UPLOADED".equals(row.getStatus())) {
+              uploaded.add(row.getPartNumber());
+              uploadedBytes += row.getPartSize();
+            }
           }
         }
       }

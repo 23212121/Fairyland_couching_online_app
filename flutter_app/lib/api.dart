@@ -320,10 +320,13 @@ class Api {
     String? chapterId,
     required String title,
     String? description,
+    String? thumbnailUrl,
     bool preview = false,
     bool publish = true,
     required List<int> bytes,
     required String filename,
+    List<int>? thumbnailBytes,
+    String? thumbnailFilename,
   }) async {
     return asMap((await dio.post(
       '/api/catalog/courses/$courseId/lessons/upload',
@@ -331,9 +334,12 @@ class Api {
         if (chapterId != null) 'chapterId': chapterId,
         'title': title,
         if (description != null) 'description': description,
+        if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) 'thumbnailUrl': thumbnailUrl,
         'preview': preview,
         'publish': publish,
         'file': MultipartFile.fromBytes(bytes, filename: filename),
+        if (thumbnailBytes != null && thumbnailFilename != null)
+          'thumbnail': MultipartFile.fromBytes(thumbnailBytes, filename: thumbnailFilename),
       }),
       options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
     )).data);

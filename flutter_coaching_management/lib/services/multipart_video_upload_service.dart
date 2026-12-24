@@ -65,6 +65,8 @@ class MultipartVideoUploadService {
     String? catalogSubjectId,
     String? catalogCourseId,
     String? catalogChapterId,
+    bool? catalogPreview,
+    bool? catalogPublish,
     String? existingSessionId,
     void Function(MultipartUploadProgress progress)? onProgress,
   }) async {
@@ -100,6 +102,8 @@ class MultipartVideoUploadService {
         catalogSubjectId: catalogSubjectId,
         catalogCourseId: catalogCourseId,
         catalogChapterId: catalogChapterId,
+        preview: catalogPreview,
+        publish: catalogPublish,
       );
       _sessionId = session['sessionId']?.toString();
       partSize = (session['partSizeBytes'] as num).toInt();
@@ -110,10 +114,31 @@ class MultipartVideoUploadService {
     if (partReader.usesSequentialStream) {
       parallel = 1;
     } else if (kIsWeb) {
-      parallel = parallel.clamp(1, 6);
+      parallel = parallel.clamp(1, 8);
     }
     if (_useApiProxy && partReader.usesSequentialStream) {
       parallel = 1;
+    }
+
+    int bytesInPart(int partNumber) {
+      if (partNumber < totalParts) return partSize;
+      final consumed = partSize * (totalParts - 1);
+      final remainder = video.size - consumed;
+      return remainder > 0 ? remainder : partSize;
+    }
+
+    Set<int> pendingParts;
+    int uploadedBytesAcc = 0;
+    int uploadedPartsAcc = 0;
+    if (existingSessionId != null) {
+      final status = await api.videoUploadStatus(existingSessionId);
+      pendingParts = ((status['missingParts'] as List? ?? [])
+              .map((e) => (e as num).toInt()))
+          .toSet();
+      uploadedBytesAcc = (status['uploadedBytes'] as num?)?.toInt() ?? 0;
+      uploadedPartsAcc = totalParts - pendingParts.length;
+    } else {
+      pendingParts = {for (var i = 1; i <= totalParts; i++) i};
     }
 
     final started = DateTime.now();
@@ -136,7 +161,7 @@ class MultipartVideoUploadService {
       ));
     }
 
-    while (true) {
+    while (pendingParts.isNotEmpty) {
       await _maybeRefreshAuth();
       if (_cancelled) {
         await api.abortVideoUpload(_sessionId!);
@@ -144,18 +169,18 @@ class MultipartVideoUploadService {
       }
       while (_paused) {
         final status = await api.videoUploadStatus(_sessionId!);
-        emit('Paused', (status['uploadedBytes'] as num?)?.toInt() ?? 0, (status['uploadedParts'] as num?)?.toInt() ?? 0);
+        pendingParts = ((status['missingParts'] as List? ?? [])
+                .map((e) => (e as num).toInt()))
+            .toSet();
+        uploadedBytesAcc = (status['uploadedBytes'] as num?)?.toInt() ?? uploadedBytesAcc;
+        uploadedPartsAcc = totalParts - pendingParts.length;
+        emit('Paused', uploadedBytesAcc, uploadedPartsAcc);
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
 
-      final status = await api.videoUploadStatus(_sessionId!);
-      final missing = (status['missingParts'] as List? ?? []).map((e) => (e as num).toInt()).toList();
-      final uploadedBytes = (status['uploadedBytes'] as num?)?.toInt() ?? 0;
-      final uploadedParts = (status['uploadedParts'] as num?)?.toInt() ?? 0;
-      emit('Uploading', uploadedBytes, uploadedParts);
-      if (missing.isEmpty) break;
+      emit('Uploading', uploadedBytesAcc, uploadedPartsAcc);
 
-      final ordered = List<int>.from(missing)..sort();
+      final ordered = pendingParts.toList()..sort();
       for (var offset = 0; offset < ordered.length; offset += parallel) {
         final batch = ordered.skip(offset).take(parallel).toList();
         if (_useApiProxy) {
@@ -193,6 +218,13 @@ class MultipartVideoUploadService {
             );
           }
         }
+        for (final partNumber in batch) {
+          if (pendingParts.remove(partNumber)) {
+            uploadedPartsAcc++;
+            uploadedBytesAcc += bytesInPart(partNumber);
+          }
+        }
+        emit('Uploading', uploadedBytesAcc, uploadedPartsAcc);
       }
     }
 

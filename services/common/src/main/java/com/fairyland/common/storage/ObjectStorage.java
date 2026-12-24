@@ -5,7 +5,6 @@ import com.fairyland.common.api.ApiException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,10 +14,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
@@ -52,30 +48,30 @@ public class ObjectStorage {
 
   public record ListedPart(int partNumber, String etag, long sizeBytes) {}
 
+  private final S3ConnectionFactory connection;
   private final FairylandProperties properties;
+  private final StorageBucketKind kind;
   private final S3Client client;
 
+  /** Uses the configured video bucket (backward compatible default). */
   public ObjectStorage(FairylandProperties properties) {
+    this(new S3ConnectionFactory(properties), properties, StorageBucketKind.VIDEO);
+  }
+
+  public ObjectStorage(S3ConnectionFactory connection, FairylandProperties properties, StorageBucketKind kind) {
+    this.connection = connection;
     this.properties = properties;
-    FairylandProperties.Minio minio = properties.getMinio();
-    String region = blank(minio.getRegion()) ? "us-east-1" : minio.getRegion().trim();
-    var builder = S3Client.builder()
-        .region(Region.of(region))
-        .credentialsProvider(StaticCredentialsProvider.create(
-            AwsBasicCredentials.create(minio.getAccessKey(), minio.getSecretKey())))
-        .serviceConfiguration(S3Configuration.builder()
-            .pathStyleAccessEnabled(!amazon(minio) && minio.isPathStyle())
-            .useArnRegionEnabled(true)
-            .build());
-    if (!amazon(minio)) {
-      builder.endpointOverride(URI.create(minio.getEndpoint()));
-    }
-    this.client = builder.build();
+    this.kind = kind;
+    this.client = connection.client();
+  }
+
+  public StorageBucketKind bucketKind() {
+    return kind;
   }
 
   public StorageStatus status() {
     FairylandProperties.Minio minio = properties.getMinio();
-    String backend = amazon(minio) ? "amazon-s3" : "s3-compatible";
+    String backend = S3ConnectionFactory.amazon(minio) ? "amazon-s3" : "s3-compatible";
     String bucketLabel = label();
     String prefix = prefixLabel();
     try {
@@ -90,14 +86,14 @@ public class ObjectStorage {
           bucketLabel,
           prefix,
           backend,
-          amazon(minio) ? "Amazon S3 accepts uploads" : "Object storage accepts uploads");
+          S3ConnectionFactory.amazon(minio) ? "Amazon S3 accepts uploads" : "Object storage accepts uploads");
     } catch (RuntimeException ex) {
       return new StorageStatus(false, bucketLabel, prefix, backend, "Upload check failed");
     }
   }
 
   public void ensureBucket() {
-    if (amazon(properties.getMinio())) {
+    if (S3ConnectionFactory.amazon(properties.getMinio())) {
       confirmAmazon();
       return;
     }
@@ -305,28 +301,7 @@ public class ObjectStorage {
   }
 
   private S3Presigner presigner() {
-    FairylandProperties.Minio minio = properties.getMinio();
-    String region = blank(minio.getRegion()) ? "us-east-1" : minio.getRegion().trim();
-    var builder = S3Presigner.builder()
-        .region(Region.of(region))
-        .credentialsProvider(StaticCredentialsProvider.create(
-            AwsBasicCredentials.create(minio.getAccessKey(), minio.getSecretKey())))
-        .serviceConfiguration(S3Configuration.builder()
-            .pathStyleAccessEnabled(!amazon(minio) && minio.isPathStyle())
-            .useArnRegionEnabled(true)
-            .build());
-    if (!amazon(minio)) {
-      builder.endpointOverride(URI.create(presignEndpoint()));
-    }
-    return builder.build();
-  }
-
-  private String presignEndpoint() {
-    FairylandProperties.Minio minio = properties.getMinio();
-    if (!blank(minio.getPublicEndpoint())) {
-      return minio.getPublicEndpoint().trim();
-    }
-    return minio.getEndpoint();
+    return connection.newPresigner();
   }
 
   private void confirmAmazon() {
@@ -357,7 +332,7 @@ public class ObjectStorage {
   }
 
   private String sdkBucket() {
-    return properties.getMinio().getBucket();
+    return S3ConnectionFactory.resolveBucket(properties.getMinio(), kind);
   }
 
   private String label() {
@@ -378,12 +353,8 @@ public class ObjectStorage {
     return prefix + key;
   }
 
-  private static boolean amazon(FairylandProperties.Minio minio) {
-    return minio.getEndpoint() != null && minio.getEndpoint().trim().equalsIgnoreCase("aws");
-  }
-
   private static boolean blank(String value) {
-    return value == null || value.isBlank();
+    return S3ConnectionFactory.blank(value);
   }
 
   private static String trimEtag(String etag) {

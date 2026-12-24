@@ -62,6 +62,14 @@ public class VideoUploadSession {
 
   private UUID catalogChapterId;
 
+  private UUID catalogLessonId;
+
+  @Column(nullable = false)
+  private boolean catalogPreview;
+
+  @Column(nullable = false)
+  private boolean catalogPublish = true;
+
   @Column(length = 255)
   private String title;
 

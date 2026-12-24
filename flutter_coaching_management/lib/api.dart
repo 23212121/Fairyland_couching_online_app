@@ -122,7 +122,20 @@ class Api {
   }
 
   Future<void> login(String email, String password) async {
-    final response = await dio.post('/api/auth/login', data: {'email': email, 'password': password});
+    final response = await dio.post('/api/auth/login', data: {
+      'email': email,
+      'identifier': email,
+      'password': password,
+    });
+    await session.applyAuth(asMap(response.data));
+  }
+
+  Future<Map<String, dynamic>> sendLoginOtp(String identifier) async {
+    return asMap((await dio.post('/api/auth/send-otp', data: {'identifier': identifier})).data);
+  }
+
+  Future<void> verifyLoginOtp(String identifier, String otp) async {
+    final response = await dio.post('/api/auth/verify-otp', data: {'identifier': identifier, 'otp': otp});
     await session.applyAuth(asMap(response.data));
   }
 
@@ -341,10 +354,13 @@ class Api {
     String? chapterId,
     required String title,
     String? description,
+    String? thumbnailUrl,
     bool preview = false,
     bool publish = true,
     required List<int> bytes,
     required String filename,
+    List<int>? thumbnailBytes,
+    String? thumbnailFilename,
   }) async {
     return asMap((await dio.post(
       '/api/catalog/courses/$courseId/lessons/upload',
@@ -352,9 +368,12 @@ class Api {
         if (chapterId != null) 'chapterId': chapterId,
         'title': title,
         if (description != null) 'description': description,
+        if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) 'thumbnailUrl': thumbnailUrl,
         'preview': preview,
         'publish': publish,
         'file': MultipartFile.fromBytes(bytes, filename: filename),
+        if (thumbnailBytes != null && thumbnailFilename != null)
+          'thumbnail': MultipartFile.fromBytes(thumbnailBytes, filename: thumbnailFilename),
       }),
       options: Options(sendTimeout: const Duration(minutes: 30), receiveTimeout: const Duration(minutes: 30)),
     )).data);
@@ -471,6 +490,8 @@ class Api {
     String? catalogSubjectId,
     String? catalogCourseId,
     String? catalogChapterId,
+    bool? preview,
+    bool? publish,
   }) async {
     return asMap((await dio.post('/api/videos/upload/initiate', data: {
       'fileName': fileName,
@@ -483,7 +504,19 @@ class Api {
       if (catalogSubjectId != null) 'catalogSubjectId': catalogSubjectId,
       if (catalogCourseId != null) 'catalogCourseId': catalogCourseId,
       if (catalogChapterId != null) 'catalogChapterId': catalogChapterId,
+      if (preview != null) 'preview': preview,
+      if (publish != null) 'publish': publish,
     })).data);
+  }
+
+  Future<void> uploadCatalogLessonThumbnail(String lessonId, {required List<int> bytes, required String filename}) async {
+    await dio.post(
+      '/api/catalog/lessons/$lessonId/thumbnail',
+      data: FormData.fromMap({
+        'thumbnail': MultipartFile.fromBytes(bytes, filename: filename),
+      }),
+      options: Options(sendTimeout: const Duration(minutes: 5), receiveTimeout: const Duration(minutes: 5)),
+    );
   }
 
   Future<List<Map<String, dynamic>>> lmsContentLibrary({String? status}) async {
@@ -531,6 +564,84 @@ class Api {
 
   Future<Map<String, dynamic>> lmsPublishAssignment(String id) async {
     return asMap((await dio.post('/api/lms/assignments/$id/publish')).data);
+  }
+
+  Future<List<Map<String, dynamic>>> coachingAssignments() async {
+    return asList((await dio.get('/api/coaching/assignments')).data);
+  }
+
+  Future<Map<String, dynamic>> coachingAssignmentHome() async {
+    return asMap((await dio.get('/api/coaching/assignments/home')).data);
+  }
+
+  Future<Map<String, dynamic>> coachingAssignment(String id) async {
+    return asMap((await dio.get('/api/coaching/assignments/$id')).data);
+  }
+
+  Future<Map<String, dynamic>> createCoachingAssignment(Map<String, dynamic> body) async {
+    return asMap((await dio.post('/api/coaching/assignments', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> createCoachingAssignmentWithQuestionPdf({
+    required Map<String, dynamic> fields,
+    required List<int> pdfBytes,
+    required String pdfFileName,
+  }) async {
+    final form = FormData.fromMap({
+      for (final entry in fields.entries)
+        if (entry.value != null) entry.key: entry.value.toString(),
+      'questionPdf': MultipartFile.fromBytes(pdfBytes, filename: pdfFileName),
+    });
+    return asMap((await dio.post('/api/coaching/assignments', data: form)).data);
+  }
+
+  Future<Map<String, dynamic>> submitCoachingAssignment(String id, String answerText) async {
+    return asMap((await dio.post('/api/coaching/assignments/$id/submit', data: {'answerText': answerText})).data);
+  }
+
+  Future<Map<String, dynamic>> submitCoachingAssignmentPdf({
+    required String assignmentId,
+    required List<int> pdfBytes,
+    required String pdfFileName,
+  }) async {
+    final form = FormData.fromMap({
+      'answerPdf': MultipartFile.fromBytes(pdfBytes, filename: pdfFileName),
+    });
+    return asMap((await dio.post('/api/coaching/assignments/$assignmentId/submit', data: form)).data);
+  }
+
+  Future<Map<String, dynamic>> coachingAssignmentQuestionPdfUrl(String id) async {
+    return asMap((await dio.get('/api/coaching/assignments/$id/question-pdf-url')).data);
+  }
+
+  Future<Map<String, dynamic>> coachingAssignmentAnswerPdfUrl(String id, {String? studentUserId}) async {
+    return asMap((await dio.get(
+      '/api/coaching/assignments/$id/answer-pdf-url',
+      queryParameters: {if (studentUserId != null) 'studentUserId': studentUserId},
+    )).data);
+  }
+
+  Future<List<Map<String, dynamic>>> coachingAssignmentSubmissions({String? assignmentId}) async {
+    return asList((await dio.get(
+      '/api/coaching/assignments/submissions',
+      queryParameters: {if (assignmentId != null) 'assignmentId': assignmentId},
+    )).data);
+  }
+
+  Future<List<Map<String, dynamic>>> coachingAssignmentResults() async {
+    return asList((await dio.get('/api/coaching/assignments/results')).data);
+  }
+
+  Future<Map<String, dynamic>> gradeCoachingAssignment(
+    String assignmentId,
+    String studentUserId,
+    int marks,
+    String feedback,
+  ) async {
+    return asMap((await dio.post(
+      '/api/coaching/assignments/$assignmentId/students/$studentUserId/grade',
+      data: {'marks': marks, 'feedback': feedback},
+    )).data);
   }
 
   Future<List<Map<String, dynamic>>> lmsMyLearning() async {

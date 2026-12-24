@@ -39,6 +39,10 @@ public class FairylandProperties {
     private String accessKey = "fairyland";
     private String secretKey = "fairyland-secret";
     private String bucket = "fairyland";
+    /** Video / multipart lesson uploads (defaults to {@link #bucket} when blank). */
+    private String videoBucket = "";
+    /** PDFs, assignment papers, images, and other documents (defaults to {@link #bucket} when blank). */
+    private String documentBucket = "";
     /** Shown in stored paths. The SDK still calls the bucket field, which may be an access point alias. */
     private String label = "";
     private String region = "us-east-1";

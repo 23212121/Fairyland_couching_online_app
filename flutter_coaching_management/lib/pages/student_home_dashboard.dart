@@ -7,6 +7,7 @@ import '../format.dart';
 import '../session.dart';
 import '../theme/student_coach_theme.dart';
 import '../widgets.dart';
+import 'catalog/student_course_cards.dart';
 
 export '../theme/student_coach_theme.dart';
 
@@ -23,6 +24,8 @@ class StudentHomeDashboard extends ConsumerStatefulWidget {
 
 class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   List<Map<String, dynamic>> courses = [];
+  List<Map<String, dynamic>> catalogPurchased = [];
+  List<Map<String, dynamic>> catalogExplore = [];
   List<Map<String, dynamic>> purchased = [];
   List<Map<String, dynamic>> freeSubjects = [];
   List<Map<String, dynamic>> explore = [];
@@ -41,11 +44,30 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   String testAverageLabel = '—';
   bool loading = true;
   String? error;
+  final exploreSearch = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     load();
+  }
+
+  @override
+  void dispose() {
+    exploreSearch.dispose();
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> get _exploreVisible {
+    final needle = exploreSearch.text.trim().toLowerCase();
+    if (needle.isEmpty) return catalogExplore;
+    return catalogExplore.where((course) {
+      bool hit(dynamic value) => (value?.toString() ?? '').toLowerCase().contains(needle);
+      return hit(course['title']) ||
+          hit(course['catalogSubjectTitle']) ||
+          hit(course['teacherName']) ||
+          hit(course['description']);
+    }).toList();
   }
 
   Future<void> load() async {
@@ -56,6 +78,16 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
     try {
       final api = ref.read(apiProvider);
       final enrolled = await api.myCourses();
+      var catalogMine = <Map<String, dynamic>>[];
+      var catalogShop = <Map<String, dynamic>>[];
+      try {
+        catalogMine = await api.catalogMyLearning();
+      } catch (_) {}
+      try {
+        catalogShop = (await api.catalogExplore())
+            .where((course) => course['enrolled'] != true && course['access'] != 'ACTIVE')
+            .toList();
+      } catch (_) {}
       var purchasedRows = <Map<String, dynamic>>[];
       var freeRows = <Map<String, dynamic>>[];
       var exploreRows = <Map<String, dynamic>>[];
@@ -121,6 +153,14 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       upcoming.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
 
       var pending = 0;
+      var assignmentPendingLoaded = false;
+      try {
+        final assignmentHome = await api.coachingAssignmentHome();
+        pending = (assignmentHome['summary'] is Map)
+            ? ((assignmentHome['summary'] as Map)['pending'] as num?)?.toInt() ?? 0
+            : 0;
+        assignmentPendingLoaded = true;
+      } catch (_) {}
       var upcomingTests = 0;
       var scored = 0;
       var scoreSum = 0.0;
@@ -130,7 +170,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         final end = _parseLocal(test['endAt']);
         final myStatus = test['myStatus']?.toString();
         if (end != null && end.isAfter(now)) upcomingTests++;
-        if (myStatus != 'SUBMITTED' && myStatus != 'EVALUATED') pending++;
+        if (!assignmentPendingLoaded && myStatus != 'SUBMITTED' && myStatus != 'EVALUATED') pending++;
         final total = (test['totalMarks'] as num?)?.toDouble() ?? (test['total'] as num?)?.toDouble() ?? 0;
         final score = (test['myScore'] as num?)?.toDouble() ?? (test['score'] as num?)?.toDouble();
         if ((myStatus == 'SUBMITTED' || myStatus == 'EVALUATED') && score != null && total > 0) {
@@ -146,7 +186,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
             scored++;
             scoreSum += (score / total) * 100;
           }
-        } else {
+        } else if (!assignmentPendingLoaded) {
           pending++;
         }
       }
@@ -163,6 +203,8 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       setState(() {
         myBatches = batchRows;
         courses = enrolled;
+        catalogPurchased = catalogMine;
+        catalogExplore = catalogShop;
         purchased = purchasedRows;
         freeSubjects = freeRows;
         explore = exploreRows;
@@ -306,6 +348,56 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
               child: Text(error!, style: const TextStyle(color: AppColors.error)),
             ),
           _WelcomeBanner(greeting: _greeting(), name: name, classLabel: classLabel),
+          const SizedBox(height: 20),
+          Text('My Courses', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
+          const SizedBox(height: 12),
+          if (catalogPurchased.isEmpty)
+            _EmptyPanel(
+              message: 'No purchased courses yet. Explore courses below to buy one.',
+              action: 'Explore courses',
+              onAction: () => context.push('/content/explore'),
+            )
+          else
+            for (final course in catalogPurchased)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: PurchasedCourseCard(course: course),
+              ),
+          const SizedBox(height: 8),
+          Text('Explore Other Courses', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          const Text('Search and purchase additional courses', style: TextStyle(color: Color(0xFF64748B))),
+          const SizedBox(height: 12),
+          TextField(
+            controller: exploreSearch,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Search by course, subject, class or teacher',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(14))),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          if (_exploreVisible.isEmpty)
+            const Text('No more courses to buy right now.', style: TextStyle(color: Color(0xFF64748B)))
+          else
+            for (final course in _exploreVisible.take(6))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: ExploreCourseCard(course: course),
+              ),
+          if (_exploreVisible.length > 6)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.push('/content/explore'),
+                child: const Text('See all courses'),
+              ),
+            ),
           if (myBatches.isNotEmpty) ...[
             const SizedBox(height: 16),
             _MyBatchesStrip(batches: myBatches),

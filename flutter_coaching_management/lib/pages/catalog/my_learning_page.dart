@@ -8,6 +8,7 @@ import '../../session.dart';
 import '../../theme/student_coach_theme.dart';
 import '../../widgets.dart';
 import 'catalog_format.dart';
+import 'student_course_cards.dart';
 
 class MyLearningPage extends ConsumerStatefulWidget {
   const MyLearningPage({super.key, this.embedded = false});
@@ -45,10 +46,7 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
           assigned = await api.lmsMyLearning();
         } catch (_) {}
       }
-      final coachStudent = isCoachingStudent(session.role, session.studentType);
-      final rows = coachStudent
-          ? <Map<String, dynamic>>[]
-          : await api.catalogMyLearning();
+      final rows = await api.catalogMyLearning();
       Map<String, dynamic>? firstDetail;
       if (rows.isNotEmpty && assigned.isEmpty) {
         try {
@@ -58,7 +56,7 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
       if (!mounted) return;
       setState(() {
         assignments = assigned;
-        courses = assigned.isEmpty ? rows : [];
+        courses = rows;
         highlight = firstDetail;
         loading = false;
       });
@@ -84,8 +82,16 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                   child: ListView(
                     padding: CoachLayout.pagePadding(context),
                     children: [
-                      Text('My Learning', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                      Text('My Courses', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
                       const SizedBox(height: 12),
+                      if (courses.isNotEmpty)
+                        for (final course in courses)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: PurchasedCourseCard(course: course),
+                          ),
                       if (assignments.isNotEmpty) ...[
                         Text('Assigned learning', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 8),
@@ -119,12 +125,11 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                         const Padding(
                           padding: EdgeInsets.only(top: 48),
                           child: Text(
-                            'No published assignments yet. After payment, your coach publishes a learning plan here — raw uploads do not appear automatically.',
+                            'No purchased courses yet. Open Explore Courses to buy a course.',
                             textAlign: TextAlign.center,
                           ),
                         )
                       else if (courses.isNotEmpty) ...[
-                        for (final course in courses) _LearningHeader(course: course, detail: course['id'] == highlight?['card']?['id'] ? highlight : null),
                         if (highlight != null && highlight!['continueLessonId'] != null) ...[
                           const SizedBox(height: 8),
                           Text('Continue Watching', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
@@ -173,7 +178,7 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                 ),
     );
     if (widget.embedded) return body;
-    return Scaffold(appBar: fairylandAppBar(context, title: 'My Learning'), body: body);
+    return Scaffold(appBar: fairylandAppBar(context, title: 'My Courses'), body: body);
   }
 
   String _chapterProgress(Map<String, dynamic> chapter) {
@@ -181,74 +186,5 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
     if (lessons.isEmpty) return '0/0';
     final done = lessons.where((lesson) => lesson['completed'] == true).length;
     return '$done/${lessons.length}';
-  }
-}
-
-class _LearningHeader extends StatelessWidget {
-  const _LearningHeader({required this.course, this.detail});
-  final Map<String, dynamic> course;
-  final Map<String, dynamic>? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final banner = course['bannerUrl']?.toString();
-    final total = (course['videoCount'] as num?)?.toInt() ?? 0;
-    final done = (detail?['completedVideos'] as num?)?.toInt() ?? 0;
-    final pct = total == 0 ? 0.0 : (done / total).clamp(0, 1);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => context.push('/content/course/${course['id']}'),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: banner == null || banner.isEmpty
-                          ? Container(width: 72, height: 56, color: const Color(0xFFE2E8F0), child: const Icon(Icons.menu_book_outlined))
-                          : Image.network(banner, width: 72, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 72, height: 56, color: const Color(0xFFE2E8F0))),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(child: Text(course['title']?.toString() ?? 'Course', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-                              const Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text('Purchased', style: TextStyle(fontSize: 11, color: Color(0xFF15803D))),
-                                backgroundColor: Color(0xFFDCFCE7),
-                                side: BorderSide.none,
-                              ),
-                            ],
-                          ),
-                          Text('$total total lessons', style: const TextStyle(color: Color(0xFF64748B), fontSize: 13)),
-                          if (course['validityDays'] != null)
-                            Text('Validity: ${course['validityDays']} days from purchase', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                LinearProgressIndicator(value: pct.toDouble(), minHeight: 8, borderRadius: BorderRadius.circular(8), color: const Color(0xFF22C55E), backgroundColor: const Color(0xFFE2E8F0)),
-                const SizedBox(height: 6),
-                Text('$done of $total videos completed · ${(pct * 100).round()}%', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

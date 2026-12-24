@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../api.dart';
 import '../../format.dart';
 import '../../session.dart';
-import '../../theme/coach_layout.dart';
 import '../../widgets.dart';
 import 'catalog_dialogs.dart';
 import 'catalog_format.dart';
@@ -93,6 +92,18 @@ class _ContentStudioPageState extends ConsumerState<ContentStudioPage> with Sing
   @override
   Widget build(BuildContext context) {
     final admin = isAdmin(ref.watch(sessionProvider).role);
+    final tabBar = TabBar(
+      controller: tabs,
+      isScrollable: true,
+      tabs: const [
+        Tab(text: 'Subjects'),
+        Tab(text: 'Courses'),
+        Tab(text: 'Chapters'),
+        Tab(text: 'Video Library'),
+        Tab(text: 'Student Purchases'),
+        Tab(text: 'Course Analytics'),
+      ],
+    );
     final body = ColoredBox(
       color: const Color(0xFFF8FAFC),
       child: loading
@@ -100,57 +111,29 @@ class _ContentStudioPageState extends ConsumerState<ContentStudioPage> with Sing
           : error != null
               ? EmptyView(title: error!)
               : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: CoachLayout.isPhone(context)
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text('Content & Video Management', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-                                const SizedBox(height: 10),
-                                FilledButton.icon(onPressed: _createCourse, icon: const Icon(Icons.add), label: const Text('Create Course')),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                Expanded(
-                                  child: Text('Content & Video Management', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                                ),
-                                FilledButton.icon(onPressed: _createCourse, icon: const Icon(Icons.add), label: const Text('Create Course')),
-                              ],
-                            ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      child: Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          _StatChip(label: 'Total Subjects', value: '${stats['subjects'] ?? subjects.length}', color: const Color(0xFF1D4ED8)),
-                          _StatChip(label: 'Total Courses', value: '${stats['courses'] ?? courses.length}', color: const Color(0xFF0F766E)),
-                          _StatChip(label: 'Total Videos', value: '${stats['videos'] ?? 0}', color: const Color(0xFF7C3AED)),
-                          _StatChip(label: 'Enrolled Students', value: '${stats['enrolledStudents'] ?? 0}', color: const Color(0xFFC2410C)),
-                          if ((stats['pendingApprovals'] as num?)?.toInt() != 0)
-                            _StatChip(label: 'Pending approval', value: '${stats['pendingApprovals']}', color: const Color(0xFFB45309)),
-                        ],
-                      ),
-                    ),
                     Material(
                       color: Colors.white,
-                      child: TabBar(
-                        controller: tabs,
-                        isScrollable: true,
-                        tabs: const [
-                          Tab(text: 'Subjects'),
-                          Tab(text: 'Courses'),
-                          Tab(text: 'Chapters'),
-                          Tab(text: 'Video Library'),
-                          Tab(text: 'Student Purchases'),
-                          Tab(text: 'Course Analytics'),
-                        ],
+                      elevation: 0,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            _StatChip(label: 'Total Subjects', value: '${stats['subjects'] ?? subjects.length}', color: const Color(0xFF1D4ED8)),
+                            _StatChip(label: 'Total Courses', value: '${stats['courses'] ?? courses.length}', color: const Color(0xFF0F766E)),
+                            _StatChip(label: 'Total Videos', value: '${stats['videos'] ?? 0}', color: const Color(0xFF7C3AED)),
+                            _StatChip(label: 'Enrolled Students', value: '${stats['enrolledStudents'] ?? 0}', color: const Color(0xFFC2410C)),
+                            if ((stats['pendingApprovals'] as num?)?.toInt() != 0)
+                              _StatChip(label: 'Pending approval', value: '${stats['pendingApprovals']}', color: const Color(0xFFB45309)),
+                          ],
+                        ),
                       ),
                     ),
+                    if (widget.embedded)
+                      Material(color: Colors.white, child: tabBar),
                     Expanded(
                       child: TabBarView(
                         controller: tabs,
@@ -170,7 +153,22 @@ class _ContentStudioPageState extends ConsumerState<ContentStudioPage> with Sing
                 ),
     );
     if (widget.embedded) return body;
-    return Scaffold(appBar: fairylandAppBar(context, title: 'Content & Videos'), body: body);
+    return Scaffold(
+      appBar: fairylandAppBar(
+        context,
+        title: 'Content & Video Management',
+        actions: [
+          FilledButton.tonalIcon(
+            onPressed: _createCourse,
+            icon: const Icon(Icons.add, size: 20),
+            label: const Text('Create Course'),
+          ),
+          const SizedBox(width: 8),
+        ],
+        bottom: tabBar,
+      ),
+      body: body,
+    );
   }
 }
 

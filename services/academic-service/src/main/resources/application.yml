@@ -54,7 +54,7 @@ fairyland:
   video-upload:
     max-bytes: ${VIDEO_UPLOAD_MAX_BYTES:5368709120}
     part-size-bytes: ${VIDEO_UPLOAD_PART_BYTES:134217728}
-    parallel-parts: ${VIDEO_UPLOAD_PARALLEL:6}
+    parallel-parts: ${VIDEO_UPLOAD_PARALLEL:8}
     retry-attempts: ${VIDEO_UPLOAD_RETRY:3}
     presign-minutes: ${VIDEO_UPLOAD_PRESIGN_MIN:60}
     direct-upload-max-bytes: ${VIDEO_UPLOAD_DIRECT_MAX:536870912}
@@ -64,6 +64,8 @@ fairyland:
     access-key: ${MINIO_ACCESS_KEY:fairyland}
     secret-key: ${MINIO_SECRET_KEY:fairyland-secret}
     bucket: ${MINIO_BUCKET:fairyland}
+    video-bucket: ${MINIO_VIDEO_BUCKET:}
+    document-bucket: ${MINIO_DOCUMENT_BUCKET:}
     label: ${MINIO_LABEL:}
     region: ${MINIO_REGION:us-east-1}
     path-style: ${MINIO_PATH_STYLE:true}

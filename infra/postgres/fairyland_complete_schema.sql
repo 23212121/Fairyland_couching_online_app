@@ -59,6 +59,17 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
   created_at timestamptz NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS login_otps (
+  id uuid PRIMARY KEY,
+  destination varchar(255) NOT NULL,
+  channel varchar(16) NOT NULL,
+  otp_hash varchar(64) NOT NULL,
+  expires_at timestamptz NOT NULL,
+  verified boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL,
+  verified_at timestamptz
+);
+
 CREATE TABLE IF NOT EXISTS courses (
   id uuid PRIMARY KEY,
   title varchar(255) NOT NULL,
@@ -462,9 +473,15 @@ CREATE TABLE IF NOT EXISTS video_upload_sessions (
   part_size bigint NOT NULL,
   total_parts integer NOT NULL,
   teacher_id uuid NOT NULL,
-  menu_id uuid NOT NULL,
+  menu_id uuid,
+  upload_target varchar(24) NOT NULL DEFAULT 'MENU',
+  content_library_id uuid,
+  catalog_subject_id uuid,
   catalog_course_id uuid,
   catalog_chapter_id uuid,
+  catalog_lesson_id uuid,
+  catalog_preview boolean NOT NULL DEFAULT false,
+  catalog_publish boolean NOT NULL DEFAULT true,
   title varchar(255),
   description varchar(1000),
   menu_file_id uuid,
@@ -1329,6 +1346,14 @@ ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS upload_target varchar
 
 ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS content_library_id uuid;
 
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_subject_id uuid;
+
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_lesson_id uuid;
+
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_preview boolean NOT NULL DEFAULT false;
+
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_publish boolean NOT NULL DEFAULT true;
+
 ALTER TABLE video_upload_sessions ALTER COLUMN menu_id DROP NOT NULL;
 
 ALTER TABLE course_lessons ADD COLUMN IF NOT EXISTS content_library_id uuid;
@@ -1438,6 +1463,68 @@ CREATE INDEX IF NOT EXISTS content_library_subject_idx ON content_library (catal
 CREATE UNIQUE INDEX IF NOT EXISTS learning_plan_items_plan_seq_uk ON learning_plan_items (plan_id, sequence_no);
 
 CREATE INDEX IF NOT EXISTS learning_assignments_section_idx ON learning_assignments (section_id, status);
+
+CREATE TABLE IF NOT EXISTS coaching_assignments (
+  id uuid PRIMARY KEY,
+  title varchar(200) NOT NULL,
+  instructions varchar(4000),
+  class_id uuid NOT NULL,
+  section_id uuid,
+  subject_id uuid,
+  teacher_id uuid NOT NULL,
+  max_marks integer NOT NULL DEFAULT 50,
+  pass_marks integer NOT NULL DEFAULT 20,
+  due_at timestamptz,
+  status varchar(16) NOT NULL DEFAULT 'PUBLISHED',
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT coaching_assignments_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED'))
+);
+
+CREATE INDEX IF NOT EXISTS coaching_assignments_section_idx ON coaching_assignments (section_id, status);
+CREATE INDEX IF NOT EXISTS coaching_assignments_teacher_idx ON coaching_assignments (teacher_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS coaching_assignment_submissions (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES coaching_assignments (id) ON DELETE CASCADE,
+  student_user_id uuid NOT NULL,
+  answer_text varchar(8000),
+  status varchar(16) NOT NULL DEFAULT 'PENDING',
+  marks integer,
+  feedback varchar(2000),
+  viewed_at timestamptz,
+  submitted_at timestamptz,
+  graded_at timestamptz,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT coaching_assignment_submissions_uk UNIQUE (assignment_id, student_user_id),
+  CONSTRAINT coaching_assignment_submissions_status_check CHECK (status IN ('PENDING', 'SUBMITTED', 'EVALUATED'))
+);
+
+CREATE INDEX IF NOT EXISTS coaching_assignment_submissions_student_idx ON coaching_assignment_submissions (student_user_id, status);
+
+CREATE TABLE IF NOT EXISTS coaching_assignment_attachments (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES coaching_assignments (id) ON DELETE CASCADE,
+  submission_id uuid REFERENCES coaching_assignment_submissions (id) ON DELETE CASCADE,
+  kind varchar(16) NOT NULL,
+  file_name varchar(255) NOT NULL,
+  content_type varchar(128),
+  size_bytes bigint NOT NULL,
+  bucket varchar(128),
+  object_key varchar(512) NOT NULL,
+  s3_location varchar(512),
+  uploaded_by uuid,
+  created_at timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_question_uk
+  ON coaching_assignment_attachments (assignment_id)
+  WHERE kind = 'QUESTION';
+
+CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_answer_uk
+  ON coaching_assignment_attachments (submission_id)
+  WHERE kind = 'ANSWER';
 
 
 -- ========== 7. Functions ==========

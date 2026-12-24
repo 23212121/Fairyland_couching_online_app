@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../api.dart';
 import '../../format.dart';
+import '../../theme/coach_layout.dart';
 import '../../widgets.dart';
 class CourseManagementDetailPage extends ConsumerStatefulWidget {
   const CourseManagementDetailPage({super.key, required this.courseId});
@@ -114,7 +115,7 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
               borderRadius: BorderRadius.circular(12),
               child: SizedBox(
                 width: 160,
-                height: 100,
+                height: CoachLayout.courseBannerHeight,
                 child: banner != null && banner.isNotEmpty
                     ? Image.network(banner, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _bannerFallback())
                     : _bannerFallback(),
@@ -127,7 +128,13 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
                 children: [
                   Text(o['title']?.toString() ?? '', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
-                  Text(o['description']?.toString() ?? '', style: const TextStyle(color: Color(0xFF64748B))),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: CoachLayout.courseContentMaxHeight),
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: Text(o['description']?.toString() ?? '', style: const TextStyle(color: Color(0xFF64748B))),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 12,
@@ -256,9 +263,6 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
     final id = chapter['id']?.toString() ?? '';
     final open = expanded.contains(id);
     final videos = [for (final v in chapter['videos'] as List? ?? []) Map<String, dynamic>.from(v as Map)];
-    final previewCount = videos.length > 3 ? 3 : videos.length;
-    final hidden = videos.length - previewCount;
-
     return Column(
       children: [
         ListTile(
@@ -289,15 +293,16 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
         if (open)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              children: [
-                for (var i = 0; i < previewCount; i++) _videoRow(videos[i], i + 1),
-                if (hidden > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text('+ $hidden more videos', style: const TextStyle(color: Color(0xFF64748B), fontSize: 13)),
-                  ),
-              ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: CoachLayout.courseContentMaxHeight),
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < videos.length; i++) _videoRow(videos[i], i + 1),
+                  ],
+                ),
+              ),
             ),
           ),
         const Divider(height: 1),

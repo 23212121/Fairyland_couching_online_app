@@ -39,6 +39,8 @@ fairyland:
     access-key: ${MINIO_ACCESS_KEY:fairyland}
     secret-key: ${MINIO_SECRET_KEY:fairyland-secret}
     bucket: ${MINIO_BUCKET:fairyland}
+    video-bucket: ${MINIO_VIDEO_BUCKET:}
+    document-bucket: ${MINIO_DOCUMENT_BUCKET:}
     label: ${MINIO_LABEL:}
     region: ${MINIO_REGION:us-east-1}
     path-style: ${MINIO_PATH_STYLE:true}

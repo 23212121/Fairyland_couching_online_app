@@ -29,12 +29,12 @@ public class PaymentController {
     this.payments = payments;
   }
 
-  @PostMapping({"/api/payments/orders", "/api/coaching/payments/create-order"})
+  @PostMapping({"/api/payments/orders", "/api/coaching/payments/create-order", "/api/payment/create"})
   public OrderResponse order(@Valid @RequestBody CreateOrderRequest body, HttpServletRequest request) {
     return payments.createOrder(CurrentUsers.require(request), body.courseId(), body.planId());
   }
 
-  @PostMapping({"/api/payments/verify", "/api/coaching/payments/verify"})
+  @PostMapping({"/api/payments/verify", "/api/coaching/payments/verify", "/api/payment/verify"})
   public PaymentResponse verify(@Valid @RequestBody VerifyPaymentRequest body, HttpServletRequest request) {
     return payments.verify(CurrentUsers.require(request), body.orderId(), body.paymentId(), body.signature());
   }

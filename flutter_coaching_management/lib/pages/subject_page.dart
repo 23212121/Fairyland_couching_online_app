@@ -115,6 +115,23 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
     final title = TextEditingController();
     var start = DateTime.now().add(const Duration(hours: 1));
     var end = start.add(const Duration(hours: 1));
+    final admin = isAdmin(ref.read(sessionProvider).role);
+    var teachers = <Map<String, dynamic>>[];
+    String? teacherId;
+    if (admin) {
+      try {
+        teachers = await ref.read(apiProvider).users(role: 'TEACHER');
+      } catch (err) {
+        if (mounted) showMessage(context, errorText(err));
+        return;
+      }
+      if (!mounted) return;
+      if (teachers.isEmpty) {
+        showMessage(context, 'Create a teacher account before scheduling');
+        return;
+      }
+      teacherId = teachers.first['id']?.toString();
+    }
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -124,6 +141,21 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               AppTextField(label: 'Title', controller: title, prefixIconData: Icons.title),
+              if (admin) ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: teacherId,
+                  decoration: const InputDecoration(labelText: 'Teacher'),
+                  items: [
+                    for (final teacher in teachers)
+                      DropdownMenuItem(
+                        value: teacher['id']?.toString(),
+                        child: Text(teacher['fullName']?.toString() ?? teacher['email']?.toString() ?? 'Teacher'),
+                      ),
+                  ],
+                  onChanged: (value) => setLocal(() => teacherId = value),
+                ),
+              ],
               ListTile(title: const Text('Starts'), subtitle: Text(formatWhen(start.toUtc().toIso8601String())), onTap: () async {
                 final picked = await _pick(context, start);
                 if (picked != null) setLocal(() => start = picked);
@@ -142,29 +174,9 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
       ),
     );
     if (saved != true || title.text.trim().isEmpty) return;
-    String? teacherId;
-    if (isAdmin(ref.read(sessionProvider).role)) {
-      final teachers = await ref.read(apiProvider).users(role: 'TEACHER');
-      if (!mounted) return;
-      if (teachers.isEmpty) {
-        showMessage(context, 'Create a teacher account before scheduling');
-        return;
-      }
-      final picked = await showDialog<String>(
-        context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Host teacher'),
-          children: [
-            for (final teacher in teachers)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, teacher['id'].toString()),
-                child: Text(teacher['fullName']?.toString() ?? 'Teacher'),
-              ),
-          ],
-        ),
-      );
-      teacherId = picked;
-      if (teacherId == null) return;
+    if (admin && (teacherId == null || teacherId!.isEmpty)) {
+      if (mounted) showMessage(context, 'Choose the teacher who will host this class');
+      return;
     }
     try {
       await ref.read(apiProvider).scheduleClass({
@@ -172,7 +184,7 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
         'title': title.text.trim(),
         'startAt': start.toUtc().toIso8601String(),
         'endAt': end.toUtc().toIso8601String(),
-        if (teacherId != null) 'teacherId': teacherId,
+        if (admin && teacherId != null) 'teacherId': teacherId,
       });
       await load();
     } catch (err) {

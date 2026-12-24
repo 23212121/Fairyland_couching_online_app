@@ -28,6 +28,9 @@ import 'pages/admin/admin_schedule_class_page.dart';
 import 'pages/coaching/batch_hub_page.dart';
 import 'pages/courses/course_management_detail_page.dart';
 import 'pages/courses/course_management_list_page.dart';
+import 'pages/coaching/coaching_assignment_detail_page.dart';
+import 'pages/coaching/coaching_assignment_form_page.dart';
+import 'pages/coaching/coaching_assignments_page.dart';
 import 'pages/coaching/coaching_content_library_page.dart';
 import 'pages/coaching/coaching_manage_hub_page.dart';
 import 'pages/school/classes/class_teachers_roster_page.dart';
@@ -188,6 +191,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/coaching/content-library', builder: (_, __) => const CoachingContentLibraryPage()),
           GoRoute(path: '/coaching/students', builder: (_, __) => const ClassesStudentsPage()),
           GoRoute(path: '/coaching/teachers', builder: (_, __) => const ClassTeachersRosterPage()),
+          GoRoute(
+            path: '/coaching/assignments',
+            builder: (_, state) => CoachingAssignmentsPage(view: state.uri.queryParameters['view']),
+          ),
+          GoRoute(path: '/coaching/assignments/new', builder: (_, __) => const CoachingAssignmentFormPage()),
+          GoRoute(
+            path: '/coaching/assignments/:id',
+            builder: (_, state) => CoachingAssignmentDetailPage(
+              id: state.pathParameters['id']!,
+              studentUserId: state.uri.queryParameters['student'],
+            ),
+          ),
           GoRoute(path: '/payments', builder: (_, __) => const PaymentsPage()),
           GoRoute(path: '/menu/videos', builder: (_, __) => const PortalVideosPage()),
           GoRoute(path: '/menu/upload-video', builder: (_, __) => const UploadVideoPage()),

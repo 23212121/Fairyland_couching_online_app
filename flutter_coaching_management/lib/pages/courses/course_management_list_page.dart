@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../api.dart';
 import '../../format.dart';
 import '../../session.dart';
+import '../../theme/coach_layout.dart';
 import '../../widgets.dart';
 
 class CourseManagementListPage extends ConsumerStatefulWidget {
@@ -115,7 +116,7 @@ class _CourseManagementListPageState extends ConsumerState<CourseManagementListP
                       crossAxisCount: cross,
                       mainAxisSpacing: 16,
                       crossAxisSpacing: 16,
-                      childAspectRatio: cross == 1 ? 1.35 : 0.72,
+                      mainAxisExtent: 300,
                     ),
                     itemCount: filtered.length,
                     itemBuilder: (context, index) => _CourseCard(
@@ -155,15 +156,15 @@ class _CourseCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
+            SizedBox(
+              height: CoachLayout.courseBannerHeight,
               child: banner != null && banner.isNotEmpty
-                  ? Image.network(banner, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _thumbFallback())
+                  ? Image.network(banner, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _thumbFallback())
                   : _thumbFallback(),
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

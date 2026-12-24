@@ -127,6 +127,10 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
         || "/api/auth/refresh".equals(path)
         || "/api/auth/logout".equals(path)
         || "/api/auth/reset-password".equals(path)
+        || "/api/auth/send-otp".equals(path)
+        || "/api/auth/verify-otp".equals(path)
+        || "/api/auth/otp/send".equals(path)
+        || "/api/auth/otp/verify".equals(path)
         || "/api/payments/webhook/razorpay".equals(path)
         || "/api/coaching/payments/webhook".equals(path);
   }

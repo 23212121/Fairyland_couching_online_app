@@ -68,4 +68,10 @@ abstract final class CoachLayout {
   static EdgeInsets portalScreenPadding(BuildContext context) {
     return EdgeInsets.symmetric(horizontal: isPhone(context) ? 16 : 24, vertical: isPhone(context) ? 12 : 20);
   }
+
+  /// Course cover strip in cards (always under 200px).
+  static const double courseBannerHeight = 160;
+
+  /// Scroll cap for long course descriptions and chapter video lists.
+  static const double courseContentMaxHeight = 200;
 }

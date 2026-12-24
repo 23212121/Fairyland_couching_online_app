@@ -71,6 +71,30 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     icon: Icons.videocam_outlined,
   ),
   CoachingAdminMenuEntry(
+    title: 'All Assignments',
+    subtitle: 'View all assignments',
+    route: '/coaching/assignments',
+    icon: Icons.assignment_outlined,
+  ),
+  CoachingAdminMenuEntry(
+    title: 'Create Assignment',
+    subtitle: 'Create and assign to batch, subject and teacher',
+    route: '/coaching/assignments/new',
+    icon: Icons.note_add_outlined,
+  ),
+  CoachingAdminMenuEntry(
+    title: 'Submissions',
+    subtitle: 'Check student submission status',
+    route: '/coaching/assignments?view=submissions',
+    icon: Icons.inbox_outlined,
+  ),
+  CoachingAdminMenuEntry(
+    title: 'Results',
+    subtitle: 'View marks and teacher feedback',
+    route: '/coaching/assignments?view=results',
+    icon: Icons.grading_outlined,
+  ),
+  CoachingAdminMenuEntry(
     title: 'Tests & Assignments',
     subtitle: 'Create tests and assign to batches or subjects',
     route: '/tests',
@@ -81,6 +105,18 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     subtitle: 'Course fees, payments and purchase history',
     route: '/payments',
     icon: Icons.account_balance_wallet_outlined,
+  ),
+  CoachingAdminMenuEntry(
+    title: 'HRM',
+    subtitle: 'Attendance, leave, performance and staff inbox',
+    route: '/hrm/attendance',
+    icon: Icons.badge_outlined,
+  ),
+  CoachingAdminMenuEntry(
+    title: 'HRM admin',
+    subtitle: 'Policies, approvals, holidays and announcements',
+    route: '/hrm/manage',
+    icon: Icons.admin_panel_settings_outlined,
   ),
 ];
 
@@ -140,7 +176,7 @@ class CoachingAdminMenuTile extends StatelessWidget {
         child: Text(entry.subtitle, style: const TextStyle(color: Color(0xFF64748B), fontSize: 13)),
       ),
       trailing: const Icon(Icons.chevron_right, color: Color(0xFF94A3B8)),
-      onTap: () => context.push(entry.route),
+      onTap: () => context.go(entry.route),
     );
   }
 }

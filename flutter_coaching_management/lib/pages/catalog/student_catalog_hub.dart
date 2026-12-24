@@ -20,7 +20,7 @@ class StudentCatalogHub extends StatelessWidget {
               child: TabBar(
                 labelColor: Color(0xFF1D4ED8),
                 tabs: [
-                  Tab(text: 'My Learning'),
+                  Tab(text: 'My Courses'),
                   Tab(text: 'Explore'),
                 ],
               ),

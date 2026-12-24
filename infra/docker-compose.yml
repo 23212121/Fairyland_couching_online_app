@@ -20,6 +20,8 @@ x-java-env: &java-env
   MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-fairyland}
   MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-fairyland-secret}
   MINIO_BUCKET: ${MINIO_BUCKET:-fairyland}
+  MINIO_VIDEO_BUCKET: ${MINIO_VIDEO_BUCKET:-fairyland-videos}
+  MINIO_DOCUMENT_BUCKET: ${MINIO_DOCUMENT_BUCKET:-fairyland-documents}
   MINIO_LABEL: ${MINIO_LABEL:-}
   MINIO_REGION: ${MINIO_REGION:-us-east-1}
   MINIO_PATH_STYLE: ${MINIO_PATH_STYLE:-true}
@@ -102,10 +104,14 @@ services:
       /bin/sh -c "
       mc alias set local http://minio:9000 fairyland fairyland-secret &&
       mc mb -p local/fairyland || true &&
-      mc cors set local/fairyland /cors/cors.json || true
+      mc mb -p local/fairyland-videos || true &&
+      mc mb -p local/fairyland-documents || true &&
+      mc cors set local/fairyland /cors/cors.xml || true &&
+      mc cors set local/fairyland-videos /cors/cors.xml || true &&
+      mc cors set local/fairyland-documents /cors/cors.xml || true
       "
     volumes:
-      - ./minio/cors.json:/cors/cors.json:ro
+      - ./minio/cors.xml:/cors/cors.xml:ro
 
   livekit:
     image: livekit/livekit-server:v1.8.3

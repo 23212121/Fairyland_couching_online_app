@@ -1,6 +1,7 @@
 package com.fairyland.academic.dto;
 
 import com.fairyland.academic.dto.AcademicDtos.MenuFileResponse;
+import com.fairyland.academic.dto.CatalogDtos.LessonView;
 import com.fairyland.academic.dto.LmsDtos.ContentLibraryItemView;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -22,7 +23,9 @@ public final class VideoUploadDtos {
       String description,
       UUID catalogSubjectId,
       UUID catalogCourseId,
-      UUID catalogChapterId) {}
+      UUID catalogChapterId,
+      Boolean preview,
+      Boolean publish) {}
 
   public record InitiateResponse(
       UUID sessionId,
@@ -46,7 +49,7 @@ public final class VideoUploadDtos {
   public record CompleteRequest(@NotNull UUID sessionId) {}
 
   public record CompleteResponse(
-      UUID sessionId, MenuFileResponse video, ContentLibraryItemView contentLibrary) {}
+      UUID sessionId, MenuFileResponse video, ContentLibraryItemView contentLibrary, LessonView catalogLesson) {}
 
   public record ResumeRequest(@NotNull UUID sessionId, List<Integer> partNumbers) {}
 

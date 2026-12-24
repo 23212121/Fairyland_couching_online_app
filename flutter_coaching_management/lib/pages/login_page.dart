@@ -26,11 +26,15 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   final email = TextEditingController();
   final password = TextEditingController();
+  final otp = TextEditingController();
   final newPassword = TextEditingController();
   final confirmPassword = TextEditingController();
   late String _portal;
   bool busy = false;
   bool resetting = false;
+  bool otpMode = false;
+  bool otpSent = false;
+  String? otpHint;
   String? inlineError;
 
   static const _schoolAppUrl = 'http://localhost:7359/login';
@@ -45,6 +49,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   void dispose() {
     email.dispose();
     password.dispose();
+    otp.dispose();
     newPassword.dispose();
     confirmPassword.dispose();
     super.dispose();
@@ -67,10 +72,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Future<void> submit() async {
     if (busy || !_signInEnabledOnThisApp) return;
     await dismissLoginKeyboard();
-    final mail = readLoginField(email, 'Email').trim();
+    final mail = readLoginField(email, otpMode ? 'Phone Number or Email ID' : 'Phone Number or Email ID').trim();
     final pass = readLoginField(password, 'Password');
-    if (mail.isEmpty || !mail.contains('@')) {
-      _showError('Enter a valid email address');
+    if (!_validIdentifier(mail)) {
+      _showError('Enter a valid phone number or email ID');
       return;
     }
     if (pass.isEmpty) {
@@ -83,6 +88,80 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
     try {
       await ref.read(apiProvider).login(mail, pass);
+      if (!mounted) return;
+      final session = ref.read(sessionProvider);
+      if (!AppPortal.accountFitsPortal(_portal, session.role, session.studentType)) {
+        await ref.read(apiProvider).logout();
+        setState(() => _portal = AppPortal.school);
+        _showError('This account is for school. Open $_schoolAppUrl');
+        return;
+      }
+      await ref.read(sessionProvider).setActivePortal(_portal);
+      if (!mounted) return;
+      context.go(signedInHomePath(session.role, session.studentType, _portal));
+    } catch (error) {
+      _showError(errorText(error));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  bool _validIdentifier(String value) {
+    if (value.contains('@')) return value.contains('.');
+    return value.replaceAll(RegExp(r'\D'), '').length >= 10;
+  }
+
+  Future<void> sendOtp() async {
+    if (busy || !_signInEnabledOnThisApp) return;
+    await dismissLoginKeyboard();
+    final id = readLoginField(email, 'Phone Number or Email ID').trim();
+    if (!_validIdentifier(id)) {
+      _showError('Enter a valid phone number or email ID');
+      return;
+    }
+    setState(() {
+      busy = true;
+      inlineError = null;
+    });
+    try {
+      final result = await ref.read(apiProvider).sendLoginOtp(id);
+      if (!mounted) return;
+      final channel = result['channel']?.toString() == 'PHONE' ? 'phone' : 'email';
+      final dest = result['destination']?.toString() ?? id;
+      final devOtp = result['devOtp']?.toString();
+      setState(() {
+        otpSent = true;
+        otpHint = 'OTP sent to your $channel ($dest). It expires in 5 minutes.';
+        if (devOtp != null && devOtp.isNotEmpty) {
+          otpHint = '$otpHint Local OTP: $devOtp';
+        }
+      });
+    } catch (error) {
+      _showError(errorText(error));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> verifyOtp() async {
+    if (busy || !_signInEnabledOnThisApp) return;
+    await dismissLoginKeyboard();
+    final id = readLoginField(email, 'Phone Number or Email ID').trim();
+    final code = readLoginField(otp, 'OTP').trim();
+    if (!_validIdentifier(id)) {
+      _showError('Enter a valid phone number or email ID');
+      return;
+    }
+    if (code.length < 4) {
+      _showError('Enter the OTP');
+      return;
+    }
+    setState(() {
+      busy = true;
+      inlineError = null;
+    });
+    try {
+      await ref.read(apiProvider).verifyLoginOtp(id, code);
       if (!mounted) return;
       final session = ref.read(sessionProvider);
       if (!AppPortal.accountFitsPortal(_portal, session.role, session.studentType)) {
@@ -182,11 +261,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   Center(child: FairylandLogo(height: CoachLayout.isPhone(context) ? 56 : 72)),
                                   const SizedBox(height: 8),
                                   Text(
+                                    resetting ? 'Reset password' : 'Welcome Back!',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: AppColors.ink),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
                                     resetting
                                         ? 'Enter the account email and a new password.'
                                         : _portal == AppPortal.school
                                             ? 'School ERP — classes, attendance, fees, and campus operations.'
-                                            : 'Online coaching — live classes, LMS, batches, tests, and courses.',
+                                            : 'Login to continue learning',
+                                    textAlign: TextAlign.center,
                                     style: TextStyle(color: AppColors.ink.withValues(alpha: 0.78), fontSize: 15, height: 1.4),
                                   ),
                                   const SizedBox(height: 22),
@@ -214,18 +300,37 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     ),
                                     const SizedBox(height: 18),
                                   ],
+                                  if (!resetting) ...[
+                                    SegmentedButton<bool>(
+                                      segments: const [
+                                        ButtonSegment(value: false, label: Text('Password Login'), icon: Icon(Icons.lock_outline, size: 18)),
+                                        ButtonSegment(value: true, label: Text('OTP Login'), icon: Icon(Icons.sms_outlined, size: 18)),
+                                      ],
+                                      selected: {otpMode},
+                                      onSelectionChanged: busy
+                                          ? null
+                                          : (s) => setState(() {
+                                                otpMode = s.first;
+                                                otpSent = false;
+                                                otp.clear();
+                                                inlineError = null;
+                                                otpHint = null;
+                                              }),
+                                    ),
+                                    const SizedBox(height: 16),
+                                  ],
                                   AppTextField(
-                                    label: 'Email',
+                                    label: resetting ? 'Email' : 'Phone Number or Email ID',
                                     controller: email,
                                     keyboardType: TextInputType.emailAddress,
                                     textInputAction: TextInputAction.next,
-                                    prefixIconData: Icons.mail_outline_rounded,
-                                    autofillHints: const [AutofillHints.email],
+                                    prefixIconData: Icons.person_outline_rounded,
+                                    autofillHints: const [AutofillHints.username, AutofillHints.email, AutofillHints.telephoneNumber],
                                     fillColor: AppColors.fieldFill,
                                     isRequired: true,
                                   ),
                                   const AppFormFieldGap(height: 14),
-                                  if (!resetting)
+                                  if (!resetting && !otpMode)
                                     AppTextField(
                                       label: 'Password',
                                       controller: password,
@@ -237,6 +342,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                       fillColor: AppColors.fieldFill,
                                       isRequired: true,
                                     ),
+                                  if (!resetting && otpMode && otpSent)
+                                    AppTextField(
+                                      label: 'OTP',
+                                      controller: otp,
+                                      keyboardType: TextInputType.number,
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: busy ? null : (_) => verifyOtp(),
+                                      prefixIconData: Icons.pin_outlined,
+                                      fillColor: AppColors.fieldFill,
+                                      isRequired: true,
+                                    ),
+                                  if (!resetting && otpMode) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      otpHint ?? 'OTP will be sent automatically to the entered phone number or email address.',
+                                      style: TextStyle(color: AppColors.ink.withValues(alpha: 0.7), fontSize: 13, height: 1.35),
+                                    ),
+                                  ],
                                   if (resetting) ...[
                                     AppTextField(
                                       label: 'New password',
@@ -297,6 +420,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                         : () {
                                             if (resetting) {
                                               reset();
+                                            } else if (otpMode && !otpSent) {
+                                              sendOtp();
+                                            } else if (otpMode) {
+                                              verifyOtp();
                                             } else {
                                               submit();
                                             }
@@ -307,8 +434,31 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                             width: 22,
                                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                           )
-                                        : Text(resetting ? 'Save new password' : 'Sign in'),
+                                        : Text(resetting
+                                            ? 'Save new password'
+                                            : otpMode
+                                                ? (otpSent ? 'Verify OTP' : 'Send OTP')
+                                                : 'Sign in'),
                                   ),
+                                  if (!resetting && otpMode && otpSent)
+                                    TextButton(
+                                      onPressed: busy ? null : sendOtp,
+                                      child: const Text('Resend OTP'),
+                                    ),
+                                  if (!resetting) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Secure login for students and teachers',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(color: AppColors.ink.withValues(alpha: 0.65), fontSize: 12),
+                                    ),
+                                    TextButton(
+                                      onPressed: busy
+                                          ? null
+                                          : () => _message('Ask your institute to register your phone or email. Unregistered accounts cannot sign in.'),
+                                      child: const Text('Need an account? Contact your institute'),
+                                    ),
+                                  ],
                                   if (!resetting) ...[
                                     const SizedBox(height: 12),
                                     Text(

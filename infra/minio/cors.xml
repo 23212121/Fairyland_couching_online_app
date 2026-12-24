@@ -3,6 +3,8 @@
   <CORSRule>
     <AllowedOrigin>http://localhost:7358</AllowedOrigin>
     <AllowedOrigin>http://127.0.0.1:7358</AllowedOrigin>
+    <AllowedOrigin>http://localhost:7360</AllowedOrigin>
+    <AllowedOrigin>http://127.0.0.1:7360</AllowedOrigin>
     <AllowedMethod>PUT</AllowedMethod>
     <AllowedMethod>GET</AllowedMethod>
     <AllowedMethod>HEAD</AllowedMethod>

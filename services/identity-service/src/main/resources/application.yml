@@ -39,6 +39,12 @@ fairyland:
     access-minutes: ${JWT_ACCESS_MINUTES:240}
     refresh-days: 14
   internal-token: ${INTERNAL_TOKEN:dev-internal-token}
+  otp:
+    dev-echo: ${OTP_DEV_ECHO:true}
+  sms:
+    from: ${SMS_FROM:FAIRYLAND}
+    url: ${SMS_URL:}
+    token: ${SMS_TOKEN:}
   seed:
     email: ${SUPER_ADMIN_EMAIL:admin@fairyland.local}
     password: ${SUPER_ADMIN_PASSWORD:Admin@12345}

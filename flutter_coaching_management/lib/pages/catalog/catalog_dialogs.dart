@@ -1,9 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api.dart';
+import '../../picked_video_file.dart';
+import '../../services/multipart_video_upload_service.dart';
+import '../../services/web_video_picker.dart';
 import '../../widgets.dart';
 
 const catalogValidityOptions = [30, 90, 180, 365, 400];
@@ -202,6 +207,34 @@ Future<bool> showAddLessonDialog(
   String? selectedChapter = chapterId;
   bool preview = false;
   bool publish = true;
+  PickedVideoFile? pickedVideo;
+  PlatformFile? pickedThumbnail;
+  Future<void> pickVideoFile(void Function(void Function()) setLocal) async {
+    PickedVideoFile? picked;
+    if (kIsWeb) {
+      picked = await pickLargeVideoForUpload(allowedExtensions: const ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v']);
+    } else {
+      final result = await FilePicker.platform.pickFiles(type: FileType.video, withReadStream: true);
+      if (result != null && result.files.isNotEmpty) {
+        picked = PickedVideoFile.fromPlatform(result.files.single);
+      }
+    }
+    if (picked == null) return;
+    setLocal(() => pickedVideo = picked);
+  }
+
+  Future<void> pickThumbnailFile(void Function(void Function()) setLocal) async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      withData: kIsWeb || defaultTargetPlatform == TargetPlatform.windows,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    setLocal(() {
+      pickedThumbnail = picked.files.first;
+      thumb.clear();
+    });
+  }
+
   final saved = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -238,13 +271,74 @@ Future<bool> showAddLessonDialog(
                     DropdownMenuItem(value: 'LINK', child: Text('External link')),
                     DropdownMenuItem(value: 'UPLOAD', child: Text('Upload file')),
                   ],
-                  onChanged: (value) => setLocal(() => source = value ?? source),
+                  onChanged: (value) => setLocal(() {
+                    source = value ?? source;
+                    if (source != 'UPLOAD') {
+                      pickedVideo = null;
+                      pickedThumbnail = null;
+                    }
+                  }),
                 ),
                 const AppFormFieldGap(),
                 if (source != 'UPLOAD')
                   AppTextField(label: 'Video URL', controller: url, prefixIconData: Icons.link),
+                if (source == 'UPLOAD') ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => pickVideoFile(setLocal),
+                      icon: const Icon(Icons.video_file_outlined),
+                      label: Text(pickedVideo == null ? 'Choose video' : pickedVideo!.name),
+                    ),
+                  ),
+                  if (pickedVideo != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${pickedVideo!.name} · ${(pickedVideo!.size / (1024 * 1024)).toStringAsFixed(1)} MB (up to 5 GB)',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                ],
                 const AppFormFieldGap(),
-                AppTextField(label: 'Thumbnail URL (optional)', controller: thumb, prefixIconData: Icons.image_outlined),
+                if (source == 'UPLOAD') ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Thumbnail (optional)', style: Theme.of(context).textTheme.labelLarge),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => pickThumbnailFile(setLocal),
+                        icon: const Icon(Icons.image_outlined),
+                        label: Text(pickedThumbnail == null ? 'Choose image' : 'Change image'),
+                      ),
+                      if (pickedThumbnail?.bytes != null) ...[
+                        const SizedBox(width: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(
+                            Uint8List.fromList(pickedThumbnail!.bytes!),
+                            width: 72,
+                            height: 48,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (pickedThumbnail != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(pickedThumbnail!.name, style: Theme.of(context).textTheme.bodySmall),
+                      ),
+                    ),
+                ] else
+                  AppTextField(label: 'Thumbnail URL (optional)', controller: thumb, prefixIconData: Icons.image_outlined),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Free preview'),
@@ -272,23 +366,84 @@ Future<bool> showAddLessonDialog(
   try {
     final api = ref.read(apiProvider);
     if (source == 'UPLOAD') {
-      final picked = await FilePicker.platform.pickFiles(type: FileType.video, withData: kIsWeb || defaultTargetPlatform == TargetPlatform.windows);
-      final file = picked == null || picked.files.isEmpty ? null : picked.files.first;
-      final bytes = file?.bytes;
-      if (file == null || bytes == null) {
-        if (context.mounted) showMessage(context, 'Choose a video file');
+      final file = pickedVideo;
+      if (file == null || !file.hasUploadSource) {
+        if (context.mounted) showMessage(context, 'Choose a video file using the button above');
         return false;
       }
-      await api.uploadCatalogLesson(
-        courseId,
-        chapterId: selectedChapter,
-        title: title.text.trim(),
-        description: description.text.trim(),
-        preview: preview,
-        publish: publish,
-        bytes: bytes,
-        filename: file.name,
+      final thumbFile = pickedThumbnail;
+      final thumbBytes = thumbFile?.bytes;
+      if (thumbFile != null && thumbBytes == null) {
+        if (context.mounted) showMessage(context, 'Could not read thumbnail — choose the image again');
+        return false;
+      }
+      if (!context.mounted) return false;
+      var uploadFraction = 0.0;
+      var uploadStatus = 'Preparing upload…';
+      void Function(void Function())? refreshUploadDialog;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialog) {
+            refreshUploadDialog = setDialog;
+            return PopScope(
+              canPop: false,
+              child: AlertDialog(
+                title: const Text('Uploading video'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(file.name, style: Theme.of(ctx).textTheme.bodySmall),
+                    const SizedBox(height: 16),
+                    LinearProgressIndicator(value: uploadFraction > 0 ? uploadFraction.clamp(0, 1) : null),
+                    const SizedBox(height: 8),
+                    Text(uploadStatus, style: Theme.of(ctx).textTheme.bodySmall),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Upload goes directly to storage in parallel chunks (up to 5 GB). Keep this tab open until finished.',
+                      style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
       );
+      try {
+        final service = MultipartVideoUploadService(api);
+        final complete = await service.upload(
+          video: file,
+          title: title.text.trim(),
+          description: description.text.trim().isEmpty ? null : description.text.trim(),
+          catalogCourseId: courseId,
+          catalogChapterId: selectedChapter,
+          catalogPreview: preview,
+          catalogPublish: publish,
+          onProgress: (progress) {
+            uploadFraction = progress.fraction;
+            final pct = (progress.fraction * 100).clamp(0, 100).toStringAsFixed(0);
+            final mbps = progress.bytesPerSecond > 0 ? (progress.bytesPerSecond / (1024 * 1024)).toStringAsFixed(1) : null;
+            uploadStatus = mbps != null ? '${progress.status} · $pct% · $mbps MB/s' : '${progress.status} · $pct%';
+            refreshUploadDialog?.call(() {});
+          },
+        );
+        final lessonRaw = complete['catalogLesson'];
+        final lesson = lessonRaw is Map ? Map<String, dynamic>.from(lessonRaw) : null;
+        final lessonId = lesson?['id']?.toString();
+        if (lessonId != null && thumbBytes != null && thumbFile != null) {
+          await api.uploadCatalogLessonThumbnail(lessonId, bytes: thumbBytes, filename: thumbFile.name);
+        }
+        if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+      } catch (err) {
+        if (context.mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+          showMessage(context, errorText(err));
+        }
+        return false;
+      }
     } else {
       await api.addCatalogLesson(courseId, {
         if (selectedChapter != null) 'chapterId': selectedChapter,
@@ -296,7 +451,7 @@ Future<bool> showAddLessonDialog(
         'description': description.text.trim(),
         'sourceType': source,
         'externalUrl': url.text.trim(),
-        'thumbnailUrl': thumb.text.trim().isEmpty ? null : thumb.text.trim(),
+        if (thumb.text.trim().isNotEmpty) 'thumbnailUrl': thumb.text.trim(),
         'preview': preview,
         'publish': publish,
       });

@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -55,6 +56,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class CatalogService {
+  private static final Set<String> THUMBNAIL_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "webp");
+
   private final CatalogSubjectRepository subjects;
   private final CourseRepository courses;
   private final CourseChapterRepository chapters;
@@ -138,9 +141,7 @@ public class CatalogService {
     return staffOrPublished(user).stream()
         .filter(course -> course.getCatalogSubjectId() != null)
         .filter(course -> subjectId == null || subjectId.equals(course.getCatalogSubjectId()))
-        .filter(course -> needle.isEmpty()
-            || (course.getTitle() != null && course.getTitle().toLowerCase(Locale.ROOT).contains(needle))
-            || (course.getDescription() != null && course.getDescription().toLowerCase(Locale.ROOT).contains(needle)))
+        .filter(course -> matchesExplore(course, needle))
         .map(course -> card(user, course))
         .toList();
   }
@@ -150,15 +151,34 @@ public class CatalogService {
     if (user.role() != Role.STUDENT) {
       return staffCourses(user).stream().map(course -> card(user, course)).toList();
     }
-    List<UUID> ids = enrollments.findByStudentId(user.id()).stream().map(Enrollment::getCourseId).toList();
-    if (ids.isEmpty()) {
-      return List.of();
-    }
-    return courses.findByIdIn(ids).stream()
+    return courses.findByPublishedTrueOrderByStartAtAsc().stream()
         .filter(course -> course.getCatalogSubjectId() != null)
+        .filter(course -> course.getApprovalStatus() == null || "APPROVED".equalsIgnoreCase(course.getApprovalStatus()))
+        .filter(course -> {
+          AccessState state = access.stateFor(user, course);
+          return state == AccessState.ACTIVE || state == AccessState.NOT_STARTED;
+        })
         .sorted(Comparator.comparing(Course::getCreatedAt).reversed())
         .map(course -> card(user, course))
         .toList();
+  }
+
+  private boolean matchesExplore(Course course, String needle) {
+    if (needle.isEmpty()) {
+      return true;
+    }
+    CatalogSubject subject = course.getCatalogSubjectId() == null
+        ? null
+        : subjects.findById(course.getCatalogSubjectId()).orElse(null);
+    return contains(course.getTitle(), needle)
+        || contains(course.getDescription(), needle)
+        || contains(course.getTeacherDisplayName(), needle)
+        || contains(course.getLanguage(), needle)
+        || (subject != null && (contains(subject.getTitle(), needle) || contains(subject.getCode(), needle)));
+  }
+
+  private static boolean contains(String value, String needle) {
+    return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
   }
 
   @Transactional
@@ -316,13 +336,13 @@ public class CatalogService {
 
   @Transactional
   public LessonView addLesson(AuthenticatedUser user, UUID courseId, CreateLessonRequest request) {
-    requireStaffCourse(user, courseId);
+    requireStaffCourseForUpload(user, courseId);
     return lessonView(saveLesson(user, courseId, request, null), true, null);
   }
 
   @Transactional
   public List<LessonView> bulkLessons(AuthenticatedUser user, UUID courseId, BulkLessonsRequest request) {
-    requireStaffCourse(user, courseId);
+    requireStaffCourseForUpload(user, courseId);
     List<LessonView> saved = new ArrayList<>();
     for (CreateLessonRequest item : request.lessons()) {
       saved.add(lessonView(saveLesson(user, courseId, item, null), true, null));
@@ -337,10 +357,12 @@ public class CatalogService {
       UUID chapterId,
       String title,
       String description,
+      String thumbnailUrl,
       boolean preview,
       boolean publish,
-      MultipartFile file) {
-    requireStaffCourse(user, courseId);
+      MultipartFile file,
+      MultipartFile thumbnail) {
+    requireStaffCourseForUpload(user, courseId);
     if (file == null || file.isEmpty()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a video file");
     }
@@ -354,9 +376,40 @@ public class CatalogService {
     } catch (Exception ex) {
       throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not store the video");
     }
+    String thumbRef = null;
+    if (thumbnail != null && !thumbnail.isEmpty()) {
+      thumbRef = storeLessonThumbnail(courseId, thumbnail);
+    } else if (thumbnailUrl != null && !thumbnailUrl.isBlank()) {
+      thumbRef = thumbnailUrl.trim();
+    }
     CreateLessonRequest request = new CreateLessonRequest(
         chapterId,
         title == null || title.isBlank() ? name : title,
+        description,
+        "UPLOAD",
+        null,
+        thumbRef,
+        null,
+        null,
+        preview,
+        publish);
+    return lessonView(saveLesson(user, courseId, request, stored.objectKey()), true, null);
+  }
+
+  @Transactional
+  public LessonView registerMultipartLesson(
+      AuthenticatedUser user,
+      UUID courseId,
+      UUID chapterId,
+      String title,
+      String description,
+      boolean preview,
+      boolean publish,
+      String objectKey) {
+    requireStaffCourseForUpload(user, courseId);
+    CreateLessonRequest request = new CreateLessonRequest(
+        chapterId,
+        title == null || title.isBlank() ? "Uploaded video" : title.trim(),
         description,
         "UPLOAD",
         null,
@@ -365,7 +418,18 @@ public class CatalogService {
         null,
         preview,
         publish);
-    return lessonView(saveLesson(user, courseId, request, stored.objectKey()), true, null);
+    return lessonView(saveLesson(user, courseId, request, objectKey), true, null);
+  }
+
+  @Transactional
+  public LessonView attachLessonThumbnail(AuthenticatedUser user, UUID lessonId, MultipartFile thumbnail) {
+    CourseLesson lesson = lessons.findById(lessonId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Video not found"));
+    requireStaffCourse(user, lesson.getCourseId());
+    if (thumbnail == null || thumbnail.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose an image");
+    }
+    lesson.setThumbnailUrl(storeLessonThumbnail(lesson.getCourseId(), thumbnail));
+    return lessonView(lessons.save(lesson), true, null);
   }
 
   @Transactional
@@ -542,6 +606,17 @@ public class CatalogService {
     return rows.stream().filter(course -> course.getCatalogSubjectId() != null).toList();
   }
 
+  public void requireStaffCourseForUpload(AuthenticatedUser user, UUID courseId) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    access.requireCourse(courseId);
+  }
+
+  public LessonView lessonViewForStaff(AuthenticatedUser user, UUID lessonId) {
+    CourseLesson lesson = lessons.findById(lessonId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Video not found"));
+    requireStaffCourse(user, lesson.getCourseId());
+    return lessonView(lesson, true, progress.findByLessonIdAndStudentId(lessonId, user.id()).orElse(null));
+  }
+
   private void requireStaffCourse(AuthenticatedUser user, UUID courseId) {
     AccessGuard.requireTeacherOrAdmin(user);
     access.requireManager(user, courseId);
@@ -593,7 +668,55 @@ public class CatalogService {
         course.getApprovalStatus() == null ? "APPROVED" : course.getApprovalStatus(),
         state == AccessState.ACTIVE || state == AccessState.NOT_STARTED || state == AccessState.ENDED,
         course.isFree(),
-        state.name());
+        state.name(),
+        progressPercent(user, course, lessonRows.size()));
+  }
+
+  private int progressPercent(AuthenticatedUser user, Course course, int lessonCount) {
+    if (user.role() != Role.STUDENT || lessonCount <= 0) {
+      return 0;
+    }
+    long done = progress.countByCourseIdAndStudentIdAndCompletedTrue(course.getId(), user.id());
+    return (int) Math.min(100, Math.round((done * 100.0) / lessonCount));
+  }
+
+  private String storeLessonThumbnail(UUID courseId, MultipartFile image) {
+    String imageName = MaterialService.safeName(image.getOriginalFilename());
+    int dot = imageName.lastIndexOf('.');
+    String extension = dot < 0 ? "" : imageName.substring(dot + 1).toLowerCase(Locale.ROOT);
+    if (!THUMBNAIL_EXTENSIONS.contains(extension)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use a JPEG, PNG, WebP, or GIF thumbnail");
+    }
+    String thumbKey =
+        "catalog/" + courseId + "/thumbnails/" + UUID.randomUUID() + "-" + imageName.replaceAll("[^a-zA-Z0-9._-]", "_");
+    try (InputStream input = image.getInputStream()) {
+      String contentType = image.getContentType();
+      if (contentType == null || contentType.isBlank()) {
+        contentType = switch (extension) {
+          case "png" -> "image/png";
+          case "gif" -> "image/gif";
+          case "webp" -> "image/webp";
+          default -> "image/jpeg";
+        };
+      }
+      storage.put(thumbKey, input, image.getSize(), contentType);
+    } catch (ApiException ex) {
+      throw ex;
+    } catch (Exception ex) {
+      throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not store the thumbnail");
+    }
+    return thumbKey;
+  }
+
+  private String resolveThumbnailUrl(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    String value = raw.trim();
+    if (value.startsWith("http://") || value.startsWith("https://")) {
+      return value;
+    }
+    return storage.presignedGetUrl(value, Duration.ofDays(7)).orElse(null);
   }
 
   private LessonView lessonView(CourseLesson lesson, boolean entitled, LessonProgress row) {
@@ -605,7 +728,7 @@ public class CatalogService {
         lesson.getTitle(),
         lesson.getDescription(),
         lesson.getSourceType(),
-        lesson.getThumbnailUrl(),
+        resolveThumbnailUrl(lesson.getThumbnailUrl()),
         lesson.getDurationSeconds(),
         lesson.getSequenceNo(),
         lesson.isPreview(),

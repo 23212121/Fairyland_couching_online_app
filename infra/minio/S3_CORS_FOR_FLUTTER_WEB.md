@@ -14,7 +14,12 @@ mc cors set local/fairyland infra/minio/cors.json
 ```json
 [
   {
-    "AllowedOrigins": ["http://localhost:7358", "http://127.0.0.1:7358"],
+    "AllowedOrigins": [
+      "http://localhost:7358",
+      "http://127.0.0.1:7358",
+      "http://localhost:7360",
+      "http://127.0.0.1:7360"
+    ],
     "AllowedMethods": ["PUT", "GET", "HEAD"],
     "AllowedHeaders": ["*"],
     "ExposeHeaders": ["ETag"],

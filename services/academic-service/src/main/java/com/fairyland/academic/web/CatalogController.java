@@ -64,7 +64,7 @@ public class CatalogController {
     return catalog.updateSubject(CurrentUsers.require(request), id, body);
   }
 
-  @GetMapping("/explore")
+  @GetMapping({"/explore", "/search"})
   public List<CatalogCourseCard> explore(
       @RequestParam(required = false) UUID subjectId,
       @RequestParam(required = false) String q,
@@ -72,7 +72,7 @@ public class CatalogController {
     return catalog.explore(CurrentUsers.require(request), subjectId, q);
   }
 
-  @GetMapping("/my-learning")
+  @GetMapping({"/my-learning", "/my-courses"})
   public List<CatalogCourseCard> myLearning(HttpServletRequest request) {
     return catalog.myLearning(CurrentUsers.require(request));
   }
@@ -128,11 +128,14 @@ public class CatalogController {
       @RequestParam(required = false) UUID chapterId,
       @RequestParam(required = false) String title,
       @RequestParam(required = false) String description,
+      @RequestParam(required = false) String thumbnailUrl,
       @RequestParam(defaultValue = "false") boolean preview,
       @RequestParam(defaultValue = "true") boolean publish,
       @RequestPart("file") MultipartFile file,
+      @RequestPart(value = "thumbnail", required = false) MultipartFile thumbnail,
       HttpServletRequest request) {
-    return catalog.uploadLesson(CurrentUsers.require(request), id, chapterId, title, description, preview, publish, file);
+    return catalog.uploadLesson(
+        CurrentUsers.require(request), id, chapterId, title, description, thumbnailUrl, preview, publish, file, thumbnail);
   }
 
   @PutMapping("/lessons/{id}")
@@ -145,6 +148,12 @@ public class CatalogController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteLesson(@PathVariable UUID id, HttpServletRequest request) {
     catalog.deleteLesson(CurrentUsers.require(request), id);
+  }
+
+  @PostMapping("/lessons/{id}/thumbnail")
+  public LessonView uploadLessonThumbnail(
+      @PathVariable UUID id, @RequestPart("thumbnail") MultipartFile thumbnail, HttpServletRequest request) {
+    return catalog.attachLessonThumbnail(CurrentUsers.require(request), id, thumbnail);
   }
 
   @GetMapping("/lessons/{id}/play")
