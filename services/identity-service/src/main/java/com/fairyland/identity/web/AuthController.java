@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fairyland.identity.dto.IdentityDtos.AuthResponse;
 import com.fairyland.identity.dto.IdentityDtos.LoginRequest;
 import com.fairyland.identity.dto.IdentityDtos.RefreshRequest;
+import com.fairyland.identity.dto.IdentityDtos.ResetPasswordOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.ResetPasswordRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpResponse;
@@ -43,6 +44,12 @@ public class AuthController {
     return authService.verifyOtp(request);
   }
 
+  @PostMapping("/check-otp")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void checkOtp(@Valid @RequestBody VerifyOtpRequest request) {
+    authService.checkOtp(request);
+  }
+
   @PostMapping("/refresh")
   public AuthResponse refresh(@Valid @RequestBody RefreshRequest request) {
     return authService.refresh(request.refreshToken());
@@ -58,5 +65,11 @@ public class AuthController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
     authService.resetPassword(request);
+  }
+
+  @PostMapping("/reset-password-otp")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void resetPasswordWithOtp(@Valid @RequestBody ResetPasswordOtpRequest request) {
+    authService.resetPasswordWithOtp(request);
   }
 }

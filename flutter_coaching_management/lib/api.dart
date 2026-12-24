@@ -130,17 +130,46 @@ class Api {
     await session.applyAuth(asMap(response.data));
   }
 
-  Future<Map<String, dynamic>> sendLoginOtp(String identifier) async {
-    return asMap((await dio.post('/api/auth/send-otp', data: {'identifier': identifier})).data);
+  Future<Map<String, dynamic>> sendLoginOtp(String identifier, {String? channel}) async {
+    return asMap((await dio.post('/api/auth/send-otp', data: {
+      'identifier': identifier,
+      if (channel != null) 'channel': channel,
+    })).data);
   }
 
-  Future<void> verifyLoginOtp(String identifier, String otp) async {
-    final response = await dio.post('/api/auth/verify-otp', data: {'identifier': identifier, 'otp': otp});
+  Future<void> verifyLoginOtp(String identifier, String otp, {String? channel}) async {
+    final response = await dio.post('/api/auth/verify-otp', data: {
+      'identifier': identifier,
+      'otp': otp,
+      if (channel != null) 'channel': channel,
+    });
     await session.applyAuth(asMap(response.data));
+  }
+
+  Future<void> checkLoginOtp(String identifier, String otp, {String? channel}) async {
+    await dio.post('/api/auth/check-otp', data: {
+      'identifier': identifier,
+      'otp': otp,
+      if (channel != null) 'channel': channel,
+    });
   }
 
   Future<void> resetPassword(String email, String newPassword) async {
     await dio.post('/api/auth/reset-password', data: {'email': email, 'newPassword': newPassword});
+  }
+
+  Future<void> resetPasswordWithOtp({
+    required String identifier,
+    required String otp,
+    required String newPassword,
+    String? channel,
+  }) async {
+    await dio.post('/api/auth/reset-password-otp', data: {
+      'identifier': identifier,
+      'otp': otp,
+      'newPassword': newPassword,
+      if (channel != null) 'channel': channel,
+    });
   }
 
   /// Keeps JWT valid during long multipart uploads (call before upload API steps).

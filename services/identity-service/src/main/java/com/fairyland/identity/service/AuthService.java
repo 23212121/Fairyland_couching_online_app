@@ -10,6 +10,7 @@ import com.fairyland.identity.domain.RefreshToken;
 import com.fairyland.identity.domain.UserAccount;
 import com.fairyland.identity.dto.IdentityDtos.AuthResponse;
 import com.fairyland.identity.dto.IdentityDtos.LoginRequest;
+import com.fairyland.identity.dto.IdentityDtos.ResetPasswordOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.ResetPasswordRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpResponse;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
   private static final int OTP_TTL_SECONDS = 300;
+  private static final int OTP_RESEND_SECONDS = 60;
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private final UserRepository users;
@@ -81,27 +83,20 @@ public class AuthService {
   public SendOtpResponse sendOtp(SendOtpRequest request) {
     String identifier = request.identifier() == null ? "" : request.identifier().trim();
     if (identifier.isBlank()) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a phone number or email ID");
-    }
-    boolean email = identifier.contains("@");
-    if (email && !identifier.contains(".")) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid email ID");
-    }
-    if (!email && digits(identifier).length() < 10) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid phone number");
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a phone number, email ID, or username");
     }
     UserAccount user = findRegistered(identifier)
         .orElseThrow(() -> new ApiException(
             HttpStatus.NOT_FOUND,
-            "This phone or email is not registered. Ask your institute to create your account."));
+            "This phone, email, or username is not registered. Ask your institute to create your account."));
     if (!user.isActive()) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This account is disabled");
     }
-    String channel = email ? "EMAIL" : "PHONE";
-    String destination = email ? normalize(user.getEmail()) : digits(user.getPhone() == null ? identifier : user.getPhone());
+    String channel = resolveChannel(request.channel(), identifier);
+    String destination = destinationFor(user, channel);
     otps.findFirstByDestinationAndVerifiedFalseOrderByCreatedAtDesc(destination).ifPresent(existing -> {
-      if (existing.getCreatedAt().isAfter(Instant.now().minusSeconds(30))) {
-        throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Please wait a few seconds before requesting another OTP");
+      if (existing.getCreatedAt().isAfter(Instant.now().minusSeconds(OTP_RESEND_SECONDS))) {
+        throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Please wait before requesting another OTP");
       }
       existing.setVerified(true);
       existing.setVerifiedAt(Instant.now());
@@ -116,24 +111,55 @@ public class AuthService {
     row.setVerified(false);
     otps.save(row);
     otpDelivery.send(channel, destination, otp);
-    return new SendOtpResponse(channel, mask(channel, destination), OTP_TTL_SECONDS, otpDelivery.echoOtp() ? otp : null);
+    return new SendOtpResponse(
+        channel,
+        mask(channel, destination),
+        OTP_TTL_SECONDS,
+        OTP_RESEND_SECONDS,
+        otpDelivery.echoOtp() ? otp : null);
   }
 
   @Transactional
   public AuthResponse verifyOtp(VerifyOtpRequest request) {
-    String identifier = request.identifier() == null ? "" : request.identifier().trim();
-    String otp = request.otp() == null ? "" : request.otp().trim();
+    UserAccount user = consumeOtp(request.identifier(), request.channel(), request.otp());
+    user = userService.ensurePublicId(user);
+    return issue(user);
+  }
+
+  @Transactional
+  public void checkOtp(VerifyOtpRequest request) {
+    matchOtp(request.identifier(), request.channel(), request.otp(), false);
+  }
+
+  @Transactional
+  public void resetPasswordWithOtp(ResetPasswordOtpRequest request) {
+    String password = request.newPassword() == null ? "" : request.newPassword();
+    if (password.length() < 8 || password.length() > 80) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use a password of 8 to 80 characters");
+    }
+    UserAccount user = consumeOtp(request.identifier(), request.channel(), request.otp());
+    user.setPasswordHash(passwordEncoder.encode(password));
+    users.save(user);
+    refreshTokens.deleteByUserId(user.getId());
+  }
+
+  private UserAccount consumeOtp(String rawIdentifier, String rawChannel, String rawOtp) {
+    return matchOtp(rawIdentifier, rawChannel, rawOtp, true);
+  }
+
+  private UserAccount matchOtp(String rawIdentifier, String rawChannel, String rawOtp, boolean consume) {
+    String identifier = rawIdentifier == null ? "" : rawIdentifier.trim();
+    String otp = rawOtp == null ? "" : rawOtp.trim();
     if (identifier.isBlank() || otp.isBlank()) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter the phone or email and the OTP");
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter the phone, email, or username and the OTP");
     }
     UserAccount user = findRegistered(identifier)
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "This phone or email is not registered"));
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "This phone, email, or username is not registered"));
     if (!user.isActive()) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This account is disabled");
     }
-    String destination = identifier.contains("@")
-        ? normalize(user.getEmail())
-        : digits(user.getPhone() == null ? identifier : user.getPhone());
+    String channel = resolveChannel(rawChannel, identifier);
+    String destination = destinationFor(user, channel);
     LoginOtp row = otps.findFirstByDestinationAndVerifiedFalseOrderByCreatedAtDesc(destination)
         .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "OTP is incorrect or expired. Request a new OTP."));
     if (row.getExpiresAt().isBefore(Instant.now())) {
@@ -145,11 +171,37 @@ public class AuthService {
     if (!TokenHasher.sha256(otp).equals(row.getOtpHash())) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "Incorrect OTP. Try again.");
     }
-    row.setVerified(true);
-    row.setVerifiedAt(Instant.now());
-    otps.save(row);
-    user = userService.ensurePublicId(user);
-    return issue(user);
+    if (consume) {
+      row.setVerified(true);
+      row.setVerifiedAt(Instant.now());
+      otps.save(row);
+    }
+    return user;
+  }
+
+  private String resolveChannel(String rawChannel, String identifier) {
+    if (rawChannel != null && !rawChannel.isBlank()) {
+      String channel = rawChannel.trim().toUpperCase();
+      if (!"PHONE".equals(channel) && !"EMAIL".equals(channel)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Choose phone number or email ID");
+      }
+      return channel;
+    }
+    return identifier.contains("@") ? "EMAIL" : "PHONE";
+  }
+
+  private String destinationFor(UserAccount user, String channel) {
+    if ("EMAIL".equals(channel)) {
+      if (user.getEmail() == null || user.getEmail().isBlank()) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "This account has no registered email ID");
+      }
+      return normalize(user.getEmail());
+    }
+    String phone = digits(user.getPhone());
+    if (phone.length() < 10) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This account has no registered mobile number. Use Email ID.");
+    }
+    return phone;
   }
 
   private java.util.Optional<UserAccount> findRegistered(String identifier) {
@@ -157,11 +209,15 @@ public class AuthService {
       return users.findByEmail(normalize(identifier));
     }
     String phone = digits(identifier);
-    return users.findByPhone(identifier.trim())
-        .or(() -> users.findByPhone(phone))
-        .or(() -> users.findByPhoneIsNotNull().stream()
-            .filter(user -> phone.equals(digits(user.getPhone())))
-            .findFirst());
+    if (phone.length() >= 10) {
+      return users.findByPhone(identifier.trim())
+          .or(() -> users.findByPhone(phone))
+          .or(() -> users.findByPhoneIsNotNull().stream()
+              .filter(user -> phone.equals(digits(user.getPhone())))
+              .findFirst());
+    }
+    return users.findByPublicIdIgnoreCase(identifier.trim())
+        .or(() -> users.findByEmail(normalize(identifier)));
   }
 
   private static String digits(String value) {

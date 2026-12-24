@@ -21,14 +21,21 @@ public final class IdentityDtos {
     }
   }
 
-  public record SendOtpRequest(@NotBlank String identifier) {}
+  public record SendOtpRequest(@NotBlank String identifier, String channel) {}
 
-  public record VerifyOtpRequest(@NotBlank String identifier, @NotBlank String otp) {}
+  public record VerifyOtpRequest(@NotBlank String identifier, @NotBlank String otp, String channel) {}
 
-  public record SendOtpResponse(String channel, String destination, int expiresInSeconds, String devOtp) {}
+  public record SendOtpResponse(
+      String channel, String destination, int expiresInSeconds, int resendAfterSeconds, String devOtp) {}
 
   public record ResetPasswordRequest(
       @Email @NotBlank String email,
+      @NotBlank @Size(min = 8, max = 80) String newPassword) {}
+
+  public record ResetPasswordOtpRequest(
+      @NotBlank String identifier,
+      String channel,
+      @NotBlank String otp,
       @NotBlank @Size(min = 8, max = 80) String newPassword) {}
 
   public record RefreshRequest(@NotBlank String refreshToken) {}

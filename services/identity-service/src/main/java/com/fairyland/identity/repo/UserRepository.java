@@ -13,6 +13,8 @@ public interface UserRepository extends JpaRepository<UserAccount, UUID> {
 
   Optional<UserAccount> findByPhone(String phone);
 
+  Optional<UserAccount> findByPublicIdIgnoreCase(String publicId);
+
   java.util.List<UserAccount> findByPhoneIsNotNull();
 
   boolean existsByEmail(String email);

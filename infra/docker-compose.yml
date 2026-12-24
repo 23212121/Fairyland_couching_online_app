@@ -43,6 +43,7 @@ x-java-env: &java-env
   SMS_FROM: ${SMS_FROM:-FAIRYLAND}
   SMS_URL: ${SMS_URL:-}
   SMS_TOKEN: ${SMS_TOKEN:-}
+  OTP_DEV_ECHO: ${OTP_DEV_ECHO:-true}
 
 services:
   postgres:
