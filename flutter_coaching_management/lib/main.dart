@@ -119,7 +119,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!session.signedIn) {
         if (location == '/splash') return '/login';
         if (location == '/login') return null;
-        return '/login';
+        final next = state.uri.toString();
+        return '/login?next=${Uri.encodeComponent(next)}';
       }
       ensureCoachingPortal(session);
       if (location == '/splash' || location == '/login') {

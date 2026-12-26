@@ -238,6 +238,8 @@ class _CoachingAssignmentDetailPageState extends ConsumerState<CoachingAssignmen
                     const SizedBox(height: 8),
                     Text('Submission last date: ${_due(row['dueAt'])} · Max ${row['maxMarks'] ?? 50} marks'),
                     const SizedBox(height: 16),
+                    _questionMaterials(row),
+                    const SizedBox(height: 16),
                     Card(
                       elevation: 0,
                       child: Padding(
@@ -253,6 +255,70 @@ class _CoachingAssignmentDetailPageState extends ConsumerState<CoachingAssignmen
                     if (staff) ..._staffBody() else ..._studentBody(row),
                   ],
                 ),
+    );
+  }
+
+  Widget _questionMaterials(Map<String, dynamic> row) {
+    final thumbnailUrl = row['thumbnailUrl']?.toString();
+    final pdfName = row['questionPdfFileName']?.toString();
+    final hasThumbnail = thumbnailUrl != null && thumbnailUrl.isNotEmpty;
+    final hasPdf = pdfName != null && pdfName.isNotEmpty;
+    if (!hasThumbnail && !hasPdf) {
+      return const SizedBox.shrink();
+    }
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasThumbnail) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  thumbnailUrl,
+                  width: double.infinity,
+                  height: 200,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    height: 120,
+                    alignment: Alignment.center,
+                    color: const Color(0xFFF1F5F9),
+                    child: const Text('Thumbnail could not be loaded'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (hasPdf)
+              InkWell(
+                onTap: downloadQuestionPdf,
+                child: Row(
+                  children: [
+                    const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFFDC2626)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        pdfName,
+                        style: const TextStyle(
+                          color: Color(0xFF1D4ED8),
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 

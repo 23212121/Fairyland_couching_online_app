@@ -38,20 +38,20 @@ public class OtpDeliveryService {
     return echoOtp;
   }
 
-  public void send(String channel, String destination, String otp) {
+  public DeliveryResult send(String channel, String destination, String otp) {
     if ("PHONE".equals(channel)) {
-      sendSms(destination, otp);
-    } else {
-      sendEmail(destination, otp);
+      return sendSms(destination, otp);
     }
+    return sendEmail(destination, otp);
   }
 
-  private void sendSms(String phone, String otp) {
+  private DeliveryResult sendSms(String phone, String otp) {
     String url = properties.getSms() == null ? null : properties.getSms().getUrl();
     String body = "Your Fairyland login OTP is " + otp + ". It expires in 5 minutes.";
     log.info("OTP SMS to {} : {}", phone, otp);
     if (url == null || url.isBlank()) {
-      return;
+      log.info("SMS OTP not sent (SMS_URL is empty).");
+      return new DeliveryResult(false, "SMS delivery is not configured on this server.");
     }
     try {
       String token = properties.getSms().getToken() == null ? "" : properties.getSms().getToken();
@@ -62,18 +62,24 @@ public class OtpDeliveryService {
           .POST(HttpRequest.BodyPublishers.ofString(
               "{\"to\":\"" + phone + "\",\"message\":\"" + body + "\"}"))
           .build();
-      http.send(request, HttpResponse.BodyHandlers.discarding());
+      HttpResponse<Void> response = http.send(request, HttpResponse.BodyHandlers.discarding());
+      if (response.statusCode() >= 300) {
+        log.warn("OTP SMS to {} failed with status {}", phone, response.statusCode());
+        return new DeliveryResult(false, "Could not send the SMS OTP.");
+      }
+      return new DeliveryResult(true, null);
     } catch (Exception ex) {
       log.warn("Could not send OTP SMS to {}: {}", phone, ex.getMessage());
+      return new DeliveryResult(false, "Could not send the SMS OTP.");
     }
   }
 
-  private void sendEmail(String email, String otp) {
+  private DeliveryResult sendEmail(String email, String otp) {
     String body = "Your Fairyland login OTP is " + otp + ". It expires in 5 minutes.";
     log.info("OTP email to {} : {}", email, otp);
     if (mailHost == null || mailHost.isBlank() || mailSender == null) {
-      log.info("Email OTP not sent over SMTP (MAIL_HOST is empty). Check this log for the code.");
-      return;
+      log.info("Email OTP not sent over SMTP (MAIL_HOST is empty).");
+      return new DeliveryResult(false, "Email delivery is not configured on this server.");
     }
     try {
       SimpleMailMessage message = new SimpleMailMessage();
@@ -84,8 +90,12 @@ public class OtpDeliveryService {
       message.setText(body);
       mailSender.send(message);
       log.info("OTP email delivered to {}", email);
+      return new DeliveryResult(true, null);
     } catch (Exception ex) {
       log.warn("Could not send OTP email to {}: {}", email, ex.getMessage());
+      return new DeliveryResult(false, "Could not send the email OTP.");
     }
   }
+
+  public record DeliveryResult(boolean delivered, String reason) {}
 }

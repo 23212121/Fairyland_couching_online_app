@@ -26,7 +26,12 @@ public final class IdentityDtos {
   public record VerifyOtpRequest(@NotBlank String identifier, @NotBlank String otp, String channel) {}
 
   public record SendOtpResponse(
-      String channel, String destination, int expiresInSeconds, int resendAfterSeconds, String devOtp) {}
+      String channel,
+      String destination,
+      int expiresInSeconds,
+      int resendAfterSeconds,
+      String devOtp,
+      boolean delivered) {}
 
   public record ResetPasswordRequest(
       @Email @NotBlank String email,

@@ -23,6 +23,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS student_type varchar(16);
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_student_type_check;
 ALTER TABLE users ADD CONSTRAINT users_student_type_check
   CHECK (student_type IS NULL OR student_type IN ('SCHOOL', 'COACHING'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id varchar(24);
+CREATE UNIQUE INDEX IF NOT EXISTS users_public_id_uk ON users (public_id) WHERE public_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS refresh_tokens (
   id uuid PRIMARY KEY,
@@ -1292,6 +1294,29 @@ CREATE TABLE IF NOT EXISTS catalog_subjects (
 
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS catalog_subject_id uuid;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS approval_status varchar(24);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS class_name varchar(120);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS section_name varchar(32);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS subject_code varchar(64);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS list_price_inr numeric(12, 2);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS free boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS discount_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS lifetime boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS validity_days integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS validity_months integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS banner_url varchar(1000);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS language varchar(64);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS objectives varchar(4000);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS live_classes_per_week integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS lecture_count integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS duration_label varchar(64);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS teacher_display_name varchar(120);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS study_materials_included boolean NOT NULL DEFAULT true;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS assignments_included boolean NOT NULL DEFAULT true;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS plan_id uuid;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS status varchar(32);
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS activated_at timestamptz;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS last_expiry_notice_days integer;
 
 CREATE TABLE IF NOT EXISTS course_chapters (
   id uuid PRIMARY KEY,
@@ -1507,6 +1532,115 @@ CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_answer_uk
   ON coaching_assignment_attachments (submission_id)
   WHERE kind = 'ANSWER';
 
+CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_thumbnail_uk
+  ON coaching_assignment_attachments (assignment_id)
+  WHERE kind = 'THUMBNAIL';
+
+CREATE TABLE IF NOT EXISTS course_pricing_plans (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  name varchar(80) NOT NULL,
+  amount_inr numeric(12, 2) NOT NULL,
+  validity_days integer NOT NULL,
+  recommended boolean NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS enrollment_audit (
+  id uuid PRIMARY KEY,
+  enrollment_id uuid NOT NULL,
+  actor_id uuid,
+  action varchar(40) NOT NULL,
+  remarks varchar(1000),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_verifications (
+  id uuid PRIMARY KEY,
+  payment_id uuid NOT NULL,
+  utr_number varchar(32),
+  receipt_file_name varchar(240),
+  verification_status varchar(32) NOT NULL,
+  verified_by uuid,
+  remarks varchar(1000),
+  verified_at timestamptz,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT payment_verifications_status_check CHECK (
+    verification_status IN ('PENDING', 'CAPTURED', 'FAILED', 'PENDING_VERIFICATION', 'REJECTED', 'REFUNDED', 'CANCELLED')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS hrm_attendance_corrections (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  person_name varchar(160) NOT NULL,
+  day date NOT NULL,
+  requested_in time,
+  requested_out time,
+  reason varchar(500),
+  status varchar(20) NOT NULL,
+  admin_remarks varchar(500),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_objectives (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  owner_name varchar(120) NOT NULL,
+  title varchar(500) NOT NULL,
+  objective_type varchar(40) NOT NULL,
+  timeframe varchar(20) NOT NULL,
+  status varchar(40) NOT NULL,
+  weight_percent integer NOT NULL,
+  visibility varchar(20) NOT NULL,
+  due_date date NOT NULL,
+  progress_percent integer NOT NULL,
+  target_percent integer NOT NULL,
+  tags varchar(300),
+  key_results varchar(4000),
+  initiatives varchar(4000),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_wifi_challenge (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  token varchar(64) NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  consumed boolean NOT NULL,
+  reported_ssid varchar(255)
+);
+
+CREATE TABLE IF NOT EXISTS school_student_leave (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  leave_type varchar(32) NOT NULL,
+  from_date date NOT NULL,
+  to_date date NOT NULL,
+  reason varchar(1000),
+  status varchar(16) NOT NULL,
+  created_at timestamptz NOT NULL,
+  decided_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_school_leave_student ON school_student_leave (student_user_id, from_date);
+
+CREATE TABLE IF NOT EXISTS school_student_notices (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  category varchar(32) NOT NULL,
+  title varchar(200) NOT NULL,
+  body varchar(2000) NOT NULL,
+  link varchar(160),
+  reference_id varchar(64),
+  read boolean NOT NULL,
+  archived boolean NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_school_notices_student ON school_student_notices (student_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_school_notices_unread ON school_student_notices (student_user_id, read, archived);
+
 SELECT refresh_schema_columns();
 
--- Optional demo INSERTs: run infra/postgres/dataSchema.sql (also loaded on fresh Docker via 03-dataSchema.sql).
+-- Optional demo INSERTs: run infra/postgres/dataSchema.sql and infra/postgres/seed_test_data.sql
+-- (also loaded on fresh Docker via 03-dataSchema.sql and 04-seed_test_data.sql).

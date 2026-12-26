@@ -50,6 +50,8 @@ class _OtpAuthDialogState extends ConsumerState<OtpAuthDialog> {
   bool busy = false;
   String? error;
   String? destination;
+  String? localOtp;
+  bool delivered = false;
   int resendLeft = 0;
   Timer? resendTimer;
 
@@ -123,6 +125,8 @@ class _OtpAuthDialogState extends ConsumerState<OtpAuthDialog> {
       setState(() {
         otpSent = true;
         destination = result['destination']?.toString();
+        delivered = result['delivered'] == true;
+        localOtp = result['devOtp']?.toString();
       });
       _startResendTimer((result['resendAfterSeconds'] as num?)?.toInt() ?? 60);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -255,7 +259,9 @@ class _OtpAuthDialogState extends ConsumerState<OtpAuthDialog> {
                     otpVerified
                         ? 'Enter a new password for this account.'
                         : otpSent
-                            ? 'We have sent a 6-digit OTP to your ${destination ?? (phone ? 'mobile' : 'email')}'
+                            ? delivered
+                                ? 'We have sent a 6-digit OTP to your ${destination ?? (phone ? 'mobile' : 'email')}'
+                                : 'OTP is ready for ${destination ?? (phone ? 'mobile' : 'email')}. Email and SMS are not configured on this computer.'
                             : reset
                                 ? 'Choose phone or email, then we will send an OTP to the registered account.'
                                 : 'Login to continue your learning journey',
@@ -301,6 +307,30 @@ class _OtpAuthDialogState extends ConsumerState<OtpAuthDialog> {
                       isRequired: true,
                     ),
                   ] else if (!otpVerified) ...[
+                    if (localOtp != null && localOtp!.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              delivered ? 'Local OTP' : 'Use this OTP',
+                              style: TextStyle(color: AppColors.ink.withValues(alpha: 0.7), fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              localOtp!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 6, color: AppColors.primary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     Row(
                       children: [
                         for (var i = 0; i < 6; i++) ...[
@@ -401,9 +431,11 @@ class _OtpAuthDialogState extends ConsumerState<OtpAuthDialog> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              phone
-                                  ? "Didn't receive the OTP?\nCheck the SMS inbox, or the identity-service log on this computer."
-                                  : "Didn't receive the OTP?\nCheck your email inbox, or the identity-service log if SMTP is not configured.",
+                              delivered
+                                  ? (phone
+                                      ? "Didn't receive the OTP?\nCheck the SMS inbox and request a new OTP after the timer."
+                                      : "Didn't receive the OTP?\nCheck your email inbox and spam folder.")
+                                  : "Email and SMS are not configured here, so the OTP is shown above. Enter that code to continue.",
                               style: const TextStyle(color: AppColors.ink, fontSize: 12, height: 1.35),
                             ),
                           ),

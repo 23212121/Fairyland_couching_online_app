@@ -86,41 +86,6 @@ public class SchoolService {
   @PersistenceContext
   private EntityManager entityManager;
 
-  private static final List<MenuSeed> MENUS = List.of(
-      new MenuSeed("upload", "Upload", 10),
-      new MenuSeed("watch_videos", "Watch videos", 11),
-      new MenuSeed("upload_video", "Upload video", 12),
-      new MenuSeed("study_menus", "Study menus", 20),
-      new MenuSeed("syllabus", "Syllabus", 25),
-      new MenuSeed("downloads", "Downloads", 30),
-      new MenuSeed("saved", "Saved Items", 40),
-      new MenuSeed("plus", "Plus", 50),
-      new MenuSeed("bookshala", "Pass Bookshala", 60),
-      new MenuSeed("quiz", "Khelo Quiz", 70),
-      new MenuSeed("create_test", "Create Test", 80),
-      new MenuSeed("give_test", "Give test", 90),
-      new MenuSeed("ask_doubt", "Ask Doubt", 100),
-      new MenuSeed("wishlist", "Wishlist", 110),
-      new MenuSeed("omr", "Digital OMR", 120),
-      new MenuSeed("helpdesk", "Helpdesk", 130),
-      new MenuSeed("scan", "Scan QR code", 140),
-      new MenuSeed("settings", "Settings", 150),
-      new MenuSeed("hrm", "HRM", 155),
-      new MenuSeed("hrm_manage", "HRM manage", 156),
-      new MenuSeed("leave_admin_override", "LEAVE_ADMIN_OVERRIDE", 157),
-      new MenuSeed("school_manage", "School manage", 160),
-      new MenuSeed("school_dashboard", "School manage dashboard", 161),
-      new MenuSeed("school_attendance", "School attendance", 162),
-      new MenuSeed("school_exams", "School exams", 163),
-      new MenuSeed("school_finance", "School finance", 164),
-      new MenuSeed("school_reports", "School reports", 165),
-      new MenuSeed("teacher", "Teacher", 170),
-      new MenuSeed("teacher_onboard", "Teacher onboard", 180),
-      new MenuSeed("student", "Student", 190),
-      new MenuSeed("student_admission", "Student admission", 200),
-      new MenuSeed("student_board", "Student board", 205),
-      new MenuSeed("menu_rights", "Rights", 210));
-
   @Autowired
   public SchoolService(
       TeacherSubjectRepository subjects,
@@ -509,18 +474,8 @@ public class SchoolService {
     return admissionView(admissions.save(row));
   }
 
-  @Transactional
+  @Transactional(readOnly = true)
   public List<RightView> rights(AuthenticatedUser user) {
-    for (MenuSeed seed : MENUS) {
-      if (rights.findByMenuKey(seed.key()).isEmpty()) {
-        MenuRight row = new MenuRight();
-        row.setMenuKey(seed.key());
-        row.setMenuName(seed.name());
-        row.setAssigned(1);
-        row.setSortOrder(seed.order());
-        rights.save(row);
-      }
-    }
     return rights.findAllByOrderBySortOrderAsc().stream().map(this::rightView).toList();
   }
 
@@ -614,5 +569,4 @@ public class SchoolService {
     }
   }
 
-  private record MenuSeed(String key, String name, int order) {}
 }

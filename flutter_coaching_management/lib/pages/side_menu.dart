@@ -718,6 +718,18 @@ class _CoachingMenu extends ConsumerWidget {
               onTap: () => _go(context, '/coaching/batches'),
             ),
           ),
+        if (showBatchManagement && !isAdmin(ref.watch(sessionProvider).role))
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.menu_book_outlined,
+              label: 'Subjects',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/coaching/subjects'),
+              onTap: () => _go(context, '/coaching/subjects'),
+            ),
+          ),
         if (showBatchManagement) ..._assignmentMenuTiles(context, ref, currentPath),
         if (showHrmStaff)
           Padding(

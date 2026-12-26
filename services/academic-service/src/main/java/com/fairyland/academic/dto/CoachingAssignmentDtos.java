@@ -54,6 +54,8 @@ public final class CoachingAssignmentDtos {
       String myFeedback,
       String questionPdfFileName,
       String questionPdfUrl,
+      String thumbnailFileName,
+      String thumbnailUrl,
       String myAnswerPdfFileName,
       String myAnswerPdfUrl) {}
 

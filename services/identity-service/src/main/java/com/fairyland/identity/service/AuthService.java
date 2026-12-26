@@ -110,13 +110,19 @@ public class AuthService {
     row.setExpiresAt(Instant.now().plusSeconds(OTP_TTL_SECONDS));
     row.setVerified(false);
     otps.save(row);
-    otpDelivery.send(channel, destination, otp);
+    OtpDeliveryService.DeliveryResult delivery = otpDelivery.send(channel, destination, otp);
+    if (!delivery.delivered() && !otpDelivery.echoOtp()) {
+      throw new ApiException(
+          HttpStatus.SERVICE_UNAVAILABLE,
+          delivery.reason() == null ? "Could not send the OTP. Try again." : delivery.reason());
+    }
     return new SendOtpResponse(
         channel,
         mask(channel, destination),
         OTP_TTL_SECONDS,
         OTP_RESEND_SECONDS,
-        otpDelivery.echoOtp() ? otp : null);
+        otpDelivery.echoOtp() ? otp : null,
+        delivery.delivered());
   }
 
   @Transactional

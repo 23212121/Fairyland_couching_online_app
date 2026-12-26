@@ -8,9 +8,9 @@ x-java-env: &java-env
   RABBIT_PASSWORD: fairyland
   DB_USER: fairyland
   DB_PASSWORD: fairyland
-  SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@fairyland.local}
-  SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-Admin@12345}
-  SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Fairyland Super Admin}
+  SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-}
+  SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
+  SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-}
   ACADEMIC_URL: http://academic-service:8082
   IDENTITY_URL: http://identity-service:8081
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
@@ -59,6 +59,7 @@ services:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./postgres/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
       - ./postgres/dataSchema.sql:/docker-entrypoint-initdb.d/03-dataSchema.sql:ro
+      - ./postgres/seed_test_data.sql:/docker-entrypoint-initdb.d/04-seed_test_data.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fairyland -d postgres"]
       interval: 5s

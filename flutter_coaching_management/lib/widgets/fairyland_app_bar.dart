@@ -1,11 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../router_utils.dart';
 import '../theme/coach_layout.dart';
-import 'coaching_menu_shell.dart';
-import 'fairyland_logo.dart';
-import 'notification_center.dart';
 
 /// Back: pop when possible, otherwise return to FAIRYLAND home.
 void fairylandBack(BuildContext context) {
@@ -24,37 +20,18 @@ AppBar fairylandAppBar(
   bool showBack = true,
   bool? showMenu,
 }) {
-  final path = currentRoutePath(context);
-  final menu = showMenu ?? coachingMenuDrawerEnabled(path);
-  final wide = CoachLayout.pinSidebar(context);
-  final hamburger = menu && !wide;
   return AppBar(
     toolbarHeight: CoachLayout.toolbarHeight(context),
     automaticallyImplyLeading: false,
-    leading: hamburger
+    leading: showBack
         ? IconButton(
-            icon: const Icon(Icons.menu),
-            tooltip: 'Menu',
-            onPressed: () => openCoachingSideMenu(context),
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => fairylandBack(context),
           )
-        : showBack
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back),
-                tooltip: 'Back',
-                onPressed: () => fairylandBack(context),
-              )
-            : null,
-    title: FairylandBrandTitle(title, showLogo: !wide),
+        : null,
+    title: Text(title),
     actions: [
-      if (hamburger && showBack)
-        IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-          onPressed: () => fairylandBack(context),
-        ),
-      NotificationBellButton(
-        onViewAll: () => context.go('/home?tab=inbox'),
-      ),
       ...?actions,
     ],
     bottom: bottom,

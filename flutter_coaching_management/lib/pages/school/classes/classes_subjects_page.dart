@@ -214,6 +214,39 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
     }
   }
 
+  Future<void> _addChapter(Map<String, dynamic> row) async {
+    final ctrl = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Add chapter to ${row['subjectName'] ?? 'subject'}'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Chapter name',
+            hintText: 'e.g. Quadratic Equations',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (value) => Navigator.pop(ctx, value.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Add')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (title == null || title.isEmpty) return;
+    try {
+      await ref.read(apiProvider).addClassCatalogSubjectChapter(row['id'].toString(), title);
+      await loadSubjects();
+      if (mounted) showMessage(context, 'Chapter added');
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
+  }
+
   Future<void> _prepareExtraClass() async {
     final cid = extraClassId;
     final tid = extraTeacherId;
@@ -417,7 +450,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
             Text(
               catalogAdmin
                   ? 'Academic year $_academicYear · Periods per week are workload, not timetable slots'
-                  : 'Subjects assigned to you for $_academicYear. Other teachers’ subjects are hidden.',
+                  : 'Subjects assigned to you for $_academicYear. Add chapters inside a subject. Other teachers’ subjects are hidden.',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
             ),
           ],
@@ -527,13 +560,13 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
               return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: teacher), Expanded(child: hours)]);
             },
           ),
-          if (s['chapters'] is List && (s['chapters'] as List).isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Chapters', style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.w600)),
-            ),
-            const SizedBox(height: 6),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Chapters', style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(height: 6),
+          if (s['chapters'] is List && (s['chapters'] as List).isNotEmpty)
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -546,6 +579,18 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
               ],
+            )
+          else
+            Text('No chapters yet', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+          if (!catalogAdmin) ...[
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _addChapter(s),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add chapter'),
+              ),
             ),
           ],
           if (catalogAdmin) ...[

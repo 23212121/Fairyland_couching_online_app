@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../pages/side_menu.dart';
 import '../router_utils.dart';
 import '../theme/coach_layout.dart';
+import 'coaching_app_header.dart';
 import 'global_upload_progress_bar.dart';
 import 'sidebar_brand_header.dart';
 
@@ -63,6 +64,9 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        CoachingAppHeader(
+          onOpenMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
+        ),
         const GlobalUploadProgressBar(),
         Expanded(child: widget.child),
       ],

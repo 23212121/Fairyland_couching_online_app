@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../format.dart';
@@ -19,7 +18,7 @@ import 'school/coaching_admin_dashboard.dart';
 import 'student_home_dashboard.dart';
 import 'teacher_home_dashboard.dart';
 import 'tests_page.dart';
-import '../widgets/profile_menu_button.dart';
+import '../widgets/coaching_app_header.dart';
 import '../widgets/sidebar_toggle_button.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
@@ -134,54 +133,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ? const Color(0xFFF5F7FB)
               : null,
       drawer: pinSideMenu ? null : const SideMenu(),
-      appBar: AppBar(
-        toolbarHeight: CoachLayout.toolbarHeight(context),
-        backgroundColor: isStudent ? StudentCoachColors.header : null,
-        foregroundColor: isStudent ? Colors.white : null,
-        elevation: isStudent ? 0 : null,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        systemOverlayStyle: isStudent ? SystemUiOverlayStyle.light : null,
-        iconTheme: isStudent ? const IconThemeData(color: Colors.white) : null,
-        actionsIconTheme: isStudent ? const IconThemeData(color: Colors.white) : null,
-        leading: pinSideMenu
-            ? null
-            : Builder(
-                builder: (context) => IconButton(
-                  icon: const Icon(Icons.menu),
-                  tooltip: 'Menu',
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                ),
-              ),
-        automaticallyImplyLeading: !pinSideMenu,
-        title: FairylandBrandTitle(
-          isStudent ? studentTitle : (adminHome ? adminTitle : teacherTitle),
-          onDark: isStudent,
-          showLogo: !pinSideMenu,
-        ),
-        actions: [
-          if (pinSideMenu)
-            SidebarToggleButton(
-              expanded: sideMenuOpen,
-              light: isStudent,
-              onPressed: () => setState(() => sideMenuOpen = !sideMenuOpen),
-            ),
-          NotificationBellButton(
-            light: isStudent,
-            onViewAll: () {
-              final inboxIndex = tabs.indexWhere((tab) => tab.label == 'Notifications');
-              setState(() => index = inboxIndex < 0 ? 0 : inboxIndex);
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ProfileMenuButton(light: isStudent),
-          ),
-        ],
-      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Builder(
+            builder: (context) => CoachingAppHeader(
+              title: isStudent ? studentTitle : (adminHome ? adminTitle : teacherTitle),
+              light: isStudent,
+              onOpenMenu: pinSideMenu ? null : () => Scaffold.of(context).openDrawer(),
+              onViewNotifications: () {
+                final inboxIndex = tabs.indexWhere((tab) => tab.label == 'Notifications');
+                setState(() => index = inboxIndex < 0 ? 0 : inboxIndex);
+              },
+              trailing: pinSideMenu
+                  ? SidebarToggleButton(
+                      expanded: sideMenuOpen,
+                      light: isStudent,
+                      onPressed: () => setState(() => sideMenuOpen = !sideMenuOpen),
+                    )
+                  : null,
+            ),
+          ),
           const GlobalUploadProgressBar(),
           Expanded(
             child: _homeBody(

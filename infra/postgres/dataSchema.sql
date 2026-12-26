@@ -68,7 +68,7 @@ DELETE FROM students WHERE student_code LIKE 'DEMO-STU-%';
 
 DELETE FROM teacher_onboarding WHERE teacher_code LIKE 'DEMO-TCH-%';
 
-DELETE FROM users WHERE email LIKE '%@demo.fairyland.local';
+DELETE FROM users WHERE email LIKE 'demo.%@fairyland.local' OR email LIKE '%@demo.fairyland.local';
 
 -- ---------------------------------------------------------------------------
 -- Demo users (login accounts)
@@ -286,7 +286,7 @@ SELECT setval('student_code_seq', GREATEST((SELECT last_value FROM student_code_
 COMMIT;
 
 \echo '--- Demo data loaded (dataSchema.sql) ---'
-SELECT 'users' AS entity, count(*) AS rows FROM users WHERE email LIKE '%@demo.fairyland.local'
+SELECT 'users' AS entity, count(*) AS rows FROM users WHERE email LIKE 'demo.%@fairyland.local'
 UNION ALL
 SELECT 'students', count(*) FROM students WHERE student_code LIKE 'DEMO-STU-%'
 UNION ALL

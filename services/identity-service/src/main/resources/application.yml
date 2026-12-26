@@ -4,10 +4,6 @@ server:
 spring:
   application:
     name: identity-service
-  config:
-    import:
-      - optional:classpath:school/school.properties
-      - optional:classpath:coaching/coaching.properties
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:
@@ -56,6 +52,6 @@ fairyland:
     url: ${SMS_URL:}
     token: ${SMS_TOKEN:}
   seed:
-    email: ${SUPER_ADMIN_EMAIL:admin@fairyland.local}
-    password: ${SUPER_ADMIN_PASSWORD:Admin@12345}
-    name: ${SUPER_ADMIN_NAME:Fairyland Super Admin}
+    email: ${SUPER_ADMIN_EMAIL:}
+    password: ${SUPER_ADMIN_PASSWORD:}
+    name: ${SUPER_ADMIN_NAME:}

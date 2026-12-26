@@ -89,9 +89,9 @@ public class FairylandProperties {
   @Getter
   @Setter
   public static class Seed {
-    private String email = "admin@fairyland.local";
-    private String password = "Admin@12345";
-    private String name = "Fairyland Super Admin";
+    private String email = "";
+    private String password = "";
+    private String name = "";
   }
 
   /** Geofence + Wi-Fi rules for teacher clock-in (server validates; do not trust the app alone). */

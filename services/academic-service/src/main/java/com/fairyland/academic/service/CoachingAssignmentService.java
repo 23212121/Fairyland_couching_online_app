@@ -7,6 +7,8 @@ import com.fairyland.academic.domain.SchoolGradeClass;
 import com.fairyland.academic.domain.SchoolGradeSection;
 import com.fairyland.academic.domain.SchoolGradeSubject;
 import com.fairyland.academic.domain.SectionEnrollment;
+import com.fairyland.academic.domain.SectionSubjectTeacher;
+import com.fairyland.academic.domain.StudentSubjectLink;
 import com.fairyland.academic.dto.CoachingAssignmentDtos.AssignmentView;
 import com.fairyland.academic.dto.CoachingAssignmentDtos.CreateRequest;
 import com.fairyland.academic.dto.CoachingAssignmentDtos.GradeRequest;
@@ -23,6 +25,8 @@ import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
 import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
 import com.fairyland.academic.repo.SectionEnrollmentRepository;
+import com.fairyland.academic.repo.SectionSubjectTeacherRepository;
+import com.fairyland.academic.repo.StudentSubjectLinkRepository;
 import com.fairyland.academic.service.ClassCatalogService.TeacherAssignmentScope;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
@@ -53,7 +57,10 @@ import org.springframework.web.multipart.MultipartFile;
 public class CoachingAssignmentService {
   private static final String KIND_QUESTION = "QUESTION";
   private static final String KIND_ANSWER = "ANSWER";
+  private static final String KIND_THUMBNAIL = "THUMBNAIL";
   private static final Duration PDF_URL_EXPIRY = Duration.ofHours(6);
+  private static final Set<String> THUMBNAIL_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "webp");
+  private static final long THUMBNAIL_MAX_BYTES = 5L * 1024 * 1024;
 
   private final CoachingAssignmentRepository assignments;
   private final CoachingAssignmentSubmissionRepository submissions;
@@ -63,6 +70,8 @@ public class CoachingAssignmentService {
   private final SchoolGradeSectionRepository sections;
   private final SchoolGradeSubjectRepository subjects;
   private final SectionEnrollmentRepository enrollments;
+  private final SectionSubjectTeacherRepository subjectTeachers;
+  private final StudentSubjectLinkRepository studentSubjectLinks;
   private final ClassCatalogService catalog;
   private final IdentityClient identity;
 
@@ -75,6 +84,8 @@ public class CoachingAssignmentService {
       SchoolGradeSectionRepository sections,
       SchoolGradeSubjectRepository subjects,
       SectionEnrollmentRepository enrollments,
+      SectionSubjectTeacherRepository subjectTeachers,
+      StudentSubjectLinkRepository studentSubjectLinks,
       ClassCatalogService catalog,
       IdentityClient identity) {
     this.assignments = assignments;
@@ -85,6 +96,8 @@ public class CoachingAssignmentService {
     this.sections = sections;
     this.subjects = subjects;
     this.enrollments = enrollments;
+    this.subjectTeachers = subjectTeachers;
+    this.studentSubjectLinks = studentSubjectLinks;
     this.catalog = catalog;
     this.identity = identity;
   }
@@ -134,11 +147,17 @@ public class CoachingAssignmentService {
 
   @Transactional
   public AssignmentView createWithQuestionPdf(
-      AuthenticatedUser user, CreateRequest request, MultipartFile questionPdf) {
+      AuthenticatedUser user, CreateRequest request, MultipartFile questionPdf, MultipartFile thumbnail) {
     requirePdf(questionPdf, "Question PDF");
+    if (thumbnail != null && !thumbnail.isEmpty()) {
+      requireThumbnail(thumbnail);
+    }
     CoachingAssignment saved = assignments.save(persistNew(user, request));
     seedPending(saved);
     saveQuestionPdf(saved, questionPdf, user.id());
+    if (thumbnail != null && !thumbnail.isEmpty()) {
+      saveThumbnail(saved, thumbnail, user.id());
+    }
     return toView(saved, user);
   }
 
@@ -323,6 +342,7 @@ public class CoachingAssignmentService {
     }
     return assignments.findBySectionIdInOrderByDueAtAsc(sectionIds).stream()
         .filter(row -> "PUBLISHED".equals(row.getStatus()))
+        .filter(row -> studentCanAccessAssignment(user.id(), row))
         .toList();
   }
 
@@ -360,6 +380,9 @@ public class CoachingAssignmentService {
       return;
     }
     for (SectionEnrollment enrollment : enrollments.findBySectionIdAndStatus(row.getSectionId(), "ACTIVE")) {
+      if (!studentCanAccessAssignment(enrollment.getStudentUserId(), row)) {
+        continue;
+      }
       submissions.findByAssignmentIdAndStudentUserId(row.getId(), enrollment.getStudentUserId()).orElseGet(() -> {
         CoachingAssignmentSubmission created = new CoachingAssignmentSubmission();
         created.setAssignmentId(row.getId());
@@ -413,6 +436,9 @@ public class CoachingAssignmentService {
     CoachingAssignmentAttachment questionPdf = attachmentFiles.findByAssignmentIdAndKind(row.getId(), KIND_QUESTION).orElse(null);
     String questionPdfFileName = questionPdf == null ? null : questionPdf.getFileName();
     String questionPdfUrl = questionPdf == null ? null : presignUrl(questionPdf);
+    CoachingAssignmentAttachment thumbnail = attachmentFiles.findByAssignmentIdAndKind(row.getId(), KIND_THUMBNAIL).orElse(null);
+    String thumbnailFileName = thumbnail == null ? null : thumbnail.getFileName();
+    String thumbnailUrl = thumbnail == null ? null : presignUrl(thumbnail);
     String myAnswerPdfFileName = null;
     String myAnswerPdfUrl = null;
     if (user.role() == Role.STUDENT) {
@@ -460,6 +486,8 @@ public class CoachingAssignmentService {
         myFeedback,
         questionPdfFileName,
         questionPdfUrl,
+        thumbnailFileName,
+        thumbnailUrl,
         myAnswerPdfFileName,
         myAnswerPdfUrl);
   }
@@ -507,7 +535,46 @@ public class CoachingAssignmentService {
     if (row.getSectionId() == null) {
       return 0;
     }
-    return (int) enrollments.countBySectionIdAndStatus(row.getSectionId(), "ACTIVE");
+    int count = 0;
+    for (SectionEnrollment enrollment : enrollments.findBySectionIdAndStatus(row.getSectionId(), "ACTIVE")) {
+      if (studentCanAccessAssignment(enrollment.getStudentUserId(), row)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private boolean studentCanAccessAssignment(UUID studentUserId, CoachingAssignment row) {
+    return studentCanAccessSubject(studentUserId, row.getSubjectId(), row.getSectionId());
+  }
+
+  private boolean studentCanAccessSubject(UUID studentUserId, UUID subjectId, UUID sectionId) {
+    if (subjectId == null) {
+      return true;
+    }
+    List<StudentSubjectLink> links =
+        studentSubjectLinks.findByStudentUserIdAndStatusOrderByAssignedAtDesc(studentUserId, "ACTIVE");
+    if (!links.isEmpty()) {
+      return links.stream().anyMatch(link -> subjectId.equals(link.getSubjectId()));
+    }
+    if (sectionId != null) {
+      for (SectionSubjectTeacher link : subjectTeachers.findBySectionId(sectionId)) {
+        if (subjectId.equals(link.getSubjectId())) {
+          return true;
+        }
+      }
+    }
+    SchoolGradeSubject subject = subjects.findById(subjectId).orElse(null);
+    if (subject == null) {
+      return false;
+    }
+    for (SectionEnrollment enrollment : enrollments.findByStudentUserIdAndStatus(studentUserId, "ACTIVE")) {
+      SchoolGradeSection section = sections.findById(enrollment.getSectionId()).orElse(null);
+      if (section != null && subject.getClassId().equals(section.getClassId())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private Set<UUID> studentSectionIds(UUID studentUserId) {
@@ -581,12 +648,13 @@ public class CoachingAssignmentService {
     if (!section.getClassId().equals(grade.getId())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "That batch does not belong to the selected class");
     }
-    if (request.subjectId() != null) {
-      SchoolGradeSubject subject = subjects.findById(request.subjectId())
-          .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
-      if (!subject.getClassId().equals(grade.getId())) {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "That subject does not belong to the selected class");
-      }
+    if (request.subjectId() == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a subject for this assignment");
+    }
+    SchoolGradeSubject subject = subjects.findById(request.subjectId())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    if (!subject.getClassId().equals(grade.getId())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "That subject does not belong to the selected class");
     }
     UUID teacherId = request.teacherId();
     if (user.role() == Role.TEACHER) {
@@ -594,8 +662,13 @@ public class CoachingAssignmentService {
       if (!scope.allowsSection(sectionId)) {
         throw new ApiException(HttpStatus.FORBIDDEN, "This batch is not assigned to you");
       }
-      if (request.subjectId() != null && !scope.allowsSubject(request.subjectId()) && !scope.subjectIds().isEmpty()) {
+      if (!scope.allowsSubject(request.subjectId())) {
         throw new ApiException(HttpStatus.FORBIDDEN, "This subject is not assigned to you");
+      }
+      boolean teachesSubject = subjectTeachers.findBySectionId(sectionId).stream()
+          .anyMatch(link -> request.subjectId().equals(link.getSubjectId()) && user.id().equals(link.getTeacherId()));
+      if (!teachesSubject) {
+        throw new ApiException(HttpStatus.FORBIDDEN, "This subject is not assigned to you in this batch");
       }
       teacherId = user.id();
     } else if (teacherId == null) {
@@ -610,7 +683,39 @@ public class CoachingAssignmentService {
         file);
     CoachingAssignmentAttachment attachment = attachmentFiles.findByAssignmentIdAndKind(row.getId(), KIND_QUESTION)
         .orElseGet(CoachingAssignmentAttachment::new);
-    fillAttachment(attachment, row.getId(), null, KIND_QUESTION, file, stored, uploadedBy);
+    fillAttachment(
+        attachment,
+        row.getId(),
+        null,
+        KIND_QUESTION,
+        safePdfName(file),
+        pdfContentType(file),
+        file.getSize(),
+        stored,
+        uploadedBy);
+    attachmentFiles.save(attachment);
+  }
+
+  private void saveThumbnail(CoachingAssignment row, MultipartFile file, UUID uploadedBy) {
+    String fileName = safeThumbnailName(file);
+    String contentType = thumbnailContentType(file, fileName);
+    StoredObject stored = storeFile(
+        "coaching/assignments/" + row.getId() + "/thumbnail/" + UUID.randomUUID() + "-" + fileName,
+        file,
+        contentType,
+        "Could not store the thumbnail");
+    CoachingAssignmentAttachment attachment = attachmentFiles.findByAssignmentIdAndKind(row.getId(), KIND_THUMBNAIL)
+        .orElseGet(CoachingAssignmentAttachment::new);
+    fillAttachment(
+        attachment,
+        row.getId(),
+        null,
+        KIND_THUMBNAIL,
+        fileName,
+        contentType,
+        file.getSize(),
+        stored,
+        uploadedBy);
     attachmentFiles.save(attachment);
   }
 
@@ -624,7 +729,16 @@ public class CoachingAssignmentService {
         file);
     CoachingAssignmentAttachment attachment = attachmentFiles.findBySubmissionIdAndKind(submission.getId(), KIND_ANSWER)
         .orElseGet(CoachingAssignmentAttachment::new);
-    fillAttachment(attachment, row.getId(), submission.getId(), KIND_ANSWER, file, stored, uploadedBy);
+    fillAttachment(
+        attachment,
+        row.getId(),
+        submission.getId(),
+        KIND_ANSWER,
+        safePdfName(file),
+        pdfContentType(file),
+        file.getSize(),
+        stored,
+        uploadedBy);
     attachmentFiles.save(attachment);
   }
 
@@ -633,15 +747,17 @@ public class CoachingAssignmentService {
       UUID assignmentId,
       UUID submissionId,
       String kind,
-      MultipartFile file,
+      String fileName,
+      String contentType,
+      long sizeBytes,
       StoredObject stored,
       UUID uploadedBy) {
     attachment.setAssignmentId(assignmentId);
     attachment.setSubmissionId(submissionId);
     attachment.setKind(kind);
-    attachment.setFileName(safePdfName(file));
-    attachment.setContentType(pdfContentType(file));
-    attachment.setSizeBytes(file.getSize());
+    attachment.setFileName(fileName);
+    attachment.setContentType(contentType);
+    attachment.setSizeBytes(sizeBytes);
     attachment.setBucket(stored.bucket());
     attachment.setObjectKey(stored.objectKey());
     attachment.setS3Location(stored.s3Location());
@@ -649,12 +765,16 @@ public class CoachingAssignmentService {
   }
 
   private StoredObject storePdf(String key, MultipartFile file) {
+    return storeFile(key, file, pdfContentType(file), "Could not store the PDF");
+  }
+
+  private StoredObject storeFile(String key, MultipartFile file, String contentType, String failureMessage) {
     try (InputStream input = file.getInputStream()) {
-      return storage.put(key, input, file.getSize(), pdfContentType(file));
+      return storage.put(key, input, file.getSize(), contentType);
     } catch (ApiException ex) {
       throw ex;
     } catch (Exception ex) {
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not store the PDF");
+      throw new ApiException(HttpStatus.BAD_GATEWAY, failureMessage);
     }
   }
 
@@ -677,6 +797,53 @@ public class CoachingAssignmentService {
     if (!isPdf(file)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a PDF file");
     }
+  }
+
+  private static void requireThumbnail(MultipartFile file) {
+    if (file.getSize() > THUMBNAIL_MAX_BYTES) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Thumbnail must be 5 MB or smaller");
+    }
+    String extension = thumbnailExtension(file);
+    if (!THUMBNAIL_EXTENSIONS.contains(extension)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use a JPEG, PNG, WebP, or GIF thumbnail");
+    }
+  }
+
+  private static String safeThumbnailName(MultipartFile file) {
+    String name = MaterialService.safeName(file.getOriginalFilename()).replaceAll("[^a-zA-Z0-9._-]", "_");
+    return name.isBlank() ? "thumbnail.jpg" : name;
+  }
+
+  private static String thumbnailExtension(MultipartFile file) {
+    String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+    int dot = name.lastIndexOf('.');
+    if (dot >= 0 && dot < name.length() - 1) {
+      return name.substring(dot + 1);
+    }
+    String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase();
+    if (contentType.contains("png")) return "png";
+    if (contentType.contains("gif")) return "gif";
+    if (contentType.contains("webp")) return "webp";
+    if (contentType.contains("jpeg") || contentType.contains("jpg")) return "jpg";
+    return "";
+  }
+
+  private static String thumbnailContentType(MultipartFile file, String fileName) {
+    String contentType = file.getContentType();
+    if (contentType != null && contentType.toLowerCase().startsWith("image/")) {
+      return contentType;
+    }
+    String extension = thumbnailExtension(file);
+    if (extension.isEmpty()) {
+      int dot = fileName.lastIndexOf('.');
+      extension = dot < 0 ? "" : fileName.substring(dot + 1).toLowerCase();
+    }
+    return switch (extension) {
+      case "png" -> "image/png";
+      case "gif" -> "image/gif";
+      case "webp" -> "image/webp";
+      default -> "image/jpeg";
+    };
   }
 
   private static boolean isPdf(MultipartFile file) {

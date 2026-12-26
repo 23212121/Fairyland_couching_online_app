@@ -194,7 +194,7 @@ class _BatchContentTreePanelState extends ConsumerState<BatchContentTreePanel> {
             child: chapters.isEmpty
                 ? const ListTile(
                     dense: true,
-                    title: Text('No topics yet — add chapters in Subject Management'),
+                    title: Text('No topics yet — add a chapter in this subject'),
                   )
                 : Column(
                     children: [

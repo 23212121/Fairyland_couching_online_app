@@ -10,6 +10,7 @@ import '../session.dart';
 import '../theme/app_theme.dart';
 import '../theme/coach_layout.dart';
 import '../widgets/app_text_field.dart';
+import '../widgets/coaching_app_header.dart';
 import '../widgets/fairyland_logo.dart';
 import '../widgets/portal_scaffold.dart';
 import 'otp_auth_dialog.dart';
@@ -104,6 +105,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
     await ref.read(sessionProvider).setActivePortal(_portal);
     if (!mounted) return;
+    final next = GoRouterState.of(context).uri.queryParameters['next'];
+    if (next != null && next.startsWith('/') && !next.startsWith('/login') && !next.startsWith('/splash')) {
+      context.go(next);
+      return;
+    }
     context.go(signedInHomePath(session.role, session.studentType, _portal));
   }
 
@@ -135,12 +141,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = !CoachLayout.pinSidebar(context);
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      body: Stack(
+      drawer: compact ? const CoachingGuestMenu() : null,
+      body: Column(
+        children: [
+          Builder(
+            builder: (context) => CoachingAppHeader(
+              title: 'Fairyland Coaching',
+              onOpenMenu: compact ? () => Scaffold.of(context).openDrawer() : null,
+            ),
+          ),
+          Expanded(
+            child: Stack(
         children: [
           Positioned.fill(child: _LoginBackdrop(school: _portal == AppPortal.school)),
           SafeArea(
+            top: false,
             child: PortalScrollBody(
               alignTopOnWide: true,
               child: ConstrainedBox(
@@ -307,12 +325,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                         : () => _message('Ask your institute to register your phone or email. Unregistered accounts cannot sign in.'),
                                     child: const Text('Need an account? Contact your institute'),
                                   ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'Demo: demo.teacher1@fairyland.local or admin@fairyland.local — password Admin@12345',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: AppColors.ink.withValues(alpha: 0.65), fontSize: 12, height: 1.35),
-                                  ),
                                   const SizedBox(height: 8),
                                   TextButton(
                                     onPressed: busy ? null : () => setState(() => _portal = AppPortal.coaching),
@@ -326,6 +338,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                 ),
               ),
+            ),
+          ),
+        ],
             ),
           ),
         ],

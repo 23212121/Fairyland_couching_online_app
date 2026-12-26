@@ -9,4 +9,6 @@ public interface StudentSubjectLinkRepository extends JpaRepository<StudentSubje
   List<StudentSubjectLink> findByStudentUserIdAndStatusOrderByAssignedAtDesc(UUID studentUserId, String status);
 
   boolean existsByStudentUserIdAndSubjectId(UUID studentUserId, UUID subjectId);
+
+  boolean existsByStudentUserIdAndSubjectIdAndStatus(UUID studentUserId, UUID subjectId, String status);
 }

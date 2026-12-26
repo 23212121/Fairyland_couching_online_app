@@ -615,11 +615,15 @@ class Api {
     required Map<String, dynamic> fields,
     required List<int> pdfBytes,
     required String pdfFileName,
+    List<int>? thumbnailBytes,
+    String? thumbnailFileName,
   }) async {
     final form = FormData.fromMap({
       for (final entry in fields.entries)
         if (entry.value != null) entry.key: entry.value.toString(),
       'questionPdf': MultipartFile.fromBytes(pdfBytes, filename: pdfFileName),
+      if (thumbnailBytes != null && thumbnailBytes.isNotEmpty && thumbnailFileName != null)
+        'thumbnail': MultipartFile.fromBytes(thumbnailBytes, filename: thumbnailFileName),
     });
     return asMap((await dio.post('/api/coaching/assignments', data: form)).data);
   }

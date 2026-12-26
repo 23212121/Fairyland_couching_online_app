@@ -463,21 +463,23 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadSubjectChapters(String subjectId) async {
+  Future<void> _loadSubjectChapters(String subjectId, {bool refresh = false}) async {
     setState(() => loadingChapters = true);
     try {
-      for (final s in catalogSubjects) {
-        if (s['id']?.toString() != subjectId) continue;
-        final embedded = s['chapters'];
-        if (embedded is List && embedded.isNotEmpty) {
-          if (!mounted) return;
-          setState(() {
-            subjectChapters = embedded.whereType<Map<String, dynamic>>().toList();
-            loadingChapters = false;
-          });
-          return;
+      if (!refresh) {
+        for (final s in catalogSubjects) {
+          if (s['id']?.toString() != subjectId) continue;
+          final embedded = s['chapters'];
+          if (embedded is List && embedded.isNotEmpty) {
+            if (!mounted) return;
+            setState(() {
+              subjectChapters = embedded.whereType<Map<String, dynamic>>().toList();
+              loadingChapters = false;
+            });
+            return;
+          }
+          break;
         }
-        break;
       }
       final rows = await ref.read(apiProvider).classCatalogSubjectChapters(subjectId);
       if (!mounted) return;
@@ -490,6 +492,46 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
         subjectChapters = [];
         loadingChapters = false;
       });
+    }
+  }
+
+  Future<void> _addSubjectChapter(UploadVideoSession session) async {
+    final subjectId = session.catalogSubjectId;
+    if (subjectId == null || subjectId.isEmpty) {
+      showMessage(context, 'Choose a subject first');
+      return;
+    }
+    final ctrl = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add chapter'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Chapter name',
+            hintText: 'e.g. Quadratic Equations',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (value) => Navigator.pop(ctx, value.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Add')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (title == null || title.isEmpty) return;
+    try {
+      final created = await ref.read(apiProvider).addClassCatalogSubjectChapter(subjectId, title);
+      await _loadSubjectChapters(subjectId, refresh: true);
+      if (!mounted) return;
+      setState(() => session.catalogChapterId = created['id']?.toString());
+      showMessage(context, 'Chapter added');
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
     }
   }
 
@@ -1270,7 +1312,7 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
                     helperText: loadingChapters
                         ? 'Loading chapters…'
                         : chapterRows.isEmpty
-                            ? 'Add chapters when you create the subject (Coaching → Batches → Subjects)'
+                            ? 'No chapters yet. Add a chapter for this subject'
                             : 'Pick the chapter this video belongs to',
                   ),
                   items: [
@@ -1279,10 +1321,26 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
                   ],
                   onChanged: chapterRows.isEmpty ? null : (v) => setState(() => session.catalogChapterId = v),
                 );
+                final addChapterBtn = session.catalogSubjectId == null
+                    ? const SizedBox.shrink()
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => _addSubjectChapter(session),
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Add chapter'),
+                        ),
+                      );
                 if (stack) {
-                  return Column(children: [subjectField, const SizedBox(height: 12), chapterField]);
+                  return Column(children: [subjectField, const SizedBox(height: 12), chapterField, addChapterBtn]);
                 }
-                return Row(children: [Expanded(child: subjectField), const SizedBox(width: 12), Expanded(child: chapterField)]);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [Expanded(child: subjectField), const SizedBox(width: 12), Expanded(child: chapterField)]),
+                    addChapterBtn,
+                  ],
+                );
               },
             ),
             const SizedBox(height: 12),

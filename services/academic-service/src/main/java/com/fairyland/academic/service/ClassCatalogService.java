@@ -217,6 +217,12 @@ public class ClassCatalogService {
     }
   }
 
+  private void requireAssignedSubject(TeacherAssignmentScope scope, UUID subjectId) {
+    if (!scope.allowsSubject(subjectId)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This subject is not assigned to you");
+    }
+  }
+
   public DashboardView dashboard(AuthenticatedUser user) {
     AccessGuard.requireTeacherOrAdmin(user);
     TeacherAssignmentScope scope = assignmentScope(user);
@@ -560,19 +566,27 @@ public class ClassCatalogService {
   public List<SubjectChapterView> listSubjectChapters(AuthenticatedUser user, UUID subjectId) {
     AccessGuard.requireTeacherOrAdmin(user);
     requireSubject(subjectId);
+    requireAssignedSubject(assignmentScope(user), subjectId);
     return chapterViews(subjectId);
   }
 
   @Transactional
   public SubjectChapterView addSubjectChapter(
       AuthenticatedUser user, UUID subjectId, com.fairyland.academic.dto.ClassCatalogDtos.SubjectChapterTitleRequest body) {
-    AccessGuard.requireAdmin(user);
+    AccessGuard.requireTeacherOrAdmin(user);
     SchoolGradeSubject subject = requireSubject(subjectId);
-    int order = subjectChapters.findBySubjectIdOrderBySortOrderAsc(subjectId).size();
+    requireAssignedSubject(assignmentScope(user), subject.getId());
+    String title = clean(body.title(), 255);
+    List<SchoolGradeSubjectChapter> existing = subjectChapters.findBySubjectIdOrderBySortOrderAsc(subjectId);
+    for (SchoolGradeSubjectChapter row : existing) {
+      if (row.getTitle() != null && row.getTitle().equalsIgnoreCase(title)) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "This chapter already exists");
+      }
+    }
     SchoolGradeSubjectChapter chapter = new SchoolGradeSubjectChapter();
     chapter.setSubjectId(subject.getId());
-    chapter.setTitle(clean(body.title(), 255));
-    chapter.setSortOrder(order);
+    chapter.setTitle(title);
+    chapter.setSortOrder(existing.size());
     return new SubjectChapterView(
         subjectChapters.save(chapter).getId(),
         chapter.getTitle(),

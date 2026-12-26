@@ -358,6 +358,10 @@ class _StudentAssignmentCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_assignmentThumbnail(row) != null) ...[
+              _assignmentThumbnail(row, wide: true)!,
+              const SizedBox(height: 12),
+            ],
             Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             const SizedBox(height: 8),
             _StatusBadge(status: evaluated ? 'Evaluated' : submitted ? 'Submitted' : 'Pending'),
@@ -413,6 +417,7 @@ class _StaffAssignmentCard extends StatelessWidget {
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+        leading: _assignmentThumbnail(row),
         title: Text(row['title']?.toString() ?? 'Assignment', style: const TextStyle(fontWeight: FontWeight.w800)),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 6),
@@ -537,6 +542,28 @@ class _EmptyCard extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget? _assignmentThumbnail(Map<String, dynamic> row, {bool wide = false}) {
+  final url = row['thumbnailUrl']?.toString();
+  if (url == null || url.isEmpty) return null;
+  final image = Image.network(
+    url,
+    width: wide ? double.infinity : 56,
+    height: wide ? 140 : 56,
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => Container(
+      width: wide ? double.infinity : 56,
+      height: wide ? 140 : 56,
+      color: const Color(0xFFF1F5F9),
+      alignment: Alignment.center,
+      child: const Icon(Icons.image_outlined, color: Color(0xFF94A3B8)),
+    ),
+  );
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(wide ? 12 : 8),
+    child: wide ? SizedBox(width: double.infinity, child: image) : image,
+  );
 }
 
 String _dueLabel(dynamic value) {

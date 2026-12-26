@@ -42,8 +42,9 @@ Invoke-PsqlFile -Database "postgres" -File (Join-Path $Dir "00_bootstrap.sql")
 Write-Host "==> Step 2/3 schema..."
 Invoke-PsqlFile -Database "fairylandb" -File (Join-Path $Dir "schema.sql")
 if (-not $SkipDemo) {
-  Write-Host "==> Step 3/3 demo data..."
+  Write-Host "==> Step 3/3 demo and test data..."
   Invoke-PsqlFile -Database "fairylandb" -File (Join-Path $Dir "dataSchema.sql")
+  Invoke-PsqlFile -Database "fairylandb" -File (Join-Path $Dir "seed_test_data.sql")
 } else {
   Write-Host "==> Step 3/3 skipped (-SkipDemo). Tables only."
 }

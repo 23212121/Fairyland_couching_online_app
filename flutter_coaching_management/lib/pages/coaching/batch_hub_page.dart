@@ -7,6 +7,7 @@ import '../../format.dart';
 import '../../widgets.dart';
 import '../school/classes/batch_assign_dialog.dart';
 import '../school/classes/classes_pages.dart';
+import '../school/classes/classes_subjects_page.dart';
 import '../school/classes/subject_chapters_studio_page.dart';
 import 'batch_content_tree_panel.dart';
 
@@ -238,6 +239,9 @@ class _BatchHubPageState extends ConsumerState<BatchHubPage> with SingleTickerPr
   Widget _subjectsTab() {
     if (_classId.isEmpty) {
       return const Center(child: Text('Missing program for this batch.'));
+    }
+    if (!catalogAdmin) {
+      return const ClassesSubjectsPage();
     }
     return SubjectChaptersStudioPage(
       programs: _programs,

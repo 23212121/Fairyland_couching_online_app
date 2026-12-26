@@ -6,9 +6,7 @@ spring:
     name: academic-service
   config:
     import:
-      - optional:classpath:school/school.properties
       - optional:classpath:school/school-queries.properties
-      - optional:classpath:coaching/coaching.properties
       - optional:classpath:coaching/coaching-queries.properties
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration

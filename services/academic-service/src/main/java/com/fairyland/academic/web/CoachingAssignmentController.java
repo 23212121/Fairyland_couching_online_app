@@ -83,6 +83,7 @@ public class CoachingAssignmentController {
       @RequestParam(required = false) Integer passMarks,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant dueAt,
       @RequestPart("questionPdf") MultipartFile questionPdf,
+      @RequestPart(value = "thumbnail", required = false) MultipartFile thumbnail,
       HttpServletRequest request) {
     CreateRequest body = new CreateRequest(
         title,
@@ -94,7 +95,7 @@ public class CoachingAssignmentController {
         maxMarks,
         passMarks,
         dueAt);
-    return assignments.createWithQuestionPdf(CurrentUsers.require(request), body, questionPdf);
+    return assignments.createWithQuestionPdf(CurrentUsers.require(request), body, questionPdf, thumbnail);
   }
 
   @PostMapping("/{id}/publish")

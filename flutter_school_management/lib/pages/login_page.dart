@@ -309,14 +309,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                           )
                                         : Text(resetting ? 'Save new password' : 'Sign in'),
                                   ),
-                                  if (!resetting) ...[
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      'Demo: demo.teacher1@fairyland.local or admin@fairyland.local — password Admin@12345',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: AppColors.ink.withValues(alpha: 0.65), fontSize: 12, height: 1.35),
-                                    ),
-                                  ],
                                   const SizedBox(height: 8),
                                   TextButton(
                                     onPressed: busy ? null : () => setState(() => _portal = AppPortal.school),
