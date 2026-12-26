@@ -22,6 +22,7 @@ public class FairylandProperties {
   private Sms sms = new Sms();
   private Seed seed = new Seed();
   private School school = new School();
+  private VideoUpload videoUpload = new VideoUpload();
 
   @Getter
   @Setter
@@ -38,12 +39,21 @@ public class FairylandProperties {
     private String accessKey = "fairyland";
     private String secretKey = "fairyland-secret";
     private String bucket = "fairyland";
+    /** Video / multipart lesson uploads (defaults to {@link #bucket} when blank). */
+    private String videoBucket = "";
+    /** PDFs, assignment papers, images, and other documents (defaults to {@link #bucket} when blank). */
+    private String documentBucket = "";
     /** Shown in stored paths. The SDK still calls the bucket field, which may be an access point alias. */
     private String label = "";
     private String region = "us-east-1";
     private boolean pathStyle = true;
     /** Object key prefix required by the bucket policy, for example patient-documents. */
     private String prefix = "";
+    /**
+     * Host browsers use for presigned PUT (e.g. http://localhost:9000). SDK uploads from Docker still use
+     * {@link #endpoint}.
+     */
+    private String publicEndpoint = "";
   }
 
   @Getter
@@ -79,9 +89,9 @@ public class FairylandProperties {
   @Getter
   @Setter
   public static class Seed {
-    private String email = "admin@fairyland.local";
-    private String password = "Admin@12345";
-    private String name = "Fairyland Super Admin";
+    private String email = "";
+    private String password = "";
+    private String name = "";
   }
 
   /** Geofence + Wi-Fi rules for teacher clock-in (server validates; do not trust the app alone). */
@@ -102,6 +112,22 @@ public class FairylandProperties {
      * from these IPs can pass Wi-Fi handshake without SSID.
      */
     private String allowedPublicIps = "127.0.0.1,::1,0:0:0:0:0:0:0:1";
+  }
+
+  @Getter
+  @Setter
+  public static class VideoUpload {
+    /** Maximum object size (5 GiB default). */
+    private long maxBytes = 5L * 1024 * 1024 * 1024;
+    /** Multipart part size (32 MiB). */
+    private long partSizeBytes = 128L * 1024 * 1024;
+    private int parallelParts = 6;
+    private int retryAttempts = 3;
+    /** Presigned URL lifetime for each part upload. */
+    private int presignMinutes = 60;
+    /** Legacy single-request uploads below this size may still use /api/menus/.../files. */
+    private long directUploadMaxBytes = 512L * 1024 * 1024;
+    private String allowedExtensions = "mp4,mov,mkv,avi,webm,m4v";
   }
 
   public boolean razorpayConfigured() {

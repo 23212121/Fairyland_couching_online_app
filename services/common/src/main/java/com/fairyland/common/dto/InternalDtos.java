@@ -34,11 +34,24 @@ public final class InternalDtos {
 
   public record SubjectInfo(UUID id, UUID courseId, String title, String courseTitle, Instant courseStart, Instant courseEnd) {}
 
+  /** School / coaching catalog subject (program batch subject). */
+  public record GradeSubjectInfo(
+      UUID subjectId,
+      String publicId,
+      String subjectCode,
+      String subjectName,
+      UUID classId,
+      String className) {}
+
   public record AccessInfo(AccessState state, String courseTitle, Instant startAt, Instant endAt) {}
 
-  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType) {
+  public record UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType, String phone) {
+    public UserInfo(UUID id, String email, String fullName, Role role, String publicId, StudentType studentType) {
+      this(id, email, fullName, role, publicId, studentType, null);
+    }
+
     public UserInfo(UUID id, String email, String fullName, Role role, String publicId) {
-      this(id, email, fullName, role, publicId, null);
+      this(id, email, fullName, role, publicId, null, null);
     }
   }
 

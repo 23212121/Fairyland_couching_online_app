@@ -337,7 +337,8 @@ class _SchoolAdminDashboardPageState extends ConsumerState<SchoolAdminDashboardP
         ? [
             SchoolActionCard(icon: Icons.groups_outlined, label: 'Students', detail: 'Assigned only', color: SchoolTheme.primaryBlue, onTap: () => context.go('$prefix/classes/students')),
             SchoolActionCard(icon: Icons.fact_check_outlined, label: 'Attendance', detail: 'Mark today', color: SchoolTheme.emerald, onTap: () => context.go('$prefix/attendance')),
-            SchoolActionCard(icon: Icons.class_outlined, label: 'Classes', detail: 'Sections & subjects', color: SchoolTheme.teal, onTap: () => context.go('$prefix/classes/dashboard')),
+            SchoolActionCard(icon: Icons.groups_outlined, label: 'Batches', detail: 'Create batches, enroll students', color: SchoolTheme.teal, onTap: () => context.go('$prefix/batches')),
+            SchoolActionCard(icon: Icons.class_outlined, label: 'Classes', detail: 'Programs & subjects', color: SchoolTheme.teal, onTap: () => context.go('$prefix/classes/dashboard')),
             SchoolActionCard(icon: Icons.event_available_outlined, label: 'Available', detail: 'Open classes', color: SchoolTheme.orange, onTap: () => context.go('$prefix/classes/available')),
             SchoolActionCard(icon: Icons.insights_outlined, label: 'Performance', detail: 'Assigned students', color: const Color(0xFF8B5CF6), onTap: () => context.go('$prefix/classes/performance')),
             SchoolActionCard(icon: Icons.play_circle_outline, label: 'Videos', detail: 'Subject library', color: const Color(0xFF2563EB), onTap: () => context.go('/menu/videos')),
@@ -349,7 +350,8 @@ class _SchoolAdminDashboardPageState extends ConsumerState<SchoolAdminDashboardP
         : [
             SchoolActionCard(icon: Icons.groups_outlined, label: 'Students', detail: 'Admission & records', color: SchoolTheme.primaryBlue, onTap: () => context.go('$prefix/students')),
             SchoolActionCard(icon: Icons.fact_check_outlined, label: 'Attendance', detail: 'Staff & students', color: SchoolTheme.emerald, onTap: () => context.go('$prefix/attendance')),
-            SchoolActionCard(icon: Icons.class_outlined, label: 'Classes', detail: 'Timetable & extra', color: SchoolTheme.teal, onTap: () => context.go('$prefix/classes/dashboard')),
+            SchoolActionCard(icon: Icons.groups_outlined, label: 'Batches', detail: 'Create & enroll batches', color: SchoolTheme.teal, onTap: () => context.go('$prefix/batches')),
+            SchoolActionCard(icon: Icons.class_outlined, label: 'Classes', detail: 'Programs & subjects', color: SchoolTheme.teal, onTap: () => context.go('$prefix/classes/dashboard')),
             SchoolActionCard(icon: Icons.event_available_outlined, label: 'Extra class', detail: 'Schedule a batch', color: SchoolTheme.orange, onTap: () => context.go('$prefix/classes/subjects')),
             SchoolActionCard(icon: Icons.assignment_ind_outlined, label: 'Assignments', detail: 'Teachers & conflicts', color: SchoolTheme.navy, onTap: () => context.go('$prefix/classes/assignments')),
             SchoolActionCard(icon: Icons.payments_outlined, label: 'Fees', detail: 'Collect & pending', color: SchoolTheme.paidGreen, onTap: () => context.go('$prefix/finance')),

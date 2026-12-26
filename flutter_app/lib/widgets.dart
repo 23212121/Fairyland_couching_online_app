@@ -4,6 +4,7 @@ export 'widgets/app_text_field.dart';
 export 'widgets/fairyland_app_bar.dart';
 export 'widgets/fairyland_logo.dart';
 export 'widgets/notification_center.dart';
+export 'widgets/sidebar_brand_header.dart';
 export 'theme/app_theme.dart';
 
 void showMessage(BuildContext context, String message) {

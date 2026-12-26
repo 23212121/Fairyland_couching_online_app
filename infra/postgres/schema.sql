@@ -23,6 +23,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS student_type varchar(16);
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_student_type_check;
 ALTER TABLE users ADD CONSTRAINT users_student_type_check
   CHECK (student_type IS NULL OR student_type IN ('SCHOOL', 'COACHING'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id varchar(24);
+CREATE UNIQUE INDEX IF NOT EXISTS users_public_id_uk ON users (public_id) WHERE public_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS refresh_tokens (
   id uuid PRIMARY KEY,
@@ -31,6 +33,19 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS login_otps (
+  id uuid PRIMARY KEY,
+  destination varchar(255) NOT NULL,
+  channel varchar(16) NOT NULL,
+  otp_hash varchar(64) NOT NULL,
+  expires_at timestamptz NOT NULL,
+  verified boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL,
+  verified_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS login_otps_destination_idx ON login_otps (destination, verified, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS courses (
   id uuid PRIMARY KEY,
@@ -116,6 +131,8 @@ CREATE TABLE IF NOT EXISTS payments (
   status varchar(255) NOT NULL,
   razorpay_order_id varchar(255) UNIQUE,
   razorpay_payment_id varchar(255),
+  razorpay_qr_id varchar(40),
+  razorpay_qr_url varchar(1000),
   created_at timestamptz NOT NULL,
   captured_at timestamptz,
   CONSTRAINT payments_status_check CHECK (status IN ('PENDING', 'CAPTURED', 'FAILED'))
@@ -525,9 +542,48 @@ ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_s3_location varchar(1000);
 ALTER TABLE menu_files ADD COLUMN IF NOT EXISTS image_content_type varchar(255);
 ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_id uuid;
 ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS peer_name varchar(255);
-ALTER TABLE students ADD COLUMN IF NOT EXISTS map_location_link varchar(1000);
-ALTER TABLE students ADD COLUMN IF NOT EXISTS latitude double precision;
-ALTER TABLE students ADD COLUMN IF NOT EXISTS longitude double precision;
+
+CREATE TABLE IF NOT EXISTS video_upload_sessions (
+  id uuid PRIMARY KEY,
+  upload_id varchar(200) NOT NULL,
+  s3_bucket varchar(120) NOT NULL,
+  s3_object_key varchar(700) NOT NULL,
+  file_name varchar(500) NOT NULL,
+  file_size bigint NOT NULL,
+  content_type varchar(255) NOT NULL,
+  part_size bigint NOT NULL,
+  total_parts integer NOT NULL,
+  teacher_id uuid NOT NULL,
+  menu_id uuid,
+  upload_target varchar(24) NOT NULL DEFAULT 'MENU',
+  content_library_id uuid,
+  catalog_subject_id uuid,
+  catalog_course_id uuid,
+  catalog_chapter_id uuid,
+  catalog_lesson_id uuid,
+  catalog_preview boolean NOT NULL DEFAULT false,
+  catalog_publish boolean NOT NULL DEFAULT true,
+  title varchar(255),
+  description varchar(1000),
+  menu_file_id uuid,
+  status varchar(24) NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  completed_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS video_upload_parts (
+  id uuid PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES video_upload_sessions (id) ON DELETE CASCADE,
+  part_number integer NOT NULL,
+  etag varchar(80),
+  part_size bigint NOT NULL,
+  status varchar(24) NOT NULL,
+  uploaded_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS video_upload_sessions_teacher_idx ON video_upload_sessions (teacher_id, status, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS video_upload_parts_session_part_idx ON video_upload_parts (session_id, part_number);
 
 DO $$
 BEGIN
@@ -545,15 +601,19 @@ END $$;
 CREATE TABLE IF NOT EXISTS teacher_subjects (
   id uuid PRIMARY KEY,
   teacher_id uuid NOT NULL,
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   class_name varchar(120) NOT NULL
 );
+
+ALTER TABLE teacher_subjects ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE INDEX IF NOT EXISTS teacher_subjects_teacher_idx ON teacher_subjects (teacher_id);
 
 CREATE TABLE IF NOT EXISTS class_periods (
   id uuid PRIMARY KEY,
   teacher_id uuid NOT NULL,
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   class_name varchar(120) NOT NULL,
   section_name varchar(64),
@@ -568,8 +628,10 @@ ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS section_name varchar(64);
 ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS days varchar(64);
 ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS room varchar(64);
 ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS status varchar(16);
+ALTER TABLE class_periods ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE INDEX IF NOT EXISTS class_periods_teacher_idx ON class_periods (teacher_id, start_time);
+CREATE INDEX IF NOT EXISTS class_periods_subject_idx ON class_periods (subject_id);
 
 CREATE TABLE IF NOT EXISTS staff_attendance (
   id uuid PRIMARY KEY,
@@ -675,6 +737,10 @@ CREATE TABLE IF NOT EXISTS students (
   account_status varchar(20) NOT NULL,
   created_at timestamptz NOT NULL
 );
+
+ALTER TABLE students ADD COLUMN IF NOT EXISTS map_location_link varchar(1000);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS latitude double precision;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS longitude double precision;
 
 CREATE TABLE IF NOT EXISTS student_guardians (
   id uuid PRIMARY KEY,
@@ -910,7 +976,11 @@ CREATE TABLE IF NOT EXISTS school_grade_classes (
 CREATE TABLE IF NOT EXISTS school_grade_sections (
   id uuid PRIMARY KEY,
   class_id uuid NOT NULL,
-  name varchar(16) NOT NULL,
+  name varchar(64) NOT NULL,
+  display_name varchar(120),
+  schedule_summary varchar(120),
+  schedule_days varchar(80),
+  description varchar(500),
   room varchar(64),
   max_capacity int NOT NULL DEFAULT 50,
   class_teacher_id uuid,
@@ -956,6 +1026,21 @@ ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS subject_type varchar(
 ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS duration_minutes int NOT NULL DEFAULT 40;
 ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS default_teacher_id uuid;
 ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS description varchar(500);
+ALTER TABLE school_grade_subjects ADD COLUMN IF NOT EXISTS public_id varchar(32);
+
+CREATE SEQUENCE IF NOT EXISTS school_grade_subject_public_id_seq START 1;
+CREATE UNIQUE INDEX IF NOT EXISTS school_grade_subjects_public_id_uk ON school_grade_subjects (public_id) WHERE public_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS school_grade_subjects_code_uk ON school_grade_subjects (subject_code) WHERE subject_code IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS school_grade_subject_chapters (
+  id uuid PRIMARY KEY,
+  subject_id uuid NOT NULL REFERENCES school_grade_subjects (id) ON DELETE CASCADE,
+  title varchar(255) NOT NULL,
+  sort_order integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS school_grade_subject_chapters_subject_idx ON school_grade_subject_chapters (subject_id, sort_order);
 
 CREATE TABLE IF NOT EXISTS school_section_subject_teachers (
   id uuid PRIMARY KEY,
@@ -976,6 +1061,33 @@ CREATE TABLE IF NOT EXISTS school_section_enrollments (
 );
 
 CREATE INDEX IF NOT EXISTS school_section_enrollments_student_idx ON school_section_enrollments (student_user_id);
+
+CREATE TABLE IF NOT EXISTS school_section_teachers (
+  id uuid PRIMARY KEY,
+  section_id uuid NOT NULL,
+  teacher_id uuid NOT NULL,
+  CONSTRAINT school_section_teachers_uk UNIQUE (section_id, teacher_id)
+);
+
+CREATE INDEX IF NOT EXISTS school_section_teachers_section_idx ON school_section_teachers (section_id);
+CREATE INDEX IF NOT EXISTS school_section_teachers_teacher_idx ON school_section_teachers (teacher_id);
+
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS catalog_section_id uuid;
+CREATE INDEX IF NOT EXISTS courses_catalog_section_idx ON courses (catalog_section_id);
+
+CREATE TABLE IF NOT EXISTS school_student_subjects (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  subject_id uuid NOT NULL,
+  section_id uuid,
+  status varchar(16) NOT NULL DEFAULT 'ACTIVE',
+  assigned_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT school_student_subjects_status_check CHECK (status IN ('ACTIVE', 'INACTIVE')),
+  CONSTRAINT school_student_subjects_student_subject_uk UNIQUE (student_user_id, subject_id)
+);
+
+CREATE INDEX IF NOT EXISTS school_student_subjects_student_idx ON school_student_subjects (student_user_id);
+CREATE INDEX IF NOT EXISTS school_student_subjects_subject_idx ON school_student_subjects (subject_id);
 
 CREATE TABLE IF NOT EXISTS school_extra_classes (
   id uuid PRIMARY KEY,
@@ -1025,6 +1137,7 @@ CREATE TABLE IF NOT EXISTS class_schedule_history (
   teacher_id uuid,
   action varchar(24) NOT NULL,
   class_name varchar(120),
+  subject_id uuid,
   subject_name varchar(120),
   previous_start varchar(5),
   previous_end varchar(5),
@@ -1042,6 +1155,7 @@ CREATE TABLE IF NOT EXISTS class_assignment_requests (
   teacher_id uuid NOT NULL,
   class_name varchar(120) NOT NULL,
   section_name varchar(32),
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   start_time varchar(5) NOT NULL,
   end_time varchar(5) NOT NULL,
@@ -1068,6 +1182,7 @@ CREATE TABLE IF NOT EXISTS student_academic_records (
   teacher_id uuid NOT NULL,
   class_name varchar(120) NOT NULL,
   section_name varchar(32),
+  subject_id uuid,
   subject_name varchar(120) NOT NULL,
   attendance_percent int,
   test_marks int,
@@ -1084,6 +1199,10 @@ CREATE TABLE IF NOT EXISTS student_academic_records (
   recommended_activities varchar(500),
   updated_at timestamptz NOT NULL
 );
+
+ALTER TABLE class_schedule_history ADD COLUMN IF NOT EXISTS subject_id uuid;
+ALTER TABLE class_assignment_requests ADD COLUMN IF NOT EXISTS subject_id uuid;
+ALTER TABLE student_academic_records ADD COLUMN IF NOT EXISTS subject_id uuid;
 
 CREATE TABLE IF NOT EXISTS student_academic_history (
   id uuid PRIMARY KEY,
@@ -1162,6 +1281,366 @@ CREATE TABLE IF NOT EXISTS live_class_attendance (
   duration_seconds bigint NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS catalog_subjects (
+  id uuid PRIMARY KEY,
+  title varchar(120) NOT NULL,
+  description varchar(2000),
+  code varchar(32),
+  sort_order integer NOT NULL,
+  published boolean NOT NULL,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS catalog_subject_id uuid;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS approval_status varchar(24);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS class_name varchar(120);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS section_name varchar(32);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS subject_code varchar(64);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS list_price_inr numeric(12, 2);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS free boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS discount_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS lifetime boolean NOT NULL DEFAULT false;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS validity_days integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS validity_months integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS banner_url varchar(1000);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS language varchar(64);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS objectives varchar(4000);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS live_classes_per_week integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS lecture_count integer;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS duration_label varchar(64);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS teacher_display_name varchar(120);
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS study_materials_included boolean NOT NULL DEFAULT true;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS assignments_included boolean NOT NULL DEFAULT true;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS plan_id uuid;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS status varchar(32);
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS activated_at timestamptz;
+ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS last_expiry_notice_days integer;
+
+CREATE TABLE IF NOT EXISTS course_chapters (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  title varchar(255) NOT NULL,
+  description varchar(2000),
+  sort_order integer NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS course_chapters_course_idx ON course_chapters (course_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS course_lessons (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  chapter_id uuid,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  source_type varchar(24) NOT NULL,
+  object_key varchar(700),
+  external_url varchar(1000),
+  thumbnail_url varchar(1000),
+  duration_seconds integer,
+  sequence_no integer NOT NULL,
+  preview boolean NOT NULL,
+  status varchar(24) NOT NULL,
+  publish_at timestamptz,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS course_lessons_course_idx ON course_lessons (course_id, sequence_no);
+
+CREATE TABLE IF NOT EXISTS lesson_progress (
+  id uuid PRIMARY KEY,
+  lesson_id uuid NOT NULL,
+  course_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  position_seconds integer NOT NULL,
+  completed boolean NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT lesson_progress_student_uk UNIQUE (lesson_id, student_id)
+);
+
+-- LMS: central content library (draft → approved → published via assignments)
+CREATE TABLE IF NOT EXISTS content_library (
+  id uuid PRIMARY KEY,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  content_type varchar(24) NOT NULL,
+  catalog_subject_id uuid,
+  topic_label varchar(200),
+  object_key varchar(700) NOT NULL,
+  bucket varchar(120) NOT NULL,
+  s3_location varchar(1000) NOT NULL,
+  file_name varchar(500) NOT NULL,
+  content_mime varchar(255) NOT NULL,
+  size_bytes bigint NOT NULL,
+  duration_seconds integer,
+  status varchar(24) NOT NULL DEFAULT 'DRAFT',
+  uploaded_by uuid NOT NULL,
+  approved_by uuid,
+  approved_at timestamptz,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT content_library_status_check CHECK (status IN ('DRAFT', 'APPROVED', 'ARCHIVED'))
+);
+
+CREATE INDEX IF NOT EXISTS content_library_status_idx ON content_library (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS content_library_subject_idx ON content_library (catalog_subject_id);
+
+CREATE TABLE IF NOT EXISTS learning_plans (
+  id uuid PRIMARY KEY,
+  title varchar(255) NOT NULL,
+  description varchar(4000),
+  catalog_subject_id uuid,
+  catalog_course_id uuid,
+  status varchar(24) NOT NULL DEFAULT 'DRAFT',
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT learning_plans_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED'))
+);
+
+CREATE TABLE IF NOT EXISTS learning_plan_items (
+  id uuid PRIMARY KEY,
+  plan_id uuid NOT NULL REFERENCES learning_plans (id) ON DELETE CASCADE,
+  sequence_no integer NOT NULL,
+  content_library_id uuid REFERENCES content_library (id),
+  course_lesson_id uuid,
+  item_type varchar(24) NOT NULL,
+  title varchar(255) NOT NULL,
+  mandatory boolean NOT NULL DEFAULT true,
+  available_from timestamptz,
+  available_until timestamptz,
+  CONSTRAINT learning_plan_items_type_check CHECK (item_type IN ('VIDEO', 'PDF', 'NOTES', 'TEST', 'ASSIGNMENT', 'LIVE', 'EXTERNAL'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS learning_plan_items_plan_seq_uk ON learning_plan_items (plan_id, sequence_no);
+
+CREATE TABLE IF NOT EXISTS learning_assignments (
+  id uuid PRIMARY KEY,
+  plan_id uuid NOT NULL REFERENCES learning_plans (id),
+  title varchar(255) NOT NULL,
+  section_id uuid,
+  course_id uuid,
+  status varchar(24) NOT NULL DEFAULT 'DRAFT',
+  start_at timestamptz,
+  end_at timestamptz,
+  created_by uuid NOT NULL,
+  published_at timestamptz,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT learning_assignments_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED'))
+);
+
+CREATE INDEX IF NOT EXISTS learning_assignments_section_idx ON learning_assignments (section_id, status);
+
+CREATE TABLE IF NOT EXISTS learning_assignment_teachers (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES learning_assignments (id) ON DELETE CASCADE,
+  teacher_id uuid NOT NULL,
+  CONSTRAINT learning_assignment_teachers_uk UNIQUE (assignment_id, teacher_id)
+);
+
+CREATE TABLE IF NOT EXISTS learning_assignment_students (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES learning_assignments (id) ON DELETE CASCADE,
+  student_user_id uuid NOT NULL,
+  CONSTRAINT learning_assignment_students_uk UNIQUE (assignment_id, student_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS student_content_progress (
+  id uuid PRIMARY KEY,
+  content_library_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  position_seconds integer NOT NULL DEFAULT 0,
+  watched_seconds integer NOT NULL DEFAULT 0,
+  completion_percent integer NOT NULL DEFAULT 0,
+  completed boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT student_content_progress_uk UNIQUE (content_library_id, student_id)
+);
+
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS upload_target varchar(24) NOT NULL DEFAULT 'MENU';
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS content_library_id uuid;
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_subject_id uuid;
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_lesson_id uuid;
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_preview boolean NOT NULL DEFAULT false;
+ALTER TABLE video_upload_sessions ADD COLUMN IF NOT EXISTS catalog_publish boolean NOT NULL DEFAULT true;
+ALTER TABLE video_upload_sessions ALTER COLUMN menu_id DROP NOT NULL;
+ALTER TABLE course_lessons ADD COLUMN IF NOT EXISTS content_library_id uuid;
+
+CREATE TABLE IF NOT EXISTS coaching_assignments (
+  id uuid PRIMARY KEY,
+  title varchar(200) NOT NULL,
+  instructions varchar(4000),
+  class_id uuid NOT NULL,
+  section_id uuid,
+  subject_id uuid,
+  teacher_id uuid NOT NULL,
+  max_marks integer NOT NULL DEFAULT 50,
+  pass_marks integer NOT NULL DEFAULT 20,
+  due_at timestamptz,
+  status varchar(16) NOT NULL DEFAULT 'PUBLISHED',
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  CONSTRAINT coaching_assignments_status_check CHECK (status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED'))
+);
+
+CREATE INDEX IF NOT EXISTS coaching_assignments_section_idx ON coaching_assignments (section_id, status);
+CREATE INDEX IF NOT EXISTS coaching_assignments_teacher_idx ON coaching_assignments (teacher_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS coaching_assignment_submissions (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES coaching_assignments (id) ON DELETE CASCADE,
+  student_user_id uuid NOT NULL,
+  answer_text varchar(8000),
+  status varchar(16) NOT NULL DEFAULT 'PENDING',
+  marks integer,
+  feedback varchar(2000),
+  viewed_at timestamptz,
+  submitted_at timestamptz,
+  graded_at timestamptz,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT coaching_assignment_submissions_uk UNIQUE (assignment_id, student_user_id),
+  CONSTRAINT coaching_assignment_submissions_status_check CHECK (status IN ('PENDING', 'SUBMITTED', 'EVALUATED'))
+);
+
+CREATE INDEX IF NOT EXISTS coaching_assignment_submissions_student_idx ON coaching_assignment_submissions (student_user_id, status);
+
+CREATE TABLE IF NOT EXISTS coaching_assignment_attachments (
+  id uuid PRIMARY KEY,
+  assignment_id uuid NOT NULL REFERENCES coaching_assignments (id) ON DELETE CASCADE,
+  submission_id uuid REFERENCES coaching_assignment_submissions (id) ON DELETE CASCADE,
+  kind varchar(16) NOT NULL,
+  file_name varchar(255) NOT NULL,
+  content_type varchar(128),
+  size_bytes bigint NOT NULL,
+  bucket varchar(128),
+  object_key varchar(512) NOT NULL,
+  s3_location varchar(512),
+  uploaded_by uuid,
+  created_at timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_question_uk
+  ON coaching_assignment_attachments (assignment_id)
+  WHERE kind = 'QUESTION';
+
+CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_answer_uk
+  ON coaching_assignment_attachments (submission_id)
+  WHERE kind = 'ANSWER';
+
+CREATE UNIQUE INDEX IF NOT EXISTS coaching_assignment_attachments_thumbnail_uk
+  ON coaching_assignment_attachments (assignment_id)
+  WHERE kind = 'THUMBNAIL';
+
+CREATE TABLE IF NOT EXISTS course_pricing_plans (
+  id uuid PRIMARY KEY,
+  course_id uuid NOT NULL,
+  name varchar(80) NOT NULL,
+  amount_inr numeric(12, 2) NOT NULL,
+  validity_days integer NOT NULL,
+  recommended boolean NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS enrollment_audit (
+  id uuid PRIMARY KEY,
+  enrollment_id uuid NOT NULL,
+  actor_id uuid,
+  action varchar(40) NOT NULL,
+  remarks varchar(1000),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_verifications (
+  id uuid PRIMARY KEY,
+  payment_id uuid NOT NULL,
+  utr_number varchar(32),
+  receipt_file_name varchar(240),
+  verification_status varchar(32) NOT NULL,
+  verified_by uuid,
+  remarks varchar(1000),
+  verified_at timestamptz,
+  created_at timestamptz NOT NULL,
+  CONSTRAINT payment_verifications_status_check CHECK (
+    verification_status IN ('PENDING', 'CAPTURED', 'FAILED', 'PENDING_VERIFICATION', 'REJECTED', 'REFUNDED', 'CANCELLED')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS hrm_attendance_corrections (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  person_name varchar(160) NOT NULL,
+  day date NOT NULL,
+  requested_in time,
+  requested_out time,
+  reason varchar(500),
+  status varchar(20) NOT NULL,
+  admin_remarks varchar(500),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_objectives (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  owner_name varchar(120) NOT NULL,
+  title varchar(500) NOT NULL,
+  objective_type varchar(40) NOT NULL,
+  timeframe varchar(20) NOT NULL,
+  status varchar(40) NOT NULL,
+  weight_percent integer NOT NULL,
+  visibility varchar(20) NOT NULL,
+  due_date date NOT NULL,
+  progress_percent integer NOT NULL,
+  target_percent integer NOT NULL,
+  tags varchar(300),
+  key_results varchar(4000),
+  initiatives varchar(4000),
+  created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hrm_wifi_challenge (
+  id uuid PRIMARY KEY,
+  person_id uuid NOT NULL,
+  token varchar(64) NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  consumed boolean NOT NULL,
+  reported_ssid varchar(255)
+);
+
+CREATE TABLE IF NOT EXISTS school_student_leave (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  leave_type varchar(32) NOT NULL,
+  from_date date NOT NULL,
+  to_date date NOT NULL,
+  reason varchar(1000),
+  status varchar(16) NOT NULL,
+  created_at timestamptz NOT NULL,
+  decided_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS idx_school_leave_student ON school_student_leave (student_user_id, from_date);
+
+CREATE TABLE IF NOT EXISTS school_student_notices (
+  id uuid PRIMARY KEY,
+  student_user_id uuid NOT NULL,
+  category varchar(32) NOT NULL,
+  title varchar(200) NOT NULL,
+  body varchar(2000) NOT NULL,
+  link varchar(160),
+  reference_id varchar(64),
+  read boolean NOT NULL,
+  archived boolean NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_school_notices_student ON school_student_notices (student_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_school_notices_unread ON school_student_notices (student_user_id, read, archived);
+
 SELECT refresh_schema_columns();
 
--- Optional demo INSERTs: run infra/postgres/dataSchema.sql (also loaded on fresh Docker via 03-dataSchema.sql).
+-- Optional demo INSERTs: run infra/postgres/dataSchema.sql and infra/postgres/seed_test_data.sql
+-- (also loaded on fresh Docker via 03-dataSchema.sql and 04-seed_test_data.sql).

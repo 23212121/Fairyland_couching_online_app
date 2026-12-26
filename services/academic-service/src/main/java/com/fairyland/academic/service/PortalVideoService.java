@@ -5,15 +5,18 @@ import com.fairyland.academic.domain.SchoolGradeClass;
 import com.fairyland.academic.domain.SchoolGradeSection;
 import com.fairyland.academic.domain.SchoolGradeSubject;
 import com.fairyland.academic.domain.SectionEnrollment;
+import com.fairyland.academic.domain.SectionSubjectTeacher;
 import com.fairyland.academic.dto.AcademicDtos.MenuFileResponse;
 import com.fairyland.academic.dto.AcademicDtos.PortalUploadMenuResponse;
 import com.fairyland.academic.dto.AcademicDtos.PortalVideoResponse;
 import com.fairyland.academic.dto.AcademicDtos.VideoGroupResponse;
 import com.fairyland.academic.dto.AcademicDtos.VideoLinkResponse;
+import com.fairyland.academic.dto.CatalogDtos.PortalLessonRow;
 import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
 import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
 import com.fairyland.academic.repo.SectionEnrollmentRepository;
+import com.fairyland.academic.repo.SectionSubjectTeacherRepository;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.events.DomainEvents;
@@ -42,28 +45,34 @@ public class PortalVideoService {
   private final MenuService menus;
   private final MaterialService materials;
   private final ClassCatalogService catalog;
+  private final CatalogService catalogCourses;
   private final SchoolGradeClassRepository classes;
   private final SchoolGradeSectionRepository sections;
   private final SchoolGradeSubjectRepository subjects;
   private final SectionEnrollmentRepository enrollments;
+  private final SectionSubjectTeacherRepository sectionSubjectTeachers;
   private final EventPublisher events;
 
   public PortalVideoService(
       MenuService menus,
       MaterialService materials,
       ClassCatalogService catalog,
+      CatalogService catalogCourses,
       SchoolGradeClassRepository classes,
       SchoolGradeSectionRepository sections,
       SchoolGradeSubjectRepository subjects,
       SectionEnrollmentRepository enrollments,
+      SectionSubjectTeacherRepository sectionSubjectTeachers,
       EventPublisher events) {
     this.menus = menus;
     this.materials = materials;
     this.catalog = catalog;
+    this.catalogCourses = catalogCourses;
     this.classes = classes;
     this.sections = sections;
     this.subjects = subjects;
     this.enrollments = enrollments;
+    this.sectionSubjectTeachers = sectionSubjectTeachers;
     this.events = events;
   }
 
@@ -76,9 +85,10 @@ public class PortalVideoService {
     AccessGuard.requireCoachingAccess(user);
     Audience audience = audienceFor(user);
     List<PortalVideoResponse> rows = new ArrayList<>();
-    for (MenuFileResponse file : menus.videoLibrary()) {
-      PortalVideoResponse row = fromMenu(file);
-      if (visible(user, audience, row, file.description())) {
+    for (MenuFile file : menus.videoFiles()) {
+      MenuFileResponse view = toFileView(file);
+      PortalVideoResponse row = fromMenu(view);
+      if (visible(user, audience, row, file.getDescription(), file.getUploadedBy())) {
         rows.add(row);
       }
     }
@@ -102,6 +112,24 @@ public class PortalVideoService {
                 "published"));
       }
     }
+    for (PortalLessonRow lesson : catalogCourses.portalLessons(user)) {
+      String place = lesson.courseTitle() + " · " + lesson.chapterTitle();
+      rows.add(
+          new PortalVideoResponse(
+              "CATALOG",
+              lesson.id(),
+              lesson.title(),
+              place,
+              lesson.fileName(),
+              lesson.contentType(),
+              0,
+              lesson.createdAt(),
+              lesson.className(),
+              lesson.sectionName(),
+              lesson.subjectTitle(),
+              "all_students",
+              lesson.status()));
+    }
     rows.sort(
         Comparator.comparing(PortalVideoResponse::subjectName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
             .thenComparing(PortalVideoResponse::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -114,7 +142,7 @@ public class PortalVideoService {
       return;
     }
     PortalVideoResponse row = fromMenu(toFileView(file));
-    if (!visible(user, audienceFor(user), row, file.getDescription())) {
+    if (!visible(user, audienceFor(user), row, file.getDescription(), file.getUploadedBy())) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This video is for students assigned to that subject");
     }
   }
@@ -181,9 +209,13 @@ public class PortalVideoService {
         meta.draft() ? "draft" : "published");
   }
 
-  private boolean visible(AuthenticatedUser user, Audience audience, PortalVideoResponse row, String description) {
+  private boolean visible(
+      AuthenticatedUser user, Audience audience, PortalVideoResponse row, String description, UUID uploadedBy) {
     VideoMeta meta = VideoMeta.parse(row.subtitle(), description);
     if (user.role().isAdmin()) {
+      return true;
+    }
+    if (user.role() == Role.TEACHER && uploadedBy != null && uploadedBy.equals(user.id())) {
       return true;
     }
     if (meta.draft()) {
@@ -281,6 +313,38 @@ public class PortalVideoService {
 
   private List<UUID> recipientsFor(VideoMeta meta, UUID uploaderId) {
     Set<UUID> ids = new LinkedHashSet<>();
+    if (meta.catalogSectionId() != null) {
+      UUID sectionId = meta.catalogSectionId();
+      sections.findById(sectionId).ifPresent(section -> {
+        enrollments.findBySectionIdAndStatus(sectionId, "ACTIVE").forEach(row -> ids.add(row.getStudentUserId()));
+        if (meta.notifyTeachers() && section.getClassTeacherId() != null) {
+          ids.add(section.getClassTeacherId());
+        }
+      });
+      if (meta.catalogSubjectId() != null) {
+        UUID subjectId = meta.catalogSubjectId();
+        subjects.findById(subjectId).ifPresent(subject -> {
+          if (meta.notifyTeachers() && subject.getDefaultTeacherId() != null) {
+            ids.add(subject.getDefaultTeacherId());
+          }
+        });
+        if (meta.notifyTeachers()) {
+          for (SectionSubjectTeacher link : sectionSubjectTeachers.findBySectionId(sectionId)) {
+            if (subjectId.equals(link.getSubjectId()) && link.getTeacherId() != null) {
+              ids.add(link.getTeacherId());
+            }
+          }
+        }
+      } else if (meta.notifyTeachers()) {
+        for (SectionSubjectTeacher link : sectionSubjectTeachers.findBySectionId(sectionId)) {
+          if (link.getTeacherId() != null) {
+            ids.add(link.getTeacherId());
+          }
+        }
+      }
+      ids.remove(uploaderId);
+      return new ArrayList<>(ids);
+    }
     List<SchoolGradeClass> matchedClasses = new ArrayList<>();
     for (SchoolGradeClass grade : classes.findAll()) {
       if (meta.className() == null || meta.className().isBlank() || namesMatch(grade.getName(), meta.className()) || namesMatch(grade.getCode(), meta.className())) {
@@ -302,7 +366,7 @@ public class PortalVideoService {
           continue;
         }
         enrollments.findBySectionIdAndStatus(section.getId(), "ACTIVE").forEach(row -> ids.add(row.getStudentUserId()));
-        if (section.getClassTeacherId() != null) {
+        if (meta.notifyTeachers() && section.getClassTeacherId() != null) {
           ids.add(section.getClassTeacherId());
         }
       }
@@ -310,7 +374,7 @@ public class PortalVideoService {
         if (meta.subjectName() != null && !meta.subjectName().isBlank() && !namesMatch(subject.getSubjectName(), meta.subjectName())) {
           continue;
         }
-        if (subject.getDefaultTeacherId() != null) {
+        if (meta.notifyTeachers() && subject.getDefaultTeacherId() != null) {
           ids.add(subject.getDefaultTeacherId());
         }
       }
@@ -382,7 +446,17 @@ public class PortalVideoService {
     }
   }
 
-  record VideoMeta(String className, String sectionName, String subjectName, String visibility, boolean draft, boolean notifyAssigned, Instant publishAt) {
+  record VideoMeta(
+      String className,
+      String sectionName,
+      String subjectName,
+      String visibility,
+      boolean draft,
+      boolean notifyAssigned,
+      boolean notifyTeachers,
+      UUID catalogSectionId,
+      UUID catalogSubjectId,
+      Instant publishAt) {
     boolean sectionOnly() {
       return "section_only".equalsIgnoreCase(visibility) || "section".equalsIgnoreCase(visibility);
     }
@@ -407,6 +481,9 @@ public class PortalVideoService {
       String visibility = "all_students";
       boolean draft = false;
       boolean notify = true;
+      boolean notifyTeachers = true;
+      UUID catalogSectionId = null;
+      UUID catalogSubjectId = null;
       Instant publishAt = null;
       if (description != null && !description.isBlank()) {
         for (String line : description.split("\\R")) {
@@ -425,6 +502,20 @@ public class PortalVideoService {
             sectionName = value;
           } else if (key.equalsIgnoreCase("Notify")) {
             notify = !(value.equalsIgnoreCase("none") || value.equalsIgnoreCase("no") || value.equalsIgnoreCase("off"));
+          } else if (key.equalsIgnoreCase("NotifyTeachers")) {
+            notifyTeachers = !(value.equalsIgnoreCase("no") || value.equalsIgnoreCase("off") || value.equalsIgnoreCase("false"));
+          } else if (key.equalsIgnoreCase("SectionId") && !value.isBlank()) {
+            try {
+              catalogSectionId = UUID.fromString(value);
+            } catch (Exception ignored) {
+              // skip invalid id
+            }
+          } else if (key.equalsIgnoreCase("CatalogSubjectId") && !value.isBlank()) {
+            try {
+              catalogSubjectId = UUID.fromString(value);
+            } catch (Exception ignored) {
+              // skip invalid id
+            }
           } else if (key.equalsIgnoreCase("PublishAt") && !value.isBlank()) {
             try {
               publishAt = Instant.parse(value);
@@ -434,7 +525,17 @@ public class PortalVideoService {
           }
         }
       }
-      return new VideoMeta(className, sectionName, subjectName, visibility, draft, notify, publishAt);
+      return new VideoMeta(
+          className,
+          sectionName,
+          subjectName,
+          visibility,
+          draft,
+          notify,
+          notifyTeachers,
+          catalogSectionId,
+          catalogSubjectId,
+          publishAt);
     }
   }
 }

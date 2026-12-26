@@ -14,6 +14,8 @@ import com.fairyland.academic.domain.CoursePricingPlan;
 import com.fairyland.academic.domain.CourseTeacher;
 import com.fairyland.academic.domain.Enrollment;
 import com.fairyland.academic.domain.EnrollmentAudit;
+import com.fairyland.academic.domain.SchoolGradeClass;
+import com.fairyland.academic.domain.SchoolGradeSubject;
 import com.fairyland.academic.domain.Subject;
 import com.fairyland.academic.dto.AcademicDtos.AssignTeacherRequest;
 import com.fairyland.academic.dto.AcademicDtos.CourseDetail;
@@ -22,6 +24,7 @@ import com.fairyland.academic.dto.AcademicDtos.CoursePricingView;
 import com.fairyland.academic.dto.AcademicDtos.CourseSummary;
 import com.fairyland.academic.dto.AcademicDtos.EnrollmentView;
 import com.fairyland.common.dto.InternalDtos.CourseQuote;
+import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.FairylandProperties;
 import com.fairyland.academic.dto.AcademicDtos.PricingPlanRequest;
 import com.fairyland.academic.dto.AcademicDtos.PricingPlanView;
@@ -35,6 +38,8 @@ import com.fairyland.academic.repo.CourseTeacherRepository;
 import com.fairyland.academic.repo.EnrollmentAuditRepository;
 import com.fairyland.academic.repo.EnrollmentRepository;
 import com.fairyland.academic.repo.MaterialRepository;
+import com.fairyland.academic.repo.SchoolGradeClassRepository;
+import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
 import com.fairyland.academic.repo.SubjectRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -60,6 +65,8 @@ public class CourseService {
   private final IdentityClient identity;
   private final EnrollmentAuditRepository enrollmentAudits;
   private final FairylandProperties properties;
+  private final SchoolGradeSubjectRepository gradeSubjects;
+  private final SchoolGradeClassRepository gradeClasses;
 
   @Autowired
   public CourseService(
@@ -72,7 +79,9 @@ public class CourseService {
       AccessService access,
       IdentityClient identity,
       EnrollmentAuditRepository enrollmentAudits,
-      FairylandProperties properties) {
+      FairylandProperties properties,
+      SchoolGradeSubjectRepository gradeSubjects,
+      SchoolGradeClassRepository gradeClasses) {
     this.courses = courses;
     this.subjects = subjects;
     this.teachers = teachers;
@@ -83,6 +92,8 @@ public class CourseService {
     this.identity = identity;
     this.enrollmentAudits = enrollmentAudits;
     this.properties = properties;
+    this.gradeSubjects = gradeSubjects;
+    this.gradeClasses = gradeClasses;
   }
 
   public List<CourseSummary> list(AuthenticatedUser user) {
@@ -209,6 +220,71 @@ public class CourseService {
 
   public Subject requireSubject(UUID id) {
     return subjects.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+  }
+
+  /**
+   * Accepts either a course {@link Subject} id or a school/coaching batch subject
+   * ({@link SchoolGradeSubject}) id and returns the course subject used by live classes.
+   */
+  @Transactional
+  public SubjectInfo resolveSubjectForLiveScheduling(UUID subjectOrGradeId, UUID createdBy) {
+    return subjects.findById(subjectOrGradeId)
+        .map(row -> {
+          Course course = access.requireCourse(row.getCourseId());
+          return new SubjectInfo(
+              row.getId(), course.getId(), row.getTitle(), course.getTitle(), course.getStartAt(), course.getEndAt());
+        })
+        .orElseGet(() -> fromGradeCatalogSubject(subjectOrGradeId, createdBy));
+  }
+
+  private SubjectInfo fromGradeCatalogSubject(UUID gradeSubjectId, UUID createdBy) {
+    SchoolGradeSubject grade = gradeSubjects.findById(gradeSubjectId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    SchoolGradeClass batch = gradeClasses.findById(grade.getClassId())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Batch not found"));
+    Course course = findOrCreateBatchLiveCourse(batch, createdBy);
+    Subject row = subjects.findByCourseIdOrderBySortOrderAsc(course.getId()).stream()
+        .filter(item -> item.getTitle().equalsIgnoreCase(grade.getSubjectName()))
+        .findFirst()
+        .orElseGet(() -> createLinkedCourseSubject(course, grade));
+    return new SubjectInfo(
+        row.getId(), course.getId(), row.getTitle(), course.getTitle(), course.getStartAt(), course.getEndAt());
+  }
+
+  private Course findOrCreateBatchLiveCourse(SchoolGradeClass batch, UUID createdBy) {
+    String batchName = batch.getName() == null ? "" : batch.getName().trim();
+    for (Course course : courses.findAllByOrderByCreatedAtDesc()) {
+      if (batchName.isEmpty()) {
+        continue;
+      }
+      if (batchName.equalsIgnoreCase(course.getClassName()) || batchName.equalsIgnoreCase(course.getTitle())) {
+        return course;
+      }
+    }
+    if (createdBy == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Cannot create course link without a host user");
+    }
+    Instant now = Instant.now();
+    Course course = new Course();
+    course.setTitle(batchName.isEmpty() ? "Coaching batch" : batchName);
+    course.setClassName(batchName.isEmpty() ? null : batchName);
+    course.setDescription("Live classes for batch " + course.getTitle());
+    course.setPriceInr(BigDecimal.ZERO);
+    course.setFree(true);
+    course.setPublished(true);
+    course.setStartAt(now.minus(Duration.ofDays(30)));
+    course.setEndAt(now.plus(Duration.ofDays(3650)));
+    course.setCreatedBy(createdBy);
+    return courses.save(course);
+  }
+
+  private Subject createLinkedCourseSubject(Course course, SchoolGradeSubject grade) {
+    Subject row = new Subject();
+    row.setCourseId(course.getId());
+    row.setTitle(grade.getSubjectName().trim());
+    row.setDescription(grade.getDescription());
+    row.setSortOrder(subjects.findByCourseIdOrderBySortOrderAsc(course.getId()).size());
+    return subjects.save(row);
   }
 
   public SubjectResponse subject(AuthenticatedUser user, UUID id) {
@@ -344,6 +420,9 @@ public class CourseService {
     }
     if (request.teacherDisplayName() != null || creating) {
       course.setTeacherDisplayName(clean(request.teacherDisplayName()));
+    }
+    if (request.catalogSectionId() != null || creating) {
+      course.setCatalogSectionId(request.catalogSectionId());
     }
   }
 
@@ -610,6 +689,7 @@ public class CourseService {
         course.getClassName(),
         course.getSectionName(),
         course.getSubjectCode(),
+        course.getCatalogSectionId(),
         card.libraryGroup(),
         card.plans(),
         card.bannerUrl(),

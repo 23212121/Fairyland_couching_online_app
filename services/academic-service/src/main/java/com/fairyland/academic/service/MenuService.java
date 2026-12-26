@@ -18,6 +18,7 @@ import com.fairyland.academic.repo.StoredFileRepository;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.security.AuthenticatedUser;
+import com.fairyland.common.storage.FairylandObjectStorage;
 import com.fairyland.common.storage.ObjectStorage;
 import com.fairyland.common.storage.StoredFile;
 import com.fairyland.common.storage.StoredObject;
@@ -40,6 +41,8 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class MenuService {
   public static final String PORTAL_VIDEO_MENU_NAME = "Portal videos";
+  /** Folders for video upload / school sidebar — not shown in Study menus picker. */
+  private static final Set<String> SYSTEM_MENU_CLASS_TAGS = Set.of("VIDEO_LIBRARY", "SCHOOL_NAV");
   private static final int MAX_DEPTH = 8;
   private static final Set<String> IMAGES = Set.of("jpg", "jpeg", "png", "gif", "webp");
   private static final Set<String> FILES = Set.of("pdf", "mp4", "mov", "webm", "mkv", "avi", "m4v", "doc", "docx", "ppt", "pptx", "txt");
@@ -48,7 +51,7 @@ public class MenuService {
   private final MenuFileRepository files;
   private final MenuFileLogRepository logs;
   private final StoredFileRepository storedFiles;
-  private final ObjectStorage storage;
+  private final FairylandObjectStorage fairylandStorage;
 
   @Autowired
   public MenuService(
@@ -56,12 +59,16 @@ public class MenuService {
       MenuFileRepository files,
       MenuFileLogRepository logs,
       StoredFileRepository storedFiles,
-      ObjectStorage storage) {
+      FairylandObjectStorage fairylandStorage) {
     this.menus = menus;
     this.files = files;
     this.logs = logs;
     this.storedFiles = storedFiles;
-    this.storage = storage;
+    this.fairylandStorage = fairylandStorage;
+  }
+
+  private ObjectStorage mediaStorage(String kind) {
+    return fairylandStorage.forMediaKind(kind);
   }
 
   public List<MenuResponse> list(UUID parentId, String className) {
@@ -79,13 +86,18 @@ public class MenuService {
 
   public List<MenuResponse> options() {
     return menus.findAll().stream()
+        .filter(menu -> !isSystemMenuTree(menu))
         .sorted(Comparator.comparing(AppMenu::getPathLabel, String.CASE_INSENSITIVE_ORDER))
         .map(this::toResponse)
         .toList();
   }
 
   public List<MenuFileResponse> videoLibrary() {
-    return files.findByKindOrderByCreatedAtDesc("VIDEO").stream().map(MenuService::toFile).toList();
+    return videoFiles().stream().map(MenuService::toFile).toList();
+  }
+
+  public List<MenuFile> videoFiles() {
+    return files.findByKindOrderByCreatedAtDesc("VIDEO");
   }
 
   /** Shared folder for portal-wide video uploads (all roles can watch). */
@@ -151,7 +163,7 @@ public class MenuService {
     String description = cleanDescription(rawDescription);
     UUID id = UUID.randomUUID();
     String prefix = "menus/" + id + "/";
-    StoredObject folder = storage.putFolder(prefix);
+    StoredObject folder = fairylandStorage.video().putFolder(prefix);
     AppMenu menu = new AppMenu();
     menu.setId(id);
     menu.setParentId(parent == null ? null : parent.getId());
@@ -201,6 +213,42 @@ public class MenuService {
   }
 
   @Transactional
+  public MenuFileResponse registerStoredVideo(
+      AuthenticatedUser user,
+      UUID menuId,
+      String title,
+      String description,
+      String fileName,
+      String contentType,
+      long sizeBytes,
+      StoredObject stored) {
+    requireEditor(user);
+    AppMenu menu = require(menuId);
+    String filename = MaterialService.safeName(fileName);
+    StoredFile catalog = catalog(stored, filename, contentType, sizeBytes, user.id(), "VIDEO");
+    MenuFile row = new MenuFile();
+    row.setMenuId(menu.getId());
+    row.setMenuPath(menu.getPathLabel());
+    String display = title == null || title.isBlank() ? filename : title.trim();
+    row.setTitle(display.length() > 255 ? display.substring(0, 255) : display);
+    row.setDescription(cleanDescription(description));
+    row.setFileName(filename);
+    row.setObjectKey(stored.objectKey());
+    row.setBucket(stored.bucket());
+    row.setS3Location(stored.s3Location());
+    row.setStoredFileId(catalog.getId());
+    row.setContentType(contentType == null || contentType.isBlank() ? "video/mp4" : contentType);
+    row.setSizeBytes(sizeBytes);
+    row.setKind("VIDEO");
+    row.setUploadedBy(user.id());
+    return toFile(files.save(row));
+  }
+
+  public MenuFileResponse menuFileResponse(UUID id) {
+    return toFile(requireFile(id));
+  }
+
+  @Transactional
   public MenuFileResponse upload(AuthenticatedUser user, UUID menuId, String title, String description, MultipartFile file, MultipartFile image) {
     requireEditor(user);
     AppMenu menu = require(menuId);
@@ -212,7 +260,7 @@ public class MenuService {
     String key = menu.getS3Prefix() + "files/" + UUID.randomUUID() + "-" + filename;
     StoredObject stored;
     try (InputStream input = file.getInputStream()) {
-      stored = storage.put(key, input, file.getSize(), contentType(file));
+      stored = mediaStorage(kind).put(key, input, file.getSize(), contentType(file));
     } catch (ApiException ex) {
       throw ex;
     } catch (Exception ex) {
@@ -256,11 +304,11 @@ public class MenuService {
   }
 
   public InputStream stream(MenuFile file) {
-    return storage.get(file.getObjectKey());
+    return mediaStorage(file.getKind()).get(file.getObjectKey());
   }
 
   public InputStream streamRange(MenuFile file, long start, long endInclusive) {
-    return storage.getRange(file.getObjectKey(), start, endInclusive);
+    return mediaStorage(file.getKind()).getRange(file.getObjectKey(), start, endInclusive);
   }
 
   public PlayUrlResponse playUrl(AuthenticatedUser user, UUID id) {
@@ -268,7 +316,7 @@ public class MenuService {
     if (!"VIDEO".equalsIgnoreCase(file.getKind())) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This file is not a video");
     }
-    String url = storage.presignedGetUrl(file.getObjectKey(), Duration.ofHours(6))
+    String url = mediaStorage(file.getKind()).presignedGetUrl(file.getObjectKey(), Duration.ofHours(6))
         .orElseThrow(() -> new ApiException(HttpStatus.BAD_GATEWAY, "Could not open this video from S3"));
     return new PlayUrlResponse(url, file.getS3Location(), file.getContentType(), file.getTitle());
   }
@@ -281,14 +329,14 @@ public class MenuService {
     if (file.getImageObjectKey() == null) {
       throw new ApiException(HttpStatus.NOT_FOUND, "This file has no image");
     }
-    return storage.get(file.getImageObjectKey());
+    return fairylandStorage.documents().get(file.getImageObjectKey());
   }
 
   public InputStream image(AppMenu menu) {
     if (menu.getImageObjectKey() == null) {
       throw new ApiException(HttpStatus.NOT_FOUND, "This menu has no image");
     }
-    return storage.get(menu.getImageObjectKey());
+    return fairylandStorage.documents().get(menu.getImageObjectKey());
   }
 
   public AppMenu require(UUID id) {
@@ -307,7 +355,30 @@ public class MenuService {
     List<AppMenu> rows = parentId == null
         ? menus.findByParentIdIsNullOrderBySortOrderAscNameAsc()
         : menus.findByParentIdOrderBySortOrderAscNameAsc(parentId);
-    return rows.stream().map(this::toResponse).toList();
+    return rows.stream()
+        .filter(menu -> parentId != null || !isSystemMenuTree(menu))
+        .map(this::toResponse)
+        .toList();
+  }
+
+  /** Menus tagged VIDEO_LIBRARY / SCHOOL_NAV (and their descendants) are for upload/school nav only. */
+  private boolean isSystemMenuTree(AppMenu menu) {
+    AppMenu cursor = menu;
+    for (int guard = 0; cursor != null && guard < MAX_DEPTH + 1; guard++) {
+      String tag = cursor.getClassName();
+      if (tag != null && !tag.isBlank()) {
+        String normalized = tag.trim().toUpperCase(Locale.ROOT);
+        if (SYSTEM_MENU_CLASS_TAGS.contains(normalized)) {
+          return true;
+        }
+      }
+      UUID parentId = cursor.getParentId();
+      if (parentId == null) {
+        return false;
+      }
+      cursor = menus.findById(parentId).orElse(null);
+    }
+    return false;
   }
 
   private List<MenuFileResponse> fileResponses(UUID menuId) {
@@ -342,7 +413,7 @@ public class MenuService {
     String key = menu.getS3Prefix() + "cover/" + UUID.randomUUID() + "-" + imageName;
     StoredObject stored;
     try (InputStream input = image.getInputStream()) {
-      stored = storage.put(key, input, image.getSize(), contentType(image));
+      stored = fairylandStorage.documents().put(key, input, image.getSize(), contentType(image));
     } catch (ApiException ex) {
       throw ex;
     } catch (Exception ex) {
@@ -366,7 +437,7 @@ public class MenuService {
     String key = menu.getS3Prefix() + "covers/" + UUID.randomUUID() + "-" + imageName;
     StoredObject stored;
     try (InputStream input = image.getInputStream()) {
-      stored = storage.put(key, input, image.getSize(), contentType(image));
+      stored = fairylandStorage.documents().put(key, input, image.getSize(), contentType(image));
     } catch (ApiException ex) {
       throw ex;
     } catch (Exception ex) {

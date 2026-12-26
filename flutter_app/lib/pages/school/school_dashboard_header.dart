@@ -59,12 +59,6 @@ class SchoolDashboardHeader extends StatelessWidget {
                     ),
                   ),
                   if (!compact) ...[
-                    OutlinedButton.icon(
-                      onPressed: () => context.go('/home'),
-                      icon: const Icon(Icons.cast_for_education_outlined, size: 18),
-                      label: const Text('Coaching home'),
-                    ),
-                    const SizedBox(width: 8),
                     _yearDropdown(),
                     const SizedBox(width: 8),
                     IconButton(onPressed: onPickDate, icon: const Icon(Icons.calendar_today_outlined), tooltip: 'Select date'),
@@ -77,11 +71,6 @@ class SchoolDashboardHeader extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () => context.go('/home'),
-                      icon: const Icon(Icons.cast_for_education_outlined, size: 18),
-                      label: const Text('Coaching'),
-                    ),
                     _yearDropdown(),
                     OutlinedButton.icon(onPressed: onPickDate, icon: const Icon(Icons.calendar_today_outlined, size: 18), label: const Text('Date')),
                   ],

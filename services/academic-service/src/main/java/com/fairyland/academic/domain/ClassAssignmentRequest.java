@@ -27,6 +27,8 @@ public class ClassAssignmentRequest {
   @Column(length = 32)
   private String sectionName;
 
+  private UUID subjectId;
+
   @Column(nullable = false, length = 120)
   private String subjectName;
 

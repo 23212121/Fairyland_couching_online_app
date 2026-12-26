@@ -508,6 +508,7 @@ class _AssignDialogState extends ConsumerState<_AssignDialog> {
       } catch (_) {}
       final result = await ref.read(apiProvider).saveAssignment({
         'teacherId': tid,
+        if (subjectId != null) 'subjectId': subjectId,
         'subjectName': subjectName,
         'className': className,
         'sectionName': _sectionName,

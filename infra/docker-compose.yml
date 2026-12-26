@@ -8,9 +8,9 @@ x-java-env: &java-env
   RABBIT_PASSWORD: fairyland
   DB_USER: fairyland
   DB_PASSWORD: fairyland
-  SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-admin@fairyland.local}
-  SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-Admin@12345}
-  SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Fairyland Super Admin}
+  SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-}
+  SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
+  SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-}
   ACADEMIC_URL: http://academic-service:8082
   IDENTITY_URL: http://identity-service:8081
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
@@ -20,15 +20,21 @@ x-java-env: &java-env
   MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-fairyland}
   MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-fairyland-secret}
   MINIO_BUCKET: ${MINIO_BUCKET:-fairyland}
+  MINIO_VIDEO_BUCKET: ${MINIO_VIDEO_BUCKET:-fairyland-videos}
+  MINIO_DOCUMENT_BUCKET: ${MINIO_DOCUMENT_BUCKET:-fairyland-documents}
   MINIO_LABEL: ${MINIO_LABEL:-}
   MINIO_REGION: ${MINIO_REGION:-us-east-1}
   MINIO_PATH_STYLE: ${MINIO_PATH_STYLE:-true}
   MINIO_PREFIX: ${MINIO_PREFIX:-}
-  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
-  RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+  MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+  VIDEO_UPLOAD_PART_BYTES: ${VIDEO_UPLOAD_PART_BYTES:-134217728}
+  VIDEO_UPLOAD_PARALLEL: ${VIDEO_UPLOAD_PARALLEL:-6}
+  JWT_ACCESS_MINUTES: ${JWT_ACCESS_MINUTES:-240}
+  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_TiCNBUtPlJnZU3}
+  RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-M0YvuIGeDwbvB5OJ5fWUYHEL}
   RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
   UPI_VPA: ${UPI_VPA:-fairyland@upi}
-  UPI_MERCHANT_NAME: ${UPI_MERCHANT_NAME:-Fairyland Education}
+  UPI_MERCHANT_NAME: ${UPI_MERCHANT_NAME:-Fairyland Group Of Education}
   MAIL_HOST: ${MAIL_HOST:-}
   MAIL_PORT: ${MAIL_PORT:-587}
   MAIL_USERNAME: ${MAIL_USERNAME:-}
@@ -37,6 +43,7 @@ x-java-env: &java-env
   SMS_FROM: ${SMS_FROM:-FAIRYLAND}
   SMS_URL: ${SMS_URL:-}
   SMS_TOKEN: ${SMS_TOKEN:-}
+  OTP_DEV_ECHO: ${OTP_DEV_ECHO:-true}
 
 services:
   postgres:
@@ -52,6 +59,7 @@ services:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./postgres/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
       - ./postgres/dataSchema.sql:/docker-entrypoint-initdb.d/03-dataSchema.sql:ro
+      - ./postgres/seed_test_data.sql:/docker-entrypoint-initdb.d/04-seed_test_data.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fairyland -d postgres"]
       interval: 5s
@@ -97,8 +105,15 @@ services:
     entrypoint: >
       /bin/sh -c "
       mc alias set local http://minio:9000 fairyland fairyland-secret &&
-      mc mb -p local/fairyland || true
+      mc mb -p local/fairyland || true &&
+      mc mb -p local/fairyland-videos || true &&
+      mc mb -p local/fairyland-documents || true &&
+      mc cors set local/fairyland /cors/cors.xml || true &&
+      mc cors set local/fairyland-videos /cors/cors.xml || true &&
+      mc cors set local/fairyland-documents /cors/cors.xml || true
       "
+    volumes:
+      - ./minio/cors.xml:/cors/cors.xml:ro
 
   livekit:
     image: livekit/livekit-server:v1.8.3

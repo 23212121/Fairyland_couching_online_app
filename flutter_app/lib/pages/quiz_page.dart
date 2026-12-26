@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +21,9 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   final answers = <String, String>{};
   String? error;
   bool loading = true;
+  bool submitting = false;
+  Timer? ticker;
+  DateTime? expires;
 
   @override
   void initState() {
@@ -26,37 +31,97 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     start();
   }
 
+  @override
+  void dispose() {
+    ticker?.cancel();
+    super.dispose();
+  }
+
+  void _armTimer(Map<String, dynamic> loaded) {
+    ticker?.cancel();
+    if (loaded['attemptStatus'] == 'SUBMITTED') {
+      expires = null;
+      return;
+    }
+    final minutes = (loaded['timeLimitMinutes'] as num?)?.toInt() ?? 15;
+    expires = DateTime.now().add(Duration(minutes: minutes));
+    ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || expires == null) return;
+      setState(() {});
+      if (!expires!.isAfter(DateTime.now())) {
+        submit(force: true);
+      }
+    });
+  }
+
+  String get _clock {
+    if (expires == null) return '';
+    final left = expires!.difference(DateTime.now());
+    if (left.isNegative) return '0:00';
+    final minutes = left.inMinutes;
+    final seconds = left.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
   Future<void> start() async {
+    final api = ref.read(apiProvider);
     try {
-      final loaded = await ref.read(apiProvider).startQuiz(widget.id);
+      final loaded = await api.startQuiz(widget.id);
       if (!mounted) return;
+      _armTimer(loaded);
       setState(() {
         quiz = loaded;
         loading = false;
       });
     } catch (err) {
-      if (!mounted) return;
-      setState(() {
-        error = errorText(err);
-        loading = false;
-      });
+      try {
+        final loaded = await api.quiz(widget.id);
+        if (!mounted) return;
+        setState(() {
+          quiz = loaded;
+          loading = false;
+          error = loaded['attemptStatus'] == 'SUBMITTED' || (loaded['questions'] as List? ?? []).isNotEmpty
+              ? null
+              : errorText(err);
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          error = errorText(err);
+          loading = false;
+        });
+      }
     }
   }
 
-  Future<void> submit() async {
+  Future<void> submit({bool force = false}) async {
+    if (submitting) return;
     final questions = (quiz?['questions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    if (!force && answers.length < questions.length) {
+      showMessage(context, 'Answer every question, then submit.');
+      return;
+    }
     final payload = [
       for (final question in questions)
         if (answers[question['id'].toString()] != null)
           {'questionId': question['id'].toString(), 'optionId': answers[question['id'].toString()]!},
     ];
+    setState(() => submitting = true);
     try {
       final result = await ref.read(apiProvider).submitQuiz(widget.id, payload);
+      ticker?.cancel();
       if (!mounted) return;
       showMessage(context, 'Score ${result['score']} / ${result['total']}');
-      setState(() => quiz = result);
+      setState(() {
+        quiz = result;
+        submitting = false;
+        expires = null;
+      });
     } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
+      if (mounted) {
+        setState(() => submitting = false);
+        showMessage(context, errorText(err));
+      }
     }
   }
 
@@ -67,26 +132,56 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     final questions = (quiz?['questions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
     final submitted = quiz?['attemptStatus'] == 'SUBMITTED';
     return Scaffold(
-      appBar: fairylandAppBar(context, title: quiz?['title']?.toString() ?? 'Quiz'),
+      appBar: fairylandAppBar(
+        context,
+        title: quiz?['title']?.toString() ?? 'Quiz',
+        actions: [
+          if (!submitted && expires != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: Text(_clock, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              ),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('${quiz?['timeLimitMinutes']} minutes · ${formatWhen(quiz?['openAt'])} to ${formatWhen(quiz?['closeAt'])}'),
-          if (submitted) Text('Score ${quiz?['score']} / ${quiz?['total']}', style: Theme.of(context).textTheme.titleLarge),
-          for (final question in questions) ...[
+          Text(
+            [
+              quiz?['subjectTitle'] ?? quiz?['courseTitle'] ?? '',
+              '${quiz?['timeLimitMinutes']} minutes',
+              '${formatWhen(quiz?['openAt'])} to ${formatWhen(quiz?['closeAt'])}',
+            ].where((part) => part.toString().trim().isNotEmpty).join(' · '),
+          ),
+          if (submitted)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('Score ${quiz?['score']} / ${quiz?['total']}', style: Theme.of(context).textTheme.titleLarge),
+            ),
+          if (questions.isEmpty && !submitted)
+            const Padding(
+              padding: EdgeInsets.only(top: 24),
+              child: Text('This quiz has no questions yet.'),
+            ),
+          for (var i = 0; i < questions.length; i++) ...[
             const SizedBox(height: 16),
-            Text(question['prompt']?.toString() ?? ''),
-            for (final option in (question['options'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)))
+            Text('${i + 1}. ${questions[i]['prompt'] ?? ''}', style: Theme.of(context).textTheme.titleMedium),
+            for (final option in (questions[i]['options'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)))
               RadioListTile<String>(
                 value: option['id'].toString(),
-                groupValue: answers[question['id'].toString()],
-                onChanged: submitted ? null : (value) => setState(() => answers[question['id'].toString()] = value!),
+                groupValue: answers[questions[i]['id'].toString()],
+                onChanged: submitted ? null : (value) => setState(() => answers[questions[i]['id'].toString()] = value!),
                 title: Text(option['text']?.toString() ?? ''),
               ),
           ],
-          if (!submitted) ...[
+          if (!submitted && questions.isNotEmpty) ...[
             const SizedBox(height: 16),
-            FilledButton(onPressed: submit, child: const Text('Submit quiz')),
+            FilledButton(
+              onPressed: submitting ? null : () => submit(),
+              child: Text(submitting ? 'Submitting...' : 'Submit quiz'),
+            ),
           ],
         ],
       ),

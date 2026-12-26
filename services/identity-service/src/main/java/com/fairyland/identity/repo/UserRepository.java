@@ -11,6 +11,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface UserRepository extends JpaRepository<UserAccount, UUID> {
   Optional<UserAccount> findByEmail(String email);
 
+  Optional<UserAccount> findByPhone(String phone);
+
+  Optional<UserAccount> findByPublicIdIgnoreCase(String publicId);
+
+  java.util.List<UserAccount> findByPhoneIsNotNull();
+
   boolean existsByEmail(String email);
 
   boolean existsByRole(Role role);

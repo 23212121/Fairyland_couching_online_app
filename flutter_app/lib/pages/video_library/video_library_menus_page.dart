@@ -9,6 +9,7 @@ import '../../platform_file.dart';
 import '../../session.dart';
 import '../../widgets.dart';
 import 'video_library_constants.dart';
+import 'video_library_sync.dart';
 
 const _imageTypes = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
@@ -68,55 +69,14 @@ class _VideoLibraryMenusPageState extends ConsumerState<VideoLibraryMenusPage> {
 
   Future<void> _syncFromCatalog() async {
     try {
-      final api = ref.read(apiProvider);
-      final catalog = await api.classCatalogClasses();
-      for (final c in catalog) {
-        final cid = c['id']?.toString();
-        if (cid == null) continue;
-        final className = c['name']?.toString() ?? 'Class';
-        final roots = await api.menus(className: VideoLibraryNavConstants.menuClassTag);
-        final classMenu = await _ensureMenu(api, roots, className, parentId: null);
-        final classMenuId = classMenu['id']?.toString();
-        if (classMenuId == null) continue;
-        final secs = await api.classCatalogSections(cid);
-        final subj = await api.classCatalogSubjects(cid);
-        final existingSecs = await api.menus(parentId: classMenuId);
-        for (final s in secs) {
-          final secLabel = 'Section ${s['name']}';
-          final secMenu = await _ensureMenu(api, existingSecs, secLabel, parentId: classMenuId);
-          final secId = secMenu['id']?.toString();
-          if (secId == null) continue;
-          final existingSub = await api.menus(parentId: secId);
-          for (final sub in subj) {
-            final name = sub['subjectName']?.toString() ?? 'Subject';
-            await _ensureMenu(api, existingSub, name, parentId: secId);
-          }
-        }
-      }
+      final n = await VideoLibrarySync.syncFromCatalog(ref.read(apiProvider));
       if (mounted) {
-        showMessage(context, 'Synced video folders from class catalog.');
+        showMessage(context, n > 0 ? 'Created $n video folder(s) from programs and batches.' : 'Video folders already match class catalog.');
         await _reload();
       }
     } catch (err) {
       if (mounted) showMessage(context, errorText(err));
     }
-  }
-
-  Future<Map<String, dynamic>> _ensureMenu(
-    Api api,
-    List<Map<String, dynamic>> siblings,
-    String name, {
-    required String? parentId,
-  }) async {
-    final match = siblings.where((m) => m['name']?.toString().toLowerCase() == name.toLowerCase()).toList();
-    if (match.isNotEmpty) return match.first;
-    return api.createMenu(
-      parentId: parentId,
-      name: name,
-      className: VideoLibraryNavConstants.menuClassTag,
-      showDescription: true,
-      description: 'Video folder for $name',
-    );
   }
 
   Future<void> _createMenu({String? parentId, String level = 'Class'}) async {

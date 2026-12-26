@@ -41,7 +41,7 @@ public final class SchoolStudentDtos {
       String sectionName,
       String room) {}
 
-  public record SubjectInfo(UUID id, String subjectName, String subjectCode, Integer weeklyPeriods) {}
+  public record SubjectInfo(UUID id, String subjectName, String subjectCode, String publicId, Integer weeklyPeriods) {}
 
   public record AttendanceDay(LocalDate day, boolean present, String status) {}
 

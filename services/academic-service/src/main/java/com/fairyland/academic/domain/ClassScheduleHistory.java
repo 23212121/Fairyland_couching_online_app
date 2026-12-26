@@ -28,6 +28,8 @@ public class ClassScheduleHistory {
   @Column(length = 120)
   private String className;
 
+  private UUID subjectId;
+
   @Column(length = 120)
   private String subjectName;
 

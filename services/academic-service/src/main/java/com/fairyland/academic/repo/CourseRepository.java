@@ -12,4 +12,8 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
   List<Course> findByPublishedTrueOrderByStartAtAsc();
 
   List<Course> findByIdIn(Collection<UUID> ids);
+
+  List<Course> findByCatalogSubjectIdOrderByCreatedAtDesc(UUID catalogSubjectId);
+
+  long countByCatalogSubjectId(UUID catalogSubjectId);
 }

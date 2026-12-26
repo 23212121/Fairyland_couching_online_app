@@ -83,13 +83,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class HrmService {
-  private static final List<PolicySeed> SEEDS = List.of(
-      new PolicySeed("Casual", 12),
-      new PolicySeed("Sick", 8),
-      new PolicySeed("Earned", 15),
-      new PolicySeed("Compensatory", 6),
-      new PolicySeed("Paternity", 15),
-      new PolicySeed("Maternity", 90));
   private static final int SHIFT_MINUTES = 9 * 60;
 
   private final HrmAttendanceRepository attendance;
@@ -769,17 +762,6 @@ public class HrmService {
   }
 
   private List<HrmLeavePolicy> policyRows() {
-    if (policies.count() == 0) {
-      int order = 10;
-      for (PolicySeed seed : SEEDS) {
-        HrmLeavePolicy row = new HrmLeavePolicy();
-        row.setName(seed.name());
-        row.setDays(seed.days());
-        row.setSortOrder(order);
-        policies.save(row);
-        order += 10;
-      }
-    }
     return policies.findAllByOrderBySortOrderAscNameAsc();
   }
 
@@ -1134,5 +1116,4 @@ public class HrmService {
     return new AnnouncementView(row.getId(), row.getTitle(), row.getBody(), row.getAuthorName(), row.getCreatedAt());
   }
 
-  private record PolicySeed(String name, int days) {}
 }

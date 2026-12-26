@@ -189,6 +189,7 @@ public class SchoolStudentPortalService {
             rs.getObject("id", UUID.class),
             rs.getString("subject_name"),
             rs.getString("subject_code"),
+            rs.getString("public_id"),
             (Integer) rs.getObject("weekly_periods")));
   }
 

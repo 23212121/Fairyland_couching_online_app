@@ -30,7 +30,9 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
   bool allowPreview = true;
   String status = 'Active';
   String? teacherId;
+  String? catalogSectionId;
   List<Map<String, dynamic>> teachers = [];
+  List<Map<String, dynamic>> catalogBatches = [];
 
   late final title = TextEditingController(text: widget.existing?['title']?.toString() ?? '');
   late final description = TextEditingController(text: widget.existing?['description']?.toString() ?? '');
@@ -47,6 +49,21 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
   bool offer180 = true;
   bool offer400 = true;
 
+  Future<void> _loadTeachersAndBatches() async {
+    try {
+      final api = ref.read(apiProvider);
+      final results = await Future.wait([
+        api.users(role: 'TEACHER'),
+        api.myClassCatalogBatches(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        teachers = List<Map<String, dynamic>>.from(results[0] as List);
+        catalogBatches = List<Map<String, dynamic>>.from(results[1] as List);
+      });
+    } catch (_) {}
+  }
+
   final steps = const [
     ('Basic', 'Essential course details entry'),
     ('Info', 'Provide key course information'),
@@ -60,6 +77,7 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
   void initState() {
     super.initState();
     final existing = widget.existing;
+    catalogSectionId = existing?['catalogSectionId']?.toString();
     if (existing != null) {
       freeCourse = existing['free'] == true;
       lifetime = existing['lifetime'] == true || freeCourse;
@@ -67,10 +85,7 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
       published = existing['published'] == true;
       step = 0;
     }
-    ref.read(apiProvider).users(role: 'TEACHER').then((rows) {
-      if (!mounted) return;
-      setState(() => teachers = rows);
-    }).catchError((_) {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadTeachersAndBatches());
   }
 
   @override
@@ -157,6 +172,7 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
         'className': className.text.trim(),
         'sectionName': sectionName.text.trim(),
         'subjectCode': subjectCode.text.trim(),
+        if (catalogSectionId != null && catalogSectionId!.isNotEmpty) 'catalogSectionId': catalogSectionId,
         if (teacherId != null) 'assignedTeacherId': teacherId,
         'pricingPlans': plans,
       }, id: widget.existing?['id']?.toString());
@@ -274,6 +290,25 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
         AppTextField(label: 'Class', controller: className, hintText: 'Class 10', prefixIconData: Icons.class_outlined),
         const AppFormFieldGap(),
         AppTextField(label: 'Section', controller: sectionName, hintText: 'A, B or All', prefixIconData: Icons.groups_outlined),
+        if (catalogBatches.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String?>(
+            value: catalogBatches.any((b) => b['id']?.toString() == catalogSectionId) ? catalogSectionId : null,
+            decoration: const InputDecoration(
+              labelText: 'Link to coaching batch (auto-enroll after payment)',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('None')),
+              for (final b in catalogBatches)
+                DropdownMenuItem(
+                  value: b['id']?.toString(),
+                  child: Text('${b['displayName'] ?? b['name']} · ${b['className'] ?? ''}'),
+                ),
+            ],
+            onChanged: (v) => setState(() => catalogSectionId = v),
+          ),
+        ],
         const AppFormFieldGap(),
         AppTextField(label: 'Subject Description', controller: description, maxLines: 4, minLines: 3, prefixIconData: Icons.notes_outlined),
       ],

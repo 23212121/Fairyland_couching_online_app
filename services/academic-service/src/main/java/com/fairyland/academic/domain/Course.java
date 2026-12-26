@@ -87,6 +87,14 @@ public class Course {
   @Column(nullable = false)
   private boolean published;
 
+  private UUID catalogSubjectId;
+
+  /** When set, paying students are auto-enrolled into this batch (school_grade_sections). */
+  private UUID catalogSectionId;
+
+  @Column(length = 24)
+  private String approvalStatus;
+
   @Column(nullable = false)
   private UUID createdBy;
 

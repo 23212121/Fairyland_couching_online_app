@@ -18,6 +18,7 @@ abstract final class ClassesMenu {
   static const items = <ClassesMenuItem>[
     ClassesMenuItem('Dashboard', '$prefix/dashboard', Icons.dashboard_outlined),
     ClassesMenuItem('Manage classes', '$prefix/manage', Icons.view_list_outlined),
+    ClassesMenuItem('Batches', '${SchoolTheme.managePrefix}/batches', Icons.groups_3_outlined),
     ClassesMenuItem('Sections', '$prefix/sections', Icons.grid_view_outlined),
     ClassesMenuItem('Subjects', '$prefix/subjects', Icons.menu_book_outlined),
     ClassesMenuItem('Students', '$prefix/students', Icons.groups_outlined),

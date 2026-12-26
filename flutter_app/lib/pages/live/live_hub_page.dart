@@ -163,12 +163,18 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
                   ),
           ),
           if (staff)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-              child: FilledButton.icon(
-                onPressed: () => _create(),
-                icon: const Icon(Icons.add),
-                label: const Text('Create live class'),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => _create(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create live class'),
+                  ),
+                ),
               ),
             ),
         ],
@@ -331,6 +337,8 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
   DateTime start = DateTime.now().add(const Duration(minutes: 15));
   DateTime end = DateTime.now().add(const Duration(minutes: 75));
   List<Map<String, dynamic>> subjects = [];
+  List<Map<String, dynamic>> teachers = [];
+  String? teacherId;
   bool loading = true;
   String? error;
 
@@ -380,6 +388,16 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
         if (rows.isNotEmpty) loadError = null;
       } catch (_) {}
     }
+    if (isAdmin(ref.read(sessionProvider).role)) {
+      try {
+        teachers = await ref.read(apiProvider).users(role: 'TEACHER');
+        teacherId = teachers.isEmpty ? null : teachers.first['id']?.toString();
+      } catch (err) {
+        loadError ??= errorText(err);
+        teachers = [];
+        teacherId = null;
+      }
+    }
     if (!mounted) return;
     setState(() {
       subjects = rows;
@@ -406,6 +424,11 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
       setState(() => error = 'Choose All eligible students, or assign specific students after scheduling.');
       return;
     }
+    final admin = isAdmin(ref.read(sessionProvider).role);
+    if (admin && (teacherId == null || teacherId!.isEmpty)) {
+      setState(() => error = teachers.isEmpty ? 'Create a teacher account first.' : 'Choose the teacher who will host this class.');
+      return;
+    }
     try {
       await ref.read(apiProvider).scheduleClass({
         'subjectId': subjectId,
@@ -419,6 +442,7 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
         'recordingEnabled': recording,
         'startAt': start.toUtc().toIso8601String(),
         'endAt': end.toUtc().toIso8601String(),
+        if (admin && teacherId != null) 'teacherId': teacherId,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (err) {
@@ -449,6 +473,21 @@ class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
               ],
               onChanged: (value) => setState(() => subjectId = value),
             ),
+            if (isAdmin(ref.watch(sessionProvider).role)) ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: teacherId,
+                decoration: const InputDecoration(labelText: 'Teacher'),
+                items: [
+                  for (final teacher in teachers)
+                    DropdownMenuItem(
+                      value: teacher['id']?.toString(),
+                      child: Text(teacher['fullName']?.toString() ?? teacher['email']?.toString() ?? 'Teacher'),
+                    ),
+                ],
+                onChanged: teachers.isEmpty ? null : (value) => setState(() => teacherId = value),
+              ),
+            ],
             AppTextField(label: 'Class (e.g. Class 10)', controller: className),
             AppTextField(label: 'Section', controller: sectionName),
             AppTextField(label: 'Topic', controller: topic),

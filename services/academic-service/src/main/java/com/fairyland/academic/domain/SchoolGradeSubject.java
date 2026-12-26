@@ -28,6 +28,9 @@ public class SchoolGradeSubject {
   @Column(length = 32)
   private String subjectCode;
 
+  @Column(length = 32)
+  private String publicId;
+
   @Column(nullable = false, length = 16)
   private String subjectType = "REGULAR";
 

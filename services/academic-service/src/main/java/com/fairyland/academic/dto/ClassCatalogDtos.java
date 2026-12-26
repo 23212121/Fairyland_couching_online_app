@@ -59,6 +59,10 @@ public final class ClassCatalogDtos {
 
   public record SectionRequest(
       @NotBlank String name,
+      String displayName,
+      String scheduleSummary,
+      String scheduleDays,
+      String description,
       String room,
       @NotNull @Min(1) @Max(500) Integer maxCapacity,
       UUID classTeacherId,
@@ -68,14 +72,39 @@ public final class ClassCatalogDtos {
       UUID id,
       UUID classId,
       String className,
+      String academicYear,
       String name,
+      String displayName,
+      String scheduleSummary,
+      String scheduleDays,
+      String description,
       String room,
       int maxCapacity,
       int studentCount,
       UUID classTeacherId,
       String classTeacherName,
       String status,
-      List<SubjectTeacherLine> subjectTeachers) {}
+      List<SubjectTeacherLine> subjectTeachers,
+      List<UUID> batchTeacherIds,
+      List<String> batchTeacherNames) {}
+
+  public record BatchSubjectLine(
+      UUID subjectId, String subjectName, UUID teacherId, String teacherName, String startTime, String endTime) {}
+
+  public record MyBatchView(
+      UUID id,
+      UUID classId,
+      String className,
+      String academicYear,
+      String name,
+      String displayName,
+      String scheduleSummary,
+      String scheduleDays,
+      String description,
+      int studentCount,
+      int subjectCount,
+      String status,
+      List<BatchSubjectLine> subjects) {}
 
   public record SubjectTeacherLine(
       String subjectName, UUID teacherId, String teacherName, String startTime, String endTime) {}
@@ -90,7 +119,15 @@ public final class ClassCatalogDtos {
       String description,
       @NotNull @Min(1) @Max(1000) Integer maxMarks,
       @NotNull @Min(0) @Max(1000) Integer passMarks,
-      boolean compulsory) {}
+      boolean compulsory,
+      List<UUID> sectionIds,
+      List<String> chapters) {}
+
+  public record SubjectChapterView(UUID id, String title, int sortOrder) {}
+
+  public record SubjectChapterTitleRequest(@NotBlank String title) {}
+
+  public record SubjectTitlePatchRequest(@NotBlank String subjectName) {}
 
   public record SubjectView(
       UUID id,
@@ -108,7 +145,12 @@ public final class ClassCatalogDtos {
       String description,
       int maxMarks,
       int passMarks,
-      boolean compulsory) {}
+      boolean compulsory,
+      UUID subjectId,
+      String publicId,
+      List<SubjectChapterView> chapters) {}
+
+  public record AssignStudentSubjectsRequest(@NotNull List<UUID> subjectIds, UUID sectionId) {}
 
   public record ExtraClassRequest(
       @NotNull UUID classId,
@@ -161,6 +203,23 @@ public final class ClassCatalogDtos {
   public record AssignSubjectTeacherRequest(@NotNull UUID subjectId, @NotNull UUID teacherId) {}
 
   public record EnrollStudentRequest(@NotNull UUID studentUserId) {}
+
+  /** Admin assigns multiple teachers and/or students to a batch (section). */
+  public record AssignBatchMembersRequest(
+      List<UUID> teacherIds,
+      List<UUID> studentUserIds,
+      List<String> studentPhones) {}
+
+  public record BatchAssignmentView(
+      UUID sectionId,
+      UUID classTeacherId,
+      String classTeacherName,
+      List<UUID> teacherIds,
+      List<String> teacherNames,
+      List<UUID> studentUserIds) {}
+
+  public record AssignBatchMembersResponse(
+      int teachersAssigned, int studentsEnrolled, List<String> unknownPhones) {}
 
   public record TransferStudentRequest(@NotNull UUID toSectionId) {}
 

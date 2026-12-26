@@ -21,15 +21,15 @@ spring:
         - id: me-courses
           uri: ${ACADEMIC_URL:http://localhost:8082}
           predicates:
-            - Path=/api/me/courses
+            - Path=/api/me/courses,/api/me/course-library
         - id: academic
           uri: ${ACADEMIC_URL:http://localhost:8082}
           predicates:
-            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/portal/**,/api/school/**,/api/coaching/courses/**,/api/coaching/enrollments/**,/api/admin/coaching/enrollments/**
+            - Path=/api/courses/**,/api/subjects/**,/api/materials/**,/api/announcements/**,/api/menus/**,/api/menu-files/**,/api/videos/**,/api/portal/**,/api/school/**,/api/coaching/courses/**,/api/coaching/enrollments/**,/api/coaching/assignments/**,/api/admin/coaching/enrollments/**,/api/catalog/**,/api/lms/**,/api/student/**
         - id: billing
           uri: ${BILLING_URL:http://localhost:8083}
           predicates:
-            - Path=/api/payments/**,/api/coaching/payments/**,/api/admin/coaching/payments/**
+            - Path=/api/payments/**,/api/payment/**,/api/coaching/payments/**,/api/admin/coaching/payments/**
         - id: me-downloads
           uri: ${CLASSROOM_URL:http://localhost:8084}
           predicates:

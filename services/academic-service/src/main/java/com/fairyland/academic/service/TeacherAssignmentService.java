@@ -154,7 +154,7 @@ public class TeacherAssignmentService {
             .findFirst()
             .orElse(null);
         if (match == null) {
-          cells.add(new TimetableCell(null, null, null, null, null, null, null, null, "EMPTY", false));
+          cells.add(new TimetableCell(null, null, null, null, null, null, null, null, "EMPTY", false, null));
         } else {
           cells.add(new TimetableCell(
               match.getId(),
@@ -166,7 +166,8 @@ public class TeacherAssignmentService {
               match.getStartTime(),
               match.getEndTime(),
               kindOf(match.getSubjectName()),
-              false));
+              false,
+              match.getSubjectId()));
         }
       }
       slots.add(new TimetableSlot(String.valueOf(index++), times[0], times[1], cells));
@@ -192,6 +193,7 @@ public class TeacherAssignmentService {
   public AssignResult assign(AuthenticatedUser user, AssignRequest body) {
     AccessGuard.requireAdmin(user);
     requireTeacher(body.teacherId());
+    SchoolGradeSubject catalogSubject = resolveCatalogSubject(body.subjectId(), body.className(), body.subjectName());
     String start;
     String end;
     try {
@@ -220,7 +222,7 @@ public class TeacherAssignmentService {
       if (body.otherTeacherId() != null) {
         AssignRequest moved = new AssignRequest(
             body.otherTeacherId(),
-            body.subjectName(),
+            catalogSubject.getSubjectName(),
             body.className(),
             body.sectionName(),
             days,
@@ -232,7 +234,8 @@ public class TeacherAssignmentService {
             null,
             null,
             null,
-            null);
+            null,
+            catalogSubject.getId());
         return assign(user, moved);
       }
       if (body.rescheduleStart() != null && body.rescheduleEnd() != null) {
@@ -241,7 +244,7 @@ public class TeacherAssignmentService {
         requireEndAfterStart(altStart, altEnd);
         AssignRequest retry = new AssignRequest(
             body.teacherId(),
-            body.subjectName(),
+            catalogSubject.getSubjectName(),
             body.className(),
             body.sectionName(),
             days,
@@ -253,7 +256,8 @@ public class TeacherAssignmentService {
             null,
             null,
             null,
-            null);
+            null,
+            catalogSubject.getId());
         return assign(user, retry);
       }
       Map<UUID, String> names = teacherNames();
@@ -280,7 +284,18 @@ public class TeacherAssignmentService {
               + settings.maxHoursPerDay()
               + " teaching hours on an overlapping day. Shorten an existing class or raise the hours limit.");
     }
-    ClassPeriod saved = savePeriod(user, body.teacherId(), body.subjectName(), body.className(), body.sectionName(), start, end, days, body.room(), "ACTIVE");
+    ClassPeriod saved = savePeriod(
+        user,
+        body.teacherId(),
+        catalogSubject.getId(),
+        catalogSubject.getSubjectName(),
+        body.className(),
+        body.sectionName(),
+        start,
+        end,
+        days,
+        body.room(),
+        "ACTIVE");
     return new AssignResult(true, toRow(saved, teacherNames()), null, "Assigned");
   }
 
@@ -416,11 +431,13 @@ public class TeacherAssignmentService {
           "You already teach " + existing.getClassName() + " " + existing.getSubjectName() + " at " + existing.getStartTime());
     }
     SettingsView settings = settings();
+    SchoolGradeSubject catalogSubject = resolveCatalogSubject(body.subjectId(), body.className(), body.subjectName());
     if (user.role().isAdmin() || !settings.requireAdminApproval()) {
       ClassPeriod saved = savePeriod(
           user,
           teacherId,
-          body.subjectName(),
+          catalogSubject.getId(),
+          catalogSubject.getSubjectName(),
           body.className(),
           body.sectionName(),
           start,
@@ -432,7 +449,8 @@ public class TeacherAssignmentService {
       auto.setTeacherId(teacherId);
       auto.setClassName(body.className());
       auto.setSectionName(body.sectionName());
-      auto.setSubjectName(body.subjectName());
+      auto.setSubjectId(catalogSubject.getId());
+      auto.setSubjectName(catalogSubject.getSubjectName());
       auto.setStartTime(start);
       auto.setEndTime(end);
       auto.setDays(days);
@@ -448,7 +466,8 @@ public class TeacherAssignmentService {
     row.setTeacherId(teacherId);
     row.setClassName(body.className());
     row.setSectionName(body.sectionName());
-    row.setSubjectName(body.subjectName());
+    row.setSubjectId(catalogSubject.getId());
+    row.setSubjectName(catalogSubject.getSubjectName());
     row.setStartTime(start);
     row.setEndTime(end);
     row.setDays(days);
@@ -478,10 +497,13 @@ public class TeacherAssignmentService {
     row.setReviewerId(user.id());
     row.setNote(body.note());
     if (approve) {
+      SchoolGradeSubject catalogSubject =
+          resolveCatalogSubject(row.getSubjectId(), row.getClassName(), row.getSubjectName());
       savePeriod(
           user,
           row.getTeacherId(),
-          row.getSubjectName(),
+          catalogSubject.getId(),
+          catalogSubject.getSubjectName(),
           row.getClassName(),
           row.getSectionName(),
           row.getStartTime(),
@@ -566,7 +588,8 @@ public class TeacherAssignmentService {
               "PENDING",
               "—",
               null,
-              null));
+              null,
+              period.getSubjectId()));
         }
       }
     }
@@ -600,7 +623,8 @@ public class TeacherAssignmentService {
                 "PENDING",
                 "—",
                 null,
-                null));
+                null,
+                period.getSubjectId()));
       }
     }
     if (!rows.isEmpty()) return new ArrayList<>(rows.values());
@@ -625,6 +649,7 @@ public class TeacherAssignmentService {
                     "PENDING",
                     "—",
                     null,
+                    null,
                     null));
             continue;
           }
@@ -645,7 +670,8 @@ public class TeacherAssignmentService {
                     "PENDING",
                     "—",
                     null,
-                    null));
+                    null,
+                    subject.getId()));
           }
         }
       }
@@ -677,6 +703,7 @@ public class TeacherAssignmentService {
           "PENDING",
           "—",
           null,
+          null,
           null);
       return new PerformanceDetail(summary, null, null, null, null, null, null, null, List.of());
     }
@@ -706,10 +733,14 @@ public class TeacherAssignmentService {
   @Transactional
   public PerformanceRow updatePerformance(AuthenticatedUser user, PerformanceUpdate body) {
     AccessGuard.requireTeacherOrAdmin(user);
+    SchoolGradeSubject catalogSubject = resolveCatalogSubject(body.subjectId(), body.className(), body.subjectName());
+    String subjectName = catalogSubject.getSubjectName();
+    UUID catalogSubjectId = catalogSubject.getId();
     UUID teacherId = user.id();
     if (!user.role().isAdmin()) {
       boolean assigned = periods.findByTeacherIdOrderByStartTimeAsc(teacherId).stream()
-          .anyMatch(row -> row.getSubjectName().equalsIgnoreCase(body.subjectName())
+          .anyMatch(row -> (catalogSubjectId.equals(row.getSubjectId())
+                  || subjectName.equalsIgnoreCase(row.getSubjectName()))
               && row.getClassName().toLowerCase().contains(body.className().trim().toLowerCase()));
       if (!assigned) {
         throw new ApiException(HttpStatus.FORBIDDEN, "You can only update students in your assigned classes");
@@ -718,25 +749,30 @@ public class TeacherAssignmentService {
     StudentAcademicRecord record;
     if (user.role().isAdmin()) {
       record = academicRecords.findByStudentUserIdOrderByUpdatedAtDesc(body.studentUserId()).stream()
-          .filter(row -> body.subjectName() == null || body.subjectName().equalsIgnoreCase(row.getSubjectName()))
+          .filter(row -> catalogSubjectId.equals(row.getSubjectId())
+              || subjectName.equalsIgnoreCase(row.getSubjectName()))
           .findFirst()
           .orElseGet(StudentAcademicRecord::new);
       if (record.getTeacherId() != null) {
         teacherId = record.getTeacherId();
       } else {
-        UUID assigned = assignedTeacherId(body.className(), body.subjectName());
+        UUID assigned = assignedTeacherId(body.className(), subjectName);
         if (assigned != null) teacherId = assigned;
       }
     } else {
+      final UUID activeTeacherId = teacherId;
       record = academicRecords
-          .findByStudentUserIdAndTeacherIdAndSubjectName(body.studentUserId(), teacherId, body.subjectName())
+          .findByStudentUserIdAndTeacherIdAndSubjectId(body.studentUserId(), activeTeacherId, catalogSubjectId)
+          .or(() -> academicRecords.findByStudentUserIdAndTeacherIdAndSubjectName(
+              body.studentUserId(), activeTeacherId, subjectName))
           .orElseGet(StudentAcademicRecord::new);
     }
     record.setStudentUserId(body.studentUserId());
     record.setTeacherId(teacherId);
     record.setClassName(body.className());
     record.setSectionName(body.sectionName());
-    record.setSubjectName(body.subjectName());
+    record.setSubjectId(catalogSubjectId);
+    record.setSubjectName(subjectName);
     audit(record, teacherId, "attendancePercent", str(record.getAttendancePercent()), str(body.attendancePercent()));
     audit(record, teacherId, "testMarks", str(record.getTestMarks()), str(body.testMarks()));
     audit(record, teacherId, "homeworkStatus", record.getHomeworkStatus(), body.homeworkStatus());
@@ -789,13 +825,26 @@ public class TeacherAssignmentService {
     existing.setDays(existingDays);
     periods.save(existing);
     notifyChange(existing, "Class rescheduled: " + existing.getSubjectName() + " " + existing.getClassName());
-    ClassPeriod saved = savePeriod(user, body.teacherId(), body.subjectName(), body.className(), body.sectionName(), start, end, days, body.room(), "ACTIVE");
+    SchoolGradeSubject catalogSubject = resolveCatalogSubject(body.subjectId(), body.className(), body.subjectName());
+    ClassPeriod saved = savePeriod(
+        user,
+        body.teacherId(),
+        catalogSubject.getId(),
+        catalogSubject.getSubjectName(),
+        body.className(),
+        body.sectionName(),
+        start,
+        end,
+        days,
+        body.room(),
+        "ACTIVE");
     return new AssignResult(true, toRow(saved, teacherNames()), null, "Previous class moved and new class assigned");
   }
 
   private ClassPeriod savePeriod(
       AuthenticatedUser user,
       UUID teacherId,
+      UUID subjectId,
       String subjectName,
       String className,
       String sectionName,
@@ -806,6 +855,7 @@ public class TeacherAssignmentService {
       String status) {
     ClassPeriod row = new ClassPeriod();
     row.setTeacherId(teacherId);
+    row.setSubjectId(subjectId);
     row.setSubjectName(subjectName.trim());
     row.setClassName(className.trim());
     row.setSectionName(sectionName == null || sectionName.isBlank() ? null : sectionName.trim());
@@ -827,6 +877,7 @@ public class TeacherAssignmentService {
     item.setTeacherId(row.getTeacherId());
     item.setAction(action);
     item.setClassName(row.getClassName());
+    item.setSubjectId(row.getSubjectId());
     item.setSubjectName(row.getSubjectName());
     item.setPreviousStart(row.getStartTime());
     item.setPreviousEnd(row.getEndTime());
@@ -905,7 +956,8 @@ public class TeacherAssignmentService {
         row.getEndTime(),
         duration,
         row.getRoom(),
-        row.getStatus() == null || row.getStatus().isBlank() ? "ACTIVE" : row.getStatus());
+        row.getStatus() == null || row.getStatus().isBlank() ? "ACTIVE" : row.getStatus(),
+        row.getSubjectId());
   }
 
   private AssignmentRequestView toRequestView(ClassAssignmentRequest row, Map<UUID, String> names) {
@@ -938,7 +990,31 @@ public class TeacherAssignmentService {
         row.getHomeworkStatus() == null ? "PENDING" : row.getHomeworkStatus(),
         row.getPerformanceBand() == null ? "—" : row.getPerformanceBand(),
         row.getRemarks(),
-        row.getUpdatedAt());
+        row.getUpdatedAt(),
+        row.getSubjectId());
+  }
+
+  private SchoolGradeSubject resolveCatalogSubject(UUID subjectId, String className, String subjectName) {
+    if (subjectId != null) {
+      return subjects.findById(subjectId)
+          .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    }
+    if (subjectName == null || subjectName.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Subject is required (subjectId or subjectName)");
+    }
+  if (className == null || className.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Class is required to resolve the subject");
+    }
+    String needle = className.trim().toLowerCase();
+    SchoolGradeClass grade = classes.findAll().stream()
+        .filter(row -> row.getName() != null && row.getName().trim().toLowerCase().equals(needle))
+        .findFirst()
+        .orElseGet(() -> classes.findAll().stream()
+            .filter(row -> row.getName() != null && row.getName().toLowerCase().contains(needle))
+            .findFirst()
+            .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Program not found in catalog")));
+    return subjects.findByClassIdAndSubjectNameIgnoreCase(grade.getId(), subjectName.trim())
+        .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Subject not found for this program"));
   }
 
   private void audit(StudentAcademicRecord record, UUID teacherId, String field, String previous, String next) {

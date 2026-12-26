@@ -24,6 +24,7 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
   DateTime start = DateTime.now().add(const Duration(hours: 1));
   DateTime end = DateTime.now().add(const Duration(hours: 2));
   String? teacherId;
+  List<Map<String, dynamic>> teachers = [];
   bool loading = true;
   bool saving = false;
 
@@ -52,6 +53,16 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
         }
       });
       await _loadSubjects();
+      if (isAdmin(ref.read(sessionProvider).role)) {
+        try {
+          teachers = await api.users(role: 'TEACHER');
+          teacherId = teachers.isEmpty ? null : teachers.first['id']?.toString();
+        } catch (_) {
+          teachers = [];
+          teacherId = null;
+        }
+        if (mounted) setState(() {});
+      }
     } catch (err) {
       if (mounted) setState(() => loading = false);
     }
@@ -82,22 +93,19 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
       showMessage(context, 'Choose a subject and enter a class title');
       return;
     }
+    final admin = isAdmin(ref.read(sessionProvider).role);
+    if (admin && (teacherId == null || teacherId!.isEmpty)) {
+      showMessage(context, teachers.isEmpty ? 'Create a teacher account first' : 'Choose the teacher who will host this class');
+      return;
+    }
     setState(() => saving = true);
     try {
-      if (isAdmin(ref.read(sessionProvider).role) && teacherId == null) {
-        final teachers = await ref.read(apiProvider).users(role: 'TEACHER');
-        if (teachers.isEmpty) {
-          showMessage(context, 'Create a teacher account first');
-          return;
-        }
-        teacherId ??= teachers.first['id']?.toString();
-      }
       await ref.read(apiProvider).scheduleClass({
         'subjectId': subjectId,
         'title': title.text.trim(),
         'startAt': start.toUtc().toIso8601String(),
         'endAt': end.toUtc().toIso8601String(),
-        if (teacherId != null) 'teacherId': teacherId,
+        if (admin && teacherId != null) 'teacherId': teacherId,
       });
       if (!mounted) return;
       showMessage(context, 'Live class scheduled');
@@ -154,6 +162,25 @@ class _AdminScheduleClassPageState extends ConsumerState<AdminScheduleClassPage>
                       ),
                       const AppFormFieldGap(),
                       AppTextField(label: 'Class title', controller: title, isRequired: true, prefixIconData: Icons.video_camera_front_outlined),
+                      if (isAdmin(ref.watch(sessionProvider).role)) ...[
+                        const AppFormFieldGap(),
+                        AppDropdownField<String>(
+                          label: 'Teacher',
+                          value: teacherId,
+                          isRequired: true,
+                          enabled: teachers.isNotEmpty,
+                          prefixIconData: Icons.person_outline,
+                          helperText: teachers.isEmpty ? 'Create a teacher account first' : 'Host for this live class',
+                          items: [
+                            for (final teacher in teachers)
+                              DropdownMenuItem(
+                                value: teacher['id']?.toString(),
+                                child: Text(teacher['fullName']?.toString() ?? teacher['email']?.toString() ?? 'Teacher'),
+                              ),
+                          ],
+                          onChanged: teachers.isEmpty ? null : (v) => setState(() => teacherId = v),
+                        ),
+                      ],
                       const AppFormFieldGap(),
                       _dateTile('Starts', start, () async {
                         final p = await _pick(start);

@@ -33,16 +33,23 @@ public class SuperAdminSeeder implements ApplicationRunner {
     if (users.existsByRole(Role.SUPER_ADMIN)) {
       return;
     }
-    String email = AuthService.normalize(properties.getSeed().getEmail());
+    String email = properties.getSeed().getEmail();
+    String password = properties.getSeed().getPassword();
+    if (email == null || email.isBlank() || password == null || password.isBlank()) {
+      log.info("Super Admin seed skipped. Insert the account from SQL, or set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD.");
+      return;
+    }
+    email = AuthService.normalize(email);
     if (users.existsByEmail(email)) {
       log.warn("Super Admin email {} already exists with another role. Seed skipped.", email);
       return;
     }
+    String name = properties.getSeed().getName();
     UserAccount user = new UserAccount();
     user.setEmail(email);
-    user.setFullName(properties.getSeed().getName());
+    user.setFullName(name == null || name.isBlank() ? email : name.trim());
     user.setRole(Role.SUPER_ADMIN);
-    user.setPasswordHash(passwordEncoder.encode(properties.getSeed().getPassword()));
+    user.setPasswordHash(passwordEncoder.encode(password));
     user.setActive(true);
     users.save(user);
     log.info("Seeded Super Admin {}", email);

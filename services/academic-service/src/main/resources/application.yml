@@ -6,9 +6,7 @@ spring:
     name: academic-service
   config:
     import:
-      - optional:classpath:school/school.properties
       - optional:classpath:school/school-queries.properties
-      - optional:classpath:coaching/coaching.properties
       - optional:classpath:coaching/coaching-queries.properties
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
@@ -51,15 +49,26 @@ fairyland:
   upi:
     vpa: ${UPI_VPA:fairyland@upi}
     merchant-name: ${UPI_MERCHANT_NAME:Fairyland Education}
+  video-upload:
+    max-bytes: ${VIDEO_UPLOAD_MAX_BYTES:5368709120}
+    part-size-bytes: ${VIDEO_UPLOAD_PART_BYTES:134217728}
+    parallel-parts: ${VIDEO_UPLOAD_PARALLEL:8}
+    retry-attempts: ${VIDEO_UPLOAD_RETRY:3}
+    presign-minutes: ${VIDEO_UPLOAD_PRESIGN_MIN:60}
+    direct-upload-max-bytes: ${VIDEO_UPLOAD_DIRECT_MAX:536870912}
+    allowed-extensions: ${VIDEO_UPLOAD_EXTENSIONS:mp4,mov,mkv,avi,webm,m4v}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MINIO_ACCESS_KEY:fairyland}
     secret-key: ${MINIO_SECRET_KEY:fairyland-secret}
     bucket: ${MINIO_BUCKET:fairyland}
+    video-bucket: ${MINIO_VIDEO_BUCKET:}
+    document-bucket: ${MINIO_DOCUMENT_BUCKET:}
     label: ${MINIO_LABEL:}
     region: ${MINIO_REGION:us-east-1}
     path-style: ${MINIO_PATH_STYLE:true}
     prefix: ${MINIO_PREFIX:}
+    public-endpoint: ${MINIO_PUBLIC_ENDPOINT:}
   sms:
     from: ${SMS_FROM:FAIRYLAND}
     url: ${SMS_URL:}

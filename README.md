@@ -4,7 +4,7 @@ A coaching institute app with a Flutter client and Java microservices. Students 
 
 ## Roles
 
-- **Super Admin** creates Admins, Teachers, and Students, and can see courses and payments. The first Super Admin is seeded on startup.
+- **Super Admin** creates Admins, Teachers, and Students, and can see courses and payments. Local test accounts are inserted from PostgreSQL seed files.
 - **Admin** creates Teachers and Students, publishes courses, sets start and end times, assigns teachers, and posts announcements.
 - **Teacher** works only on assigned courses: subject folders, live classes, recordings, quizzes, announcements, and chat.
 - **Student** buys a course, then joins live class, downloads recordings, takes quizzes, reads announcements, and chats.
@@ -23,7 +23,7 @@ A student is enrolled only after Razorpay confirms the payment. Materials, live 
 | Assessment | 8085 | Quizzes and scores |
 | Communication | 8086 | Course chat, in-app notices, email |
 
-Postgres keeps every service table in one database named fairylandb. RabbitMQ carries payment, announcement, class, quiz, and welcome events. Files go to the S3 bucket (local MinIO), and each file row stores the bucket and `s3://` location. LiveKit hosts the live rooms.
+Postgres keeps every service table in one database named fairylandb. Schema import files, demo data, and ready-to-run queries are in `infra/postgres`. See `infra/postgres/DATABASE.md`. RabbitMQ carries payment, announcement, class, quiz, and welcome events. Files go to the S3 bucket (local MinIO), and each file row stores the bucket and `s3://` location. LiveKit hosts the live rooms.
 
 The app sends the Razorpay checkout signature to `POST /api/payments/verify`, which enrolls the student on this machine. `POST /api/payments/webhook/razorpay` does the same when Razorpay can reach the server. Both paths are idempotent.
 
@@ -37,12 +37,9 @@ docker compose up --build
 
 Optional overrides live in `.env.example`. Copy it to `.env` beside the compose file, or export the variables before starting.
 
-Seeded Super Admin:
+Local test accounts are inserted by `infra/postgres/process_test_data.ps1` (fresh Docker volumes load `seed_test_data.sql` automatically). Account emails and passwords live in those SQL files.
 
-- Email: `admin@fairyland.local`
-- Password: `Admin@12345`
-
-Change `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` before the first boot if you want different credentials. The password is not reset after the account exists.
+To create a Super Admin from environment variables instead, set `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` before identity starts. The password is not reset after the account exists.
 
 Other local addresses:
 

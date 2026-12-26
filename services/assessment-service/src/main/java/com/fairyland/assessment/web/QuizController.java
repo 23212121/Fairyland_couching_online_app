@@ -34,7 +34,7 @@ public class QuizController {
   }
 
   @GetMapping
-  public List<QuizView> list(@RequestParam UUID subjectId, HttpServletRequest request) {
+  public List<QuizView> list(@RequestParam(required = false) UUID subjectId, HttpServletRequest request) {
     return quizzes.list(CurrentUsers.require(request), subjectId);
   }
 

@@ -126,7 +126,7 @@ public class ClassroomService {
       Boolean recordingEnabled,
       String studentSelection,
       List<UUID> studentIds) {
-    SubjectInfo subject = academic.subject(subjectId);
+    SubjectInfo subject = academic.schedulingSubject(subjectId, user.id());
     if (!endAt.isAfter(startAt)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Class end must be after the start");
     }
@@ -140,11 +140,7 @@ public class ClassroomService {
     }
     UUID host = user.role() == Role.TEACHER ? user.id() : teacherId;
     if (host == null) {
-      if (user.role().isAdmin()) {
-        host = user.id();
-      } else {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the teacher who will host");
-      }
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the teacher who will host");
     }
     AccessInfo hostAccess = academic.access(subject.courseId(), host, Role.TEACHER);
     if (hostAccess.state() != AccessState.ACTIVE && !user.role().isAdmin()) {

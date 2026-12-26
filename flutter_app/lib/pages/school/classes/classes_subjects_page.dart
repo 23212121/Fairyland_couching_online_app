@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../api.dart';
 import '../../../widgets.dart';
+import '../../../widgets/chapter_list_editor.dart';
 import 'classes_pages.dart';
 
 class ClassesSubjectsPage extends ConsumerStatefulWidget {
@@ -158,7 +159,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
       builder: (_) => _SubjectEditorDialog(
         classes: catalogClasses,
         teachers: teachers,
-        initialClassId: classId ?? catalogClasses.first['id']?.toString(),
+        initialClassId: classId,
       ),
     );
     if (saved == null) return;
@@ -207,6 +208,39 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
     try {
       await ref.read(apiProvider).deleteClassCatalogSubject(row['id'].toString());
       await loadSubjects();
+    } catch (err) {
+      if (mounted) showMessage(context, errorText(err));
+    }
+  }
+
+  Future<void> _addChapter(Map<String, dynamic> row) async {
+    final ctrl = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Add chapter to ${row['subjectName'] ?? 'subject'}'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Chapter name',
+            hintText: 'e.g. Quadratic Equations',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (value) => Navigator.pop(ctx, value.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Add')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (title == null || title.isEmpty) return;
+    try {
+      await ref.read(apiProvider).addClassCatalogSubjectChapter(row['id'].toString(), title);
+      await loadSubjects();
+      if (mounted) showMessage(context, 'Chapter added');
     } catch (err) {
       if (mounted) showMessage(context, errorText(err));
     }
@@ -408,7 +442,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
             Text(
               catalogAdmin
                   ? 'Academic year $_academicYear · Periods per week are workload, not timetable slots'
-                  : 'Subjects assigned to you for $_academicYear. Other teachers’ subjects are hidden.',
+                  : 'Subjects assigned to you for $_academicYear. Add chapters inside a subject. Other teachers’ subjects are hidden.',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
             ),
           ],
@@ -488,7 +522,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
                     Text(s['subjectName']?.toString() ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                     const SizedBox(height: 2),
                     Text(
-                      '${s['subjectCode'] ?? '—'} · ${s['className'] ?? 'Class'}',
+                      '${s['publicId'] ?? s['subjectCode'] ?? s['id']?.toString().substring(0, 8) ?? '—'} · ${s['className'] ?? 'Class'}',
                       style: TextStyle(color: Colors.grey.shade500, fontSize: 12, letterSpacing: 0.3),
                     ),
                   ],
@@ -518,6 +552,39 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
               return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: teacher), Expanded(child: hours)]);
             },
           ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Chapters', style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(height: 6),
+          if (s['chapters'] is List && (s['chapters'] as List).isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final ch in s['chapters'] as List)
+                  if (ch is Map)
+                    Chip(
+                      label: Text(ch['title']?.toString() ?? 'Chapter'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+              ],
+            )
+          else
+            Text('No chapters yet', style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+          if (!catalogAdmin) ...[
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _addChapter(s),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add chapter'),
+              ),
+            ),
+          ],
           if (catalogAdmin) ...[
           const SizedBox(height: 14),
           Row(
@@ -899,7 +966,7 @@ class _ClassesSubjectsPageState extends ConsumerState<ClassesSubjectsPage> with 
   }
 }
 
-class _SubjectEditorDialog extends StatefulWidget {
+class _SubjectEditorDialog extends ConsumerStatefulWidget {
   const _SubjectEditorDialog({required this.classes, required this.teachers, this.existing, this.initialClassId});
 
   final List<Map<String, dynamic>> classes;
@@ -908,10 +975,10 @@ class _SubjectEditorDialog extends StatefulWidget {
   final String? initialClassId;
 
   @override
-  State<_SubjectEditorDialog> createState() => _SubjectEditorDialogState();
+  ConsumerState<_SubjectEditorDialog> createState() => _SubjectEditorDialogState();
 }
 
-class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
+class _SubjectEditorDialogState extends ConsumerState<_SubjectEditorDialog> {
   late final TextEditingController nameCtrl;
   late final TextEditingController codeCtrl;
   late final TextEditingController periodsCtrl;
@@ -922,6 +989,16 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
   late String? teacherId;
   late String type;
   late bool compulsory;
+  List<Map<String, dynamic>> classSections = [];
+  final Set<String> selectedSectionIds = {};
+  bool loadingSections = false;
+  List<String> chapterNames = [];
+  bool loadingChapters = false;
+
+  String _batchLabel(Map<String, dynamic> s) =>
+      s['displayName']?.toString().trim().isNotEmpty == true
+          ? s['displayName'].toString()
+          : s['name']?.toString() ?? 'Batch';
 
   @override
   void initState() {
@@ -937,6 +1014,64 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
     teacherId = e?['defaultTeacherId']?.toString();
     type = (e?['subjectType']?.toString() ?? 'REGULAR').toUpperCase();
     compulsory = e?['compulsory'] != false;
+    _seedChaptersFrom(e);
+    _loadSections();
+    if (widget.existing != null && chapterNames.isEmpty) {
+      _loadExistingChapters();
+    }
+  }
+
+  void _seedChaptersFrom(Map<String, dynamic>? row) {
+    final ch = row?['chapters'];
+    if (ch is! List) return;
+    for (final entry in ch) {
+      if (entry is Map) {
+        final title = entry['title']?.toString();
+        if (title != null && title.trim().isNotEmpty) chapterNames.add(title.trim());
+      }
+    }
+  }
+
+  Future<void> _loadExistingChapters() async {
+    final id = widget.existing?['id']?.toString();
+    if (id == null) return;
+    setState(() => loadingChapters = true);
+    try {
+      final rows = await ref.read(apiProvider).classCatalogSubjectChapters(id);
+      if (!mounted) return;
+      setState(() {
+        chapterNames = [
+          for (final row in rows)
+            if (row['title'] != null) row['title'].toString().trim(),
+        ];
+        loadingChapters = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => loadingChapters = false);
+    }
+  }
+
+  Future<void> _loadSections() async {
+    final cid = classId;
+    if (cid == null) {
+      setState(() {
+        classSections = [];
+        loadingSections = false;
+      });
+      return;
+    }
+    setState(() => loadingSections = true);
+    try {
+      final rows = await ref.read(apiProvider).classCatalogSections(cid);
+      if (!mounted) return;
+      setState(() {
+        classSections = rows;
+        loadingSections = false;
+        selectedSectionIds.removeWhere((id) => !rows.any((s) => s['id']?.toString() == id));
+      });
+    } catch (_) {
+      if (mounted) setState(() => loadingSections = false);
+    }
   }
 
   @override
@@ -973,24 +1108,133 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
               const SizedBox(height: 12),
               AppTextField(label: 'Subject', controller: nameCtrl, isRequired: true),
               const AppFormFieldGap(),
-              AppTextField(label: 'Code', controller: codeCtrl, hintText: 'MATH'),
-              const AppFormFieldGap(),
-              AppDropdownField<String>(
-                label: 'Class',
+              if (widget.existing != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Subject ID: ${widget.existing!['publicId'] ?? widget.existing!['subjectId'] ?? widget.existing!['id']}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const AppFormFieldGap(),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Code: ${codeCtrl.text.isEmpty ? '—' : codeCtrl.text}'),
+                ),
+                const AppFormFieldGap(),
+              ] else ...[
+                const Text(
+                  'Subject ID (SUB-000001) and short code are generated automatically when you save.',
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+                ),
+                const AppFormFieldGap(),
+              ],
+              AppDropdownField<String?>(
+                label: 'Program / class',
                 value: classId,
+                hint: const Text('Choose program'),
                 isRequired: widget.classes.isNotEmpty,
                 items: [
                   for (final c in widget.classes) DropdownMenuItem(value: c['id'].toString(), child: Text(c['name']?.toString() ?? 'Class')),
                 ],
-                onChanged: (v) => setState(() => classId = v),
+                onChanged: (v) {
+                  setState(() {
+                    classId = v;
+                    selectedSectionIds.clear();
+                  });
+                  _loadSections();
+                },
               ),
               const AppFormFieldGap(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Batches', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Select which batches offer this subject. The teacher below is linked to those batches.',
+                style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              if (classId == null)
+                const Text('Choose a program first to see batches.', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic))
+              else if (loadingSections)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Row(children: [SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 12), Text('Loading batches…')]),
+                )
+              else if (classSections.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      context.go('/coaching/batches');
+                    },
+                    icon: const Icon(Icons.groups_outlined),
+                    label: const Text('No batches — create one first'),
+                  ),
+                )
+              else ...[
+                DropdownButtonFormField<String?>(
+                  decoration: const InputDecoration(
+                    labelText: 'Add batch',
+                    border: OutlineInputBorder(),
+                    helperText: 'Pick batches one by one, or use chips below',
+                  ),
+                  value: null,
+                  items: [
+                    for (final s in classSections)
+                      if (!selectedSectionIds.contains(s['id']?.toString()))
+                        DropdownMenuItem(value: s['id']?.toString(), child: Text(_batchLabel(s))),
+                  ],
+                  onChanged: (id) {
+                    if (id == null) return;
+                    setState(() => selectedSectionIds.add(id));
+                  },
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final s in classSections)
+                      FilterChip(
+                        label: Text(_batchLabel(s)),
+                        selected: selectedSectionIds.contains(s['id']?.toString()),
+                        onSelected: (on) {
+                          setState(() {
+                            final id = s['id']?.toString();
+                            if (id == null) return;
+                            if (on) {
+                              selectedSectionIds.add(id);
+                            } else {
+                              selectedSectionIds.remove(id);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+                if (selectedSectionIds.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${selectedSectionIds.length} batch${selectedSectionIds.length == 1 ? '' : 'es'} selected',
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                    ),
+                  ),
+              ],
+              const AppFormFieldGap(),
               AppDropdownField<String?>(
-                label: 'Teacher',
+                label: 'Teacher for selected batches',
                 value: teacherId,
-                hint: const Text('Assign later'),
+                hint: const Text('Choose teacher'),
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('Assign later')),
+                  const DropdownMenuItem(value: null, child: Text('Choose teacher')),
                   for (final t in widget.teachers) DropdownMenuItem(value: t['id'].toString(), child: Text(t['fullName']?.toString() ?? 'Teacher')),
                 ],
                 onChanged: (v) => setState(() => teacherId = v),
@@ -1019,6 +1263,17 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
               const AppFormFieldGap(),
               AppTextField(label: 'Pass marks', controller: passCtrl, keyboardType: TextInputType.number),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compulsory'), value: compulsory, onChanged: (v) => setState(() => compulsory = v)),
+              const AppFormFieldGap(),
+              if (loadingChapters)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: LinearProgressIndicator(),
+                )
+              else
+                ChapterListEditor(
+                  chapters: chapterNames,
+                  onChanged: (next) => setState(() => chapterNames = next),
+                ),
             ],
           ),
         ),
@@ -1027,11 +1282,23 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
         context: context,
         onCancel: () => Navigator.pop(context),
         onConfirm: () {
-          if (nameCtrl.text.trim().isEmpty || classId == null) return;
+          if (nameCtrl.text.trim().isEmpty) return;
+          if (classId == null) {
+            showMessage(context, 'Choose a program for this subject.');
+            return;
+          }
+          if (selectedSectionIds.isEmpty) {
+            showMessage(context, 'Select at least one batch for this subject.');
+            return;
+          }
+          if (teacherId == null) {
+            showMessage(context, 'Choose a teacher for the selected batches.');
+            return;
+          }
           Navigator.pop(context, {
             'classId': classId,
             'subjectName': nameCtrl.text.trim(),
-            'subjectCode': codeCtrl.text.trim(),
+            if (widget.existing != null) 'subjectCode': codeCtrl.text.trim(),
             'subjectType': type,
             'weeklyPeriods': int.tryParse(periodsCtrl.text.trim()) ?? 6,
             'durationMinutes': int.tryParse(durationCtrl.text.trim()) ?? 40,
@@ -1039,6 +1306,8 @@ class _SubjectEditorDialogState extends State<_SubjectEditorDialog> {
             'maxMarks': int.tryParse(maxCtrl.text.trim()) ?? 100,
             'passMarks': int.tryParse(passCtrl.text.trim()) ?? 33,
             'compulsory': compulsory,
+            'sectionIds': selectedSectionIds.toList(),
+            'chapters': chapterNames,
           });
         },
       ),

@@ -26,6 +26,7 @@ dependencies:
   network_info_plus: ^6.1.4
   url_launcher: ^6.3.1
   qr_flutter: ^4.1.0
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

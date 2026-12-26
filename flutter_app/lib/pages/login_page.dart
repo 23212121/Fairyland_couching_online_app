@@ -4,13 +4,20 @@ import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
+import '../login_form_sync.dart';
+import '../portal.dart';
 import '../session.dart';
 import '../theme/app_theme.dart';
+import '../theme/coach_layout.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/fairyland_logo.dart';
+import '../widgets/portal_scaffold.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, required this.portal});
+
+  /// [AppPortal.school] or [AppPortal.coaching]
+  final String portal;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -21,8 +28,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final password = TextEditingController();
   final newPassword = TextEditingController();
   final confirmPassword = TextEditingController();
+  late String _portal;
   bool busy = false;
   bool resetting = false;
+  String? inlineError;
+
+  @override
+  void initState() {
+    super.initState();
+    _portal = widget.portal;
+  }
+
+  @override
+  void didUpdateWidget(covariant LoginPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.portal != widget.portal) _portal = widget.portal;
+  }
 
   @override
   void dispose() {
@@ -35,28 +56,49 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   void _message(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  void _showError(String text) {
+    setState(() => inlineError = text);
+    _message(text);
   }
 
   Future<void> submit() async {
     if (busy) return;
-    final mail = email.text.trim();
+    await dismissLoginKeyboard();
+    final mail = readLoginField(email, 'Email').trim();
+    final pass = readLoginField(password, 'Password');
     if (mail.isEmpty || !mail.contains('@')) {
-      _message('Enter a valid email address');
+      _showError('Enter a valid email address');
       return;
     }
-    if (password.text.isEmpty) {
-      _message('Enter your password');
+    if (pass.isEmpty) {
+      _showError('Enter your password');
       return;
     }
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      inlineError = null;
+    });
     try {
-      await ref.read(apiProvider).login(mail, password.text);
+      await ref.read(apiProvider).login(mail, pass);
       if (!mounted) return;
       final session = ref.read(sessionProvider);
-      context.go(signedInHomePath(session.role, session.studentType));
+      if (!AppPortal.accountFitsPortal(_portal, session.role, session.studentType)) {
+        await ref.read(apiProvider).logout();
+        final other = _portal == AppPortal.school ? AppPortal.coaching : AppPortal.school;
+        setState(() => _portal = other);
+        _showError('This account uses ${AppPortal.label(other)}. Portal switched — tap Sign in again.');
+        return;
+      }
+      await ref.read(sessionProvider).setActivePortal(_portal);
+      if (!mounted) return;
+      context.go(signedInHomePath(session.role, session.studentType, _portal));
     } catch (error) {
-      _message(errorText(error));
+      _showError(errorText(error));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -98,38 +140,37 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          const Positioned.fill(child: _LoginBackdrop()),
+          Positioned.fill(child: _LoginBackdrop(school: _portal == AppPortal.school)),
           SafeArea(
-            child: Column(
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(24, 16, 24, 4),
-                  child: Text(
-                    'Fairyland Group Of Education',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      height: 1.2,
-                      letterSpacing: 0.4,
-                      shadows: [Shadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 2))],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                        children: [
-                          AutofillGroup(
-                            child: Container(
-                              padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+            child: PortalScrollBody(
+              alignTopOnWide: true,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Padding(
+                  padding: CoachLayout.portalScreenPadding(context),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        _portal == AppPortal.school ? 'Fairyland · School portal' : 'Fairyland · Coaching portal',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: CoachLayout.portalTitleSize(context),
+                          fontWeight: FontWeight.w800,
+                          height: 1.2,
+                          letterSpacing: 0.4,
+                          shadows: const [Shadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 2))],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      AutofillGroup(
+                        child: Container(
+                          padding: EdgeInsets.fromLTRB(22, CoachLayout.isPhone(context) ? 20 : 26, 22, 22),
                               decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: 0.38),
                                 borderRadius: BorderRadius.circular(28),
@@ -141,15 +182,41 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const Center(child: FairylandLogo(height: 72)),
+                                  Center(child: FairylandLogo(height: CoachLayout.isPhone(context) ? 56 : 72)),
                                   const SizedBox(height: 8),
                                   Text(
                                     resetting
                                         ? 'Enter the account email and a new password.'
-                                        : 'Online coaching for live classes, quizzes, and course folders.',
+                                        : _portal == AppPortal.school
+                                            ? 'School ERP — classes, attendance, fees, and campus operations.'
+                                            : 'Online coaching — live classes, LMS, batches, tests, and courses.',
                                     style: TextStyle(color: AppColors.ink.withValues(alpha: 0.78), fontSize: 15, height: 1.4),
                                   ),
                                   const SizedBox(height: 22),
+                                  if (!resetting) ...[
+                                    SegmentedButton<String>(
+                                      segments: const [
+                                        ButtonSegment(
+                                          value: AppPortal.school,
+                                          label: Text('School'),
+                                          icon: Icon(Icons.school_outlined, size: 18),
+                                        ),
+                                        ButtonSegment(
+                                          value: AppPortal.coaching,
+                                          label: Text('Coaching'),
+                                          icon: Icon(Icons.cast_for_education_outlined, size: 18),
+                                        ),
+                                      ],
+                                      selected: {_portal},
+                                      onSelectionChanged: busy
+                                          ? null
+                                          : (selection) => setState(() {
+                                                _portal = selection.first;
+                                                inlineError = null;
+                                              }),
+                                    ),
+                                    const SizedBox(height: 18),
+                                  ],
                                   AppTextField(
                                     label: 'Email',
                                     controller: email,
@@ -208,21 +275,45 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                       child: Text(resetting ? 'Back to sign in' : 'Forgot password?'),
                                     ),
                                   ),
+                                  if (inlineError != null) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      inlineError!,
+                                      style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
                                   const SizedBox(height: 8),
                                   FilledButton(
-                                    onPressed: busy ? null : (resetting ? reset : submit),
-                                    child: Text(busy ? 'Please wait...' : (resetting ? 'Save new password' : 'Sign in')),
+                                    onPressed: busy
+                                        ? null
+                                        : () {
+                                            if (resetting) {
+                                              reset();
+                                            } else {
+                                              submit();
+                                            }
+                                          },
+                                    child: busy
+                                        ? const SizedBox(
+                                            height: 22,
+                                            width: 22,
+                                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                          )
+                                        : Text(resetting ? 'Save new password' : 'Sign in'),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextButton(
+                                    onPressed: busy ? null : () => context.go('/portal'),
+                                    child: const Text('Choose a different portal'),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                        ],
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -232,7 +323,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 }
 
 class _LoginBackdrop extends StatelessWidget {
-  const _LoginBackdrop();
+  const _LoginBackdrop({this.school = false});
+
+  final bool school;
 
   @override
   Widget build(BuildContext context) {
