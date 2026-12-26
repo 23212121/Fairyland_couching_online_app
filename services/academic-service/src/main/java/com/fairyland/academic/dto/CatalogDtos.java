@@ -124,4 +124,17 @@ public final class CatalogDtos {
       Instant enrolledAt,
       Instant expiresAt,
       String status) {}
+
+  public record PortalLessonRow(
+      UUID id,
+      String title,
+      String courseTitle,
+      String chapterTitle,
+      String subjectTitle,
+      String className,
+      String sectionName,
+      String fileName,
+      String contentType,
+      Instant createdAt,
+      String status) {}
 }

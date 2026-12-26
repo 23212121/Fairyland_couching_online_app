@@ -16,6 +16,7 @@ import com.fairyland.academic.dto.CatalogDtos.CreateCatalogCourseRequest;
 import com.fairyland.academic.dto.CatalogDtos.CreateLessonRequest;
 import com.fairyland.academic.dto.CatalogDtos.LessonView;
 import com.fairyland.academic.dto.CatalogDtos.PlayView;
+import com.fairyland.academic.dto.CatalogDtos.PortalLessonRow;
 import com.fairyland.academic.dto.CatalogDtos.ProgressRequest;
 import com.fairyland.academic.dto.CatalogDtos.PurchaseRow;
 import com.fairyland.academic.dto.CatalogDtos.SubjectView;
@@ -144,6 +145,52 @@ public class CatalogService {
         .filter(course -> matchesExplore(course, needle))
         .map(course -> card(user, course))
         .toList();
+  }
+
+  public List<PortalLessonRow> portalLessons(AuthenticatedUser user) {
+    AccessGuard.requireCoachingAccess(user);
+    List<Course> visible;
+    if (user.role() == Role.STUDENT) {
+      visible = courses.findByPublishedTrueOrderByStartAtAsc().stream()
+          .filter(course -> course.getCatalogSubjectId() != null)
+          .filter(course -> course.getApprovalStatus() == null || "APPROVED".equalsIgnoreCase(course.getApprovalStatus()))
+          .toList();
+    } else {
+      visible = staffCourses(user);
+    }
+    List<PortalLessonRow> rows = new ArrayList<>();
+    for (Course course : visible) {
+      boolean entitled = entitled(user, course);
+      if (user.role() == Role.STUDENT && !entitled && !hasPreviewLesson(course.getId())) {
+        continue;
+      }
+      String subjectTitle = course.getCatalogSubjectId() == null
+          ? course.getTitle()
+          : subjects.findById(course.getCatalogSubjectId()).map(CatalogSubject::getTitle).orElse(course.getTitle());
+      Map<UUID, String> chapterTitles = chapters.findByCourseIdOrderBySortOrderAsc(course.getId()).stream()
+          .collect(Collectors.toMap(CourseChapter::getId, CourseChapter::getTitle, (a, b) -> a));
+      for (CourseLesson lesson : lessons.findByCourseIdOrderBySequenceNoAsc(course.getId())) {
+        if (!visibleLesson(user, lesson, entitled)) {
+          continue;
+        }
+        String chapterTitle = lesson.getChapterId() == null
+            ? "Course videos"
+            : chapterTitles.getOrDefault(lesson.getChapterId(), "Course videos");
+        rows.add(new PortalLessonRow(
+            lesson.getId(),
+            lesson.getTitle(),
+            course.getTitle(),
+            chapterTitle,
+            subjectTitle,
+            course.getClassName(),
+            course.getSectionName(),
+            lessonFileName(lesson),
+            "UPLOAD".equalsIgnoreCase(lesson.getSourceType()) ? "video/mp4" : "text/uri-list",
+            lesson.getCreatedAt(),
+            lesson.getStatus() == null ? "published" : lesson.getStatus().toLowerCase(Locale.ROOT)));
+      }
+    }
+    return rows;
   }
 
   public List<CatalogCourseCard> myLearning(AuthenticatedUser user) {
@@ -625,6 +672,20 @@ public class CatalogService {
   private boolean entitled(AuthenticatedUser user, Course course) {
     AccessState state = access.stateFor(user, course);
     return state == AccessState.ACTIVE || user.role().isAdmin();
+  }
+
+  private boolean hasPreviewLesson(UUID courseId) {
+    return lessons.findByCourseIdOrderBySequenceNoAsc(courseId).stream()
+        .anyMatch(lesson -> lesson.isPreview() && "PUBLISHED".equals(lesson.getStatus()));
+  }
+
+  private static String lessonFileName(CourseLesson lesson) {
+    String key = lesson.getObjectKey();
+    if (key == null || key.isBlank()) {
+      return lesson.getTitle();
+    }
+    int slash = Math.max(key.lastIndexOf('/'), key.lastIndexOf('\\'));
+    return slash >= 0 && slash < key.length() - 1 ? key.substring(slash + 1) : key;
   }
 
   private boolean visibleLesson(AuthenticatedUser user, CourseLesson lesson, boolean entitled) {

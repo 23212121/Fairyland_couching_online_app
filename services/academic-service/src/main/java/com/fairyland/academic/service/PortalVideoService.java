@@ -11,6 +11,7 @@ import com.fairyland.academic.dto.AcademicDtos.PortalUploadMenuResponse;
 import com.fairyland.academic.dto.AcademicDtos.PortalVideoResponse;
 import com.fairyland.academic.dto.AcademicDtos.VideoGroupResponse;
 import com.fairyland.academic.dto.AcademicDtos.VideoLinkResponse;
+import com.fairyland.academic.dto.CatalogDtos.PortalLessonRow;
 import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
 import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
@@ -44,6 +45,7 @@ public class PortalVideoService {
   private final MenuService menus;
   private final MaterialService materials;
   private final ClassCatalogService catalog;
+  private final CatalogService catalogCourses;
   private final SchoolGradeClassRepository classes;
   private final SchoolGradeSectionRepository sections;
   private final SchoolGradeSubjectRepository subjects;
@@ -55,6 +57,7 @@ public class PortalVideoService {
       MenuService menus,
       MaterialService materials,
       ClassCatalogService catalog,
+      CatalogService catalogCourses,
       SchoolGradeClassRepository classes,
       SchoolGradeSectionRepository sections,
       SchoolGradeSubjectRepository subjects,
@@ -64,6 +67,7 @@ public class PortalVideoService {
     this.menus = menus;
     this.materials = materials;
     this.catalog = catalog;
+    this.catalogCourses = catalogCourses;
     this.classes = classes;
     this.sections = sections;
     this.subjects = subjects;
@@ -81,9 +85,10 @@ public class PortalVideoService {
     AccessGuard.requireCoachingAccess(user);
     Audience audience = audienceFor(user);
     List<PortalVideoResponse> rows = new ArrayList<>();
-    for (MenuFileResponse file : menus.videoLibrary()) {
-      PortalVideoResponse row = fromMenu(file);
-      if (visible(user, audience, row, file.description())) {
+    for (MenuFile file : menus.videoFiles()) {
+      MenuFileResponse view = toFileView(file);
+      PortalVideoResponse row = fromMenu(view);
+      if (visible(user, audience, row, file.getDescription(), file.getUploadedBy())) {
         rows.add(row);
       }
     }
@@ -107,6 +112,24 @@ public class PortalVideoService {
                 "published"));
       }
     }
+    for (PortalLessonRow lesson : catalogCourses.portalLessons(user)) {
+      String place = lesson.courseTitle() + " · " + lesson.chapterTitle();
+      rows.add(
+          new PortalVideoResponse(
+              "CATALOG",
+              lesson.id(),
+              lesson.title(),
+              place,
+              lesson.fileName(),
+              lesson.contentType(),
+              0,
+              lesson.createdAt(),
+              lesson.className(),
+              lesson.sectionName(),
+              lesson.subjectTitle(),
+              "all_students",
+              lesson.status()));
+    }
     rows.sort(
         Comparator.comparing(PortalVideoResponse::subjectName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
             .thenComparing(PortalVideoResponse::createdAt, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -119,7 +142,7 @@ public class PortalVideoService {
       return;
     }
     PortalVideoResponse row = fromMenu(toFileView(file));
-    if (!visible(user, audienceFor(user), row, file.getDescription())) {
+    if (!visible(user, audienceFor(user), row, file.getDescription(), file.getUploadedBy())) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This video is for students assigned to that subject");
     }
   }
@@ -186,9 +209,13 @@ public class PortalVideoService {
         meta.draft() ? "draft" : "published");
   }
 
-  private boolean visible(AuthenticatedUser user, Audience audience, PortalVideoResponse row, String description) {
+  private boolean visible(
+      AuthenticatedUser user, Audience audience, PortalVideoResponse row, String description, UUID uploadedBy) {
     VideoMeta meta = VideoMeta.parse(row.subtitle(), description);
     if (user.role().isAdmin()) {
+      return true;
+    }
+    if (user.role() == Role.TEACHER && uploadedBy != null && uploadedBy.equals(user.id())) {
       return true;
     }
     if (meta.draft()) {

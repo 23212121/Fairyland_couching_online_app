@@ -93,7 +93,11 @@ public class MenuService {
   }
 
   public List<MenuFileResponse> videoLibrary() {
-    return files.findByKindOrderByCreatedAtDesc("VIDEO").stream().map(MenuService::toFile).toList();
+    return videoFiles().stream().map(MenuService::toFile).toList();
+  }
+
+  public List<MenuFile> videoFiles() {
+    return files.findByKindOrderByCreatedAtDesc("VIDEO");
   }
 
   /** Shared folder for portal-wide video uploads (all roles can watch). */

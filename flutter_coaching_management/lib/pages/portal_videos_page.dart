@@ -64,6 +64,9 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
         'sizeBytes': row['sizeBytes'],
         'menuPath': row['subtitle'],
       });
+    } else if (source == 'CATALOG') {
+      if (!context.mounted) return;
+      context.push('/content/lesson/$id', extra: row['title']);
     } else {
       await openMaterialVideo(context, ref, {
         'id': id,
@@ -167,9 +170,9 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
                           leading: CircleAvatar(
                             backgroundColor: StudentCoachColors.header.withValues(alpha: 0.1),
                             child: Icon(
-                              row['source']?.toString().toUpperCase() == 'MENU'
-                                  ? Icons.video_library_outlined
-                                  : Icons.menu_book_outlined,
+                              row['source']?.toString().toUpperCase() == 'COURSE'
+                                  ? Icons.menu_book_outlined
+                                  : Icons.video_library_outlined,
                               color: StudentCoachColors.header,
                             ),
                           ),

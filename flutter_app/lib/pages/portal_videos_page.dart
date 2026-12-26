@@ -64,6 +64,9 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
         'sizeBytes': row['sizeBytes'],
         'menuPath': row['subtitle'],
       });
+    } else if (source == 'CATALOG') {
+      if (!context.mounted) return;
+      context.push('/content/lesson/$id', extra: row['title']);
     } else {
       await openMaterialVideo(context, ref, {
         'id': id,
