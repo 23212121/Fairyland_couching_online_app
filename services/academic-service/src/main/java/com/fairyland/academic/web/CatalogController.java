@@ -5,6 +5,8 @@ import com.fairyland.academic.dto.CatalogDtos.CatalogCourseCard;
 import com.fairyland.academic.dto.CatalogDtos.CatalogCourseDetail;
 import com.fairyland.academic.dto.CatalogDtos.CatalogStats;
 import com.fairyland.academic.dto.CatalogDtos.ChapterView;
+import com.fairyland.academic.dto.CatalogDtos.CourseSubjectView;
+import com.fairyland.academic.dto.CatalogDtos.SubjectManagementView;
 import com.fairyland.academic.dto.CatalogDtos.CreateCatalogCourseRequest;
 import com.fairyland.academic.dto.CatalogDtos.CreateLessonRequest;
 import com.fairyland.academic.dto.CatalogDtos.LessonView;
@@ -13,8 +15,11 @@ import com.fairyland.academic.dto.CatalogDtos.ProgressRequest;
 import com.fairyland.academic.dto.CatalogDtos.PurchaseRow;
 import com.fairyland.academic.dto.CatalogDtos.SubjectView;
 import com.fairyland.academic.dto.CatalogDtos.UpsertChapterRequest;
+import com.fairyland.academic.dto.CatalogDtos.UpsertCourseSubjectRequest;
 import com.fairyland.academic.dto.CatalogDtos.UpsertSubjectRequest;
+import com.fairyland.academic.dto.LiveClassScheduleDtos.ScheduleOptions;
 import com.fairyland.academic.service.CatalogService;
+import com.fairyland.academic.service.LiveClassSchedulingService;
 import com.fairyland.web.CurrentUsers;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -38,9 +43,16 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/catalog")
 public class CatalogController {
   private final CatalogService catalog;
+  private final LiveClassSchedulingService liveClassScheduling;
 
-  public CatalogController(CatalogService catalog) {
+  public CatalogController(CatalogService catalog, LiveClassSchedulingService liveClassScheduling) {
     this.catalog = catalog;
+    this.liveClassScheduling = liveClassScheduling;
+  }
+
+  @GetMapping("/live-class-options")
+  public ScheduleOptions liveClassOptions(HttpServletRequest request) {
+    return liveClassScheduling.options(CurrentUsers.require(request));
   }
 
   @GetMapping("/stats")
@@ -90,6 +102,45 @@ public class CatalogController {
   @PostMapping("/courses/{id}/approve")
   public CatalogCourseCard approve(@PathVariable UUID id, @RequestParam(defaultValue = "true") boolean approve, HttpServletRequest request) {
     return catalog.approve(CurrentUsers.require(request), id, approve);
+  }
+
+  @GetMapping("/course-subjects")
+  public List<SubjectManagementView> managedSubjects(HttpServletRequest request) {
+    return catalog.listManagedSubjects(CurrentUsers.require(request));
+  }
+
+  @GetMapping("/course-subjects/{id}")
+  public SubjectManagementView managedSubject(@PathVariable UUID id, HttpServletRequest request) {
+    return catalog.getManagedSubject(CurrentUsers.require(request), id);
+  }
+
+  @GetMapping("/courses/{id}/subjects")
+  public List<CourseSubjectView> courseSubjects(@PathVariable UUID id, HttpServletRequest request) {
+    return catalog.listCourseSubjects(CurrentUsers.require(request), id);
+  }
+
+  @PostMapping("/courses/{id}/subjects")
+  public CourseSubjectView addCourseSubject(
+      @PathVariable UUID id, @Valid @RequestBody UpsertCourseSubjectRequest body, HttpServletRequest request) {
+    return catalog.addCourseSubject(CurrentUsers.require(request), id, body);
+  }
+
+  @PutMapping("/course-subjects/{id}")
+  public CourseSubjectView updateCourseSubject(
+      @PathVariable UUID id, @Valid @RequestBody UpsertCourseSubjectRequest body, HttpServletRequest request) {
+    return catalog.updateCourseSubject(CurrentUsers.require(request), id, body);
+  }
+
+  @PostMapping("/course-subjects/{id}/image")
+  public SubjectManagementView uploadCourseSubjectImage(
+      @PathVariable UUID id, @RequestPart("image") MultipartFile image, HttpServletRequest request) {
+    return catalog.attachSubjectImage(CurrentUsers.require(request), id, image);
+  }
+
+  @DeleteMapping("/course-subjects/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteCourseSubject(@PathVariable UUID id, HttpServletRequest request) {
+    catalog.deleteCourseSubject(CurrentUsers.require(request), id);
   }
 
   @PostMapping("/courses/{id}/chapters")

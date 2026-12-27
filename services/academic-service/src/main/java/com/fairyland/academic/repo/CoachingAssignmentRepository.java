@@ -13,6 +13,10 @@ public interface CoachingAssignmentRepository extends JpaRepository<CoachingAssi
 
   List<CoachingAssignment> findBySectionIdInOrderByDueAtAsc(Collection<UUID> sectionIds);
 
+  List<CoachingAssignment> findByCourseIdInOrderByDueAtAsc(Collection<UUID> courseIds);
+
+  List<CoachingAssignment> findByCourseIdOrderByDueAtAsc(UUID courseId);
+
   List<CoachingAssignment> findByClassIdInOrderByDueAtAsc(Collection<UUID> classIds);
 
   List<CoachingAssignment> findAllByOrderByCreatedAtDesc();

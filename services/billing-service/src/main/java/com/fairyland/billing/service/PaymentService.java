@@ -127,21 +127,31 @@ public class PaymentService {
     }
     CourseQuote quote = requirePayableQuote(student, courseId, planId);
     Payment existing = openPayment(student.id(), courseId, "RAZORPAY");
-    if (existing != null && existing.getRazorpayOrderId() != null) {
+    long paise = quote.amountInr().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    boolean sameQuote = existing != null
+        && existing.getRazorpayOrderId() != null
+        && existing.getAmountPaise() == paise
+        && ((quote.planId() == null && existing.getPlanId() == null)
+            || (quote.planId() != null && quote.planId().equals(existing.getPlanId())));
+    if (sameQuote) {
       if (existing.getRazorpayQrId() == null && existing.getRazorpayQrUrl() == null) {
         attachQr(existing, quote);
         payments.save(existing);
       }
       return toOrder(existing, quote.title());
     }
-    long paise = quote.amountInr().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
     Payment payment = existing == null ? newPayment(student, quote, "RAZORPAY") : existing;
     payment.setAmountInr(quote.amountInr());
     payment.setAmountPaise(paise);
+    payment.setPlanId(quote.planId());
+    payment.setPlanName(quote.planName());
+    payment.setValidityDays(quote.validityDays());
     payment.setStatus(PaymentStatus.PENDING);
     payments.save(payment);
     String orderId = createRazorpayOrder(paise, payment.getReferenceCode());
     payment.setRazorpayOrderId(orderId);
+    payment.setRazorpayQrId(null);
+    payment.setRazorpayQrUrl(null);
     attachQr(payment, quote);
     payments.save(payment);
     return toOrder(payment, quote.title());

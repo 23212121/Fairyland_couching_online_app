@@ -298,16 +298,8 @@ class _TeacherOnboardPageState extends ConsumerState<TeacherOnboardPage> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/home');
-            }
-          },
-        ),
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: const Text('Teachers'),
         actions: [
           PopupMenuButton<String>(

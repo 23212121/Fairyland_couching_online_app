@@ -224,8 +224,8 @@ class _StudentManagementPageState extends ConsumerState<StudentManagementPage> {
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: Scrollbar(
         controller: scrollCtrl,
-        thumbVisibility: true,
-        trackVisibility: true,
+        thumbVisibility: appUseDesktopScrollbar(context),
+        trackVisibility: appUseDesktopScrollbar(context),
         interactive: true,
         child: ListView(
           controller: scrollCtrl,

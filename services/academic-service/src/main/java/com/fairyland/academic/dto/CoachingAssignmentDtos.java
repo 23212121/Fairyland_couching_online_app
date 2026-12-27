@@ -12,13 +12,16 @@ public final class CoachingAssignmentDtos {
   public record CreateRequest(
       @NotBlank String title,
       String instructions,
-      @NotNull UUID classId,
+      UUID classId,
       UUID sectionId,
       UUID subjectId,
       UUID teacherId,
       Integer maxMarks,
       Integer passMarks,
-      Instant dueAt) {}
+      Instant dueAt,
+      UUID courseId,
+      UUID catalogSubjectId,
+      UUID chapterId) {}
 
   public record SubmitRequest(String answerText) {}
 
@@ -36,6 +39,9 @@ public final class CoachingAssignmentDtos {
       String batchName,
       UUID subjectId,
       String subjectName,
+      UUID courseId,
+      String courseTitle,
+      UUID catalogSubjectId,
       UUID teacherId,
       String teacherName,
       int maxMarks,
@@ -57,7 +63,9 @@ public final class CoachingAssignmentDtos {
       String thumbnailFileName,
       String thumbnailUrl,
       String myAnswerPdfFileName,
-      String myAnswerPdfUrl) {}
+      String myAnswerPdfUrl,
+      UUID chapterId,
+      String chapterTitle) {}
 
   public record SubmissionView(
       UUID id,
@@ -80,6 +88,7 @@ public final class CoachingAssignmentDtos {
       String title,
       String batchName,
       String subjectName,
+      String courseTitle,
       String teacherName,
       String studentName,
       UUID studentUserId,

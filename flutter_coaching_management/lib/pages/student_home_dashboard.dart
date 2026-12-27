@@ -8,6 +8,7 @@ import '../session.dart';
 import '../theme/student_coach_theme.dart';
 import '../widgets.dart';
 import 'catalog/student_course_cards.dart';
+import 'catalog/student_course_status_tiles.dart';
 
 export '../theme/student_coach_theme.dart';
 
@@ -36,15 +37,15 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   Map<String, dynamic>? continueVideo;
   List<Map<String, dynamic>> openQuizzes = [];
   String? classLabel;
-  List<Map<String, dynamic>> myBatches = [];
   int liveClassesToday = 0;
+  int liveNowCount = 0;
   int assignmentsPending = 0;
   int testsUpcoming = 0;
-  int lessonsCompleted = 0;
   String testAverageLabel = '—';
   bool loading = true;
   String? error;
-  final exploreSearch = TextEditingController();
+  bool routeWasCurrent = true;
+  final courseSearch = TextEditingController();
 
   @override
   void initState() {
@@ -52,23 +53,45 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
     load();
   }
 
+  void _reloadWhenVisible() {
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!isCurrent) {
+      routeWasCurrent = false;
+      return;
+    }
+    if (!routeWasCurrent) {
+      routeWasCurrent = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) load();
+      });
+    }
+  }
+
   @override
   void dispose() {
-    exploreSearch.dispose();
+    courseSearch.dispose();
     super.dispose();
   }
 
-  List<Map<String, dynamic>> get _exploreVisible {
-    final needle = exploreSearch.text.trim().toLowerCase();
-    if (needle.isEmpty) return catalogExplore;
-    return catalogExplore.where((course) {
-      bool hit(dynamic value) => (value?.toString() ?? '').toLowerCase().contains(needle);
-      return hit(course['title']) ||
-          hit(course['catalogSubjectTitle']) ||
-          hit(course['teacherName']) ||
-          hit(course['description']);
-    }).toList();
+  String get _searchNeedle => courseSearch.text.trim().toLowerCase();
+
+  bool _courseMatches(Map<String, dynamic> course) {
+    final needle = _searchNeedle;
+    if (needle.isEmpty) return true;
+    bool hit(dynamic value) => (value?.toString() ?? '').toLowerCase().contains(needle);
+    return hit(course['title']) ||
+        hit(course['catalogSubjectTitle']) ||
+        hit(course['subjectTitle']) ||
+        hit(course['className']) ||
+        hit(course['teacherName']) ||
+        hit(course['description']);
   }
+
+  List<Map<String, dynamic>> get _purchasedVisible => catalogPurchased.where(_courseMatches).toList();
+
+  List<Map<String, dynamic>> get _exploreVisible => catalogExplore.where(_courseMatches).toList();
+
+  List<Map<String, dynamic>> _subjectsVisible(List<Map<String, dynamic>> rows) => rows.where(_courseMatches).toList();
 
   Future<void> load() async {
     setState(() {
@@ -106,10 +129,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       Map<String, dynamic> coaching = {};
       try {
         coaching = await api.coachingHome();
-      } catch (_) {}
-      List<Map<String, dynamic>> batchRows = [];
-      try {
-        batchRows = await api.myClassCatalogBatches();
       } catch (_) {}
       final classes = [
         ...await _loadLiveClasses(api),
@@ -201,9 +220,11 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
 
       if (!mounted) return;
       setState(() {
-        myBatches = batchRows;
         courses = enrolled;
-        catalogPurchased = catalogMine;
+        catalogPurchased = [
+          for (final course in catalogMine)
+            if (course['enrolled'] == true || course['access'] == 'ACTIVE' || course['access'] == 'NOT_STARTED' || course['free'] == true) course,
+        ];
         catalogExplore = catalogShop;
         purchased = purchasedRows;
         freeSubjects = freeRows;
@@ -211,14 +232,17 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         expired = expiredRows;
         subjects = assignedSubjects;
         classLabel = place.isEmpty ? null : place;
-        subjectVideos = videos;
+        subjectVideos = [
+          for (final video in videos)
+            if (video['preview'] != true || video['entitled'] == true) video,
+        ];
         highlightClass = featured;
-        continueVideo = videos.isEmpty ? null : videos.first;
+        continueVideo = subjectVideos.isEmpty ? null : subjectVideos.first;
         openQuizzes = openQuiz.take(3).toList();
         liveClassesToday = todayCount;
+        liveNowCount = liveNow.length;
         assignmentsPending = pending;
         testsUpcoming = upcomingTests;
-        lessonsCompleted = videos.length;
         testAverageLabel = scored == 0 ? '—' : '${(scoreSum / scored).round()}%';
         loading = false;
       });
@@ -331,6 +355,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final name = session.fullName?.trim().isNotEmpty == true ? session.fullName!.split(' ').first : 'Student';
+    _reloadWhenVisible();
 
     if (loading && courses.isEmpty && highlightClass == null) {
       return const Center(child: CircularProgressIndicator(color: StudentCoachColors.header));
@@ -340,6 +365,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       color: StudentCoachColors.header,
       onRefresh: load,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: CoachLayout.pagePadding(context),
         children: [
           if (error != null)
@@ -348,49 +374,76 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
               child: Text(error!, style: const TextStyle(color: AppColors.error)),
             ),
           _WelcomeBanner(greeting: _greeting(), name: name, classLabel: classLabel),
+          const SizedBox(height: 16),
+          TextField(
+            controller: courseSearch,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Search courses by name, subject, class or teacher',
+              filled: true,
+              fillColor: Colors.white,
+              suffixIcon: courseSearch.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        courseSearch.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.close),
+                    ),
+              border: const OutlineInputBorder(borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(14))),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 20),
           Text('My Courses', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
           const SizedBox(height: 12),
+          StudentCourseStatusTiles(
+            liveClassValue: liveNowCount > 0 ? 'Live' : '$liveClassesToday',
+            liveClassLabel: liveNowCount > 0 ? 'Live class now' : 'Live Classes',
+            assignmentValue: '$assignmentsPending',
+            testValue: testsUpcoming > 0 ? '$testsUpcoming' : testAverageLabel,
+            coursePercent: averageCoursePercent(catalogPurchased),
+            onLiveClasses: widget.onLiveClasses,
+            onAssignments: () => context.push('/coaching/assignments'),
+            onTests: _openTests,
+            onCoursePercent: () => context.push('/content/learning'),
+          ),
+          const SizedBox(height: 16),
           if (catalogPurchased.isEmpty)
             _EmptyPanel(
               message: 'No purchased courses yet. Explore courses below to buy one.',
               action: 'Explore courses',
               onAction: () => context.push('/content/explore'),
             )
+          else if (_purchasedVisible.isEmpty)
+            const Text('No purchased courses match this search.', style: TextStyle(color: Color(0xFF64748B)))
           else
-            for (final course in catalogPurchased)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: PurchasedCourseCard(course: course),
-              ),
-          const SizedBox(height: 8),
+            CourseGrid(
+              children: [
+                for (final course in _purchasedVisible) PurchasedCourseCard(course: course),
+              ],
+            ),
+          const SizedBox(height: 16),
           Text('Explore Other Courses', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           const Text('Search and purchase additional courses', style: TextStyle(color: Color(0xFF64748B))),
           const SizedBox(height: 12),
-          TextField(
-            controller: exploreSearch,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Search by course, subject, class or teacher',
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(14))),
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
           if (_exploreVisible.isEmpty)
-            const Text('No more courses to buy right now.', style: TextStyle(color: Color(0xFF64748B)))
+            Text(
+              _searchNeedle.isEmpty ? 'No more courses to buy right now.' : 'No courses match this search.',
+              style: const TextStyle(color: Color(0xFF64748B)),
+            )
           else
-            for (final course in _exploreVisible.take(6))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: ExploreCourseCard(course: course),
-              ),
-          if (_exploreVisible.length > 6)
+            CourseGrid(
+              children: [
+                for (final course in _exploreVisible) ExploreCourseCard(course: course),
+              ],
+            ),
+          if (_exploreVisible.length > CoachLayout.courseColumns(context) * 2)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
@@ -398,49 +451,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
                 child: const Text('See all courses'),
               ),
             ),
-          if (myBatches.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _MyBatchesStrip(batches: myBatches),
-          ],
-          const SizedBox(height: 16),
-          GridView.count(
-            crossAxisCount: CoachLayout.statColumns(context),
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: CoachLayout.statAspect(context),
-            children: [
-              _StatTile(
-                icon: Icons.menu_book_outlined,
-                iconBg: StudentCoachColors.courseBlue,
-                value: '${purchased.isNotEmpty ? purchased.length : courses.length}',
-                label: 'My Courses',
-                onTap: _openVideos,
-              ),
-              _StatTile(
-                icon: Icons.play_circle_outline,
-                iconBg: StudentCoachColors.statLive,
-                value: '$lessonsCompleted',
-                label: 'Lessons',
-                onTap: _openVideos,
-              ),
-              _StatTile(
-                icon: Icons.insights_outlined,
-                iconBg: StudentCoachColors.statTests,
-                value: testAverageLabel,
-                label: 'Test Average',
-                onTap: _openTests,
-              ),
-              _StatTile(
-                icon: Icons.videocam_outlined,
-                iconBg: StudentCoachColors.join,
-                value: '$liveClassesToday',
-                label: 'Upcoming Classes',
-                onTap: widget.onLiveClasses,
-              ),
-            ],
-          ),
           if (continueVideo != null) ...[
             const SizedBox(height: 24),
             _SectionHeader(title: 'Continue Learning', onViewAll: _openVideos),
@@ -495,10 +505,10 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
           ],
           const SizedBox(height: 24),
           _SubjectLibraryBlock(
-            purchased: purchased,
-            freeSubjects: freeSubjects,
-            explore: explore,
-            expired: expired,
+            purchased: _subjectsVisible(purchased),
+            freeSubjects: _subjectsVisible(freeSubjects),
+            explore: _subjectsVisible(explore),
+            expired: _subjectsVisible(expired),
           ),
           const SizedBox(height: 24),
           _SectionHeader(
@@ -584,11 +594,13 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
                   },
           ),
           const SizedBox(height: 12),
-          if (courses.isEmpty)
+          if (courses.where(_courseMatches).isEmpty)
             _EmptyPanel(
-              message: subjects.isEmpty
-                  ? 'No class or course assigned yet'
-                  : 'Your class subjects are listed above. Course packs show here if you enroll.',
+              message: _searchNeedle.isEmpty
+                  ? (subjects.isEmpty
+                      ? 'No class or course assigned yet'
+                      : 'Your class subjects are listed above. Course packs show here if you enroll.')
+                  : 'No assigned courses match this search.',
               action: 'Open videos',
               onAction: _openVideos,
             )
@@ -597,12 +609,15 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
               height: 168,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: courses.length,
+                itemCount: courses.where(_courseMatches).length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, index) => _CourseStripCard(
-                  course: courses[index],
-                  palette: _coursePalette(index),
-                ),
+                itemBuilder: (context, index) {
+                  final visible = courses.where(_courseMatches).toList();
+                  return _CourseStripCard(
+                    course: visible[index],
+                    palette: _coursePalette(index),
+                  );
+                },
               ),
             ),
         ],
@@ -678,66 +693,6 @@ class _WelcomeBanner extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.icon,
-    required this.iconBg,
-    required this.value,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color iconBg;
-  final String value;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [StudentCoachColors.cardShadow],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        color: Colors.white,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: iconBg.withValues(alpha: 0.15), shape: BoxShape.circle),
-                  child: Icon(icon, color: iconBg, size: 22),
-                ),
-                const SizedBox(height: 8),
-                FittedBox(
-                  child: Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: const Color(0xFF1E293B))),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: const Color(0xFF64748B), height: 1.2),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -898,7 +853,7 @@ class _CourseStripCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.push('/course/${course['id']}'),
+        onTap: () => context.push('/content/course/${course['id']}'),
         child: SizedBox(
           width: 132,
           child: Padding(
@@ -1009,7 +964,7 @@ class _SubjectLibraryBlock extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => context.push('/course/${course['id']}'),
+                      onTap: () => context.push('/content/course/${course['id']}'),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Row(
@@ -1080,81 +1035,6 @@ class _EmptyPanel extends StatelessWidget {
   }
 }
 
-class _MyBatchesStrip extends StatelessWidget {
-  const _MyBatchesStrip({required this.batches});
-
-  final List<Map<String, dynamic>> batches;
-
-  String _label(Map<String, dynamic> b) {
-    final d = b['displayName']?.toString();
-    if (d != null && d.isNotEmpty) return d;
-    return b['name']?.toString() ?? 'Batch';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFE2E8F0))),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.groups_outlined, color: StudentCoachColors.header),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('My batches (${batches.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                ),
-                TextButton(onPressed: () => context.push('/coaching/batches'), child: const Text('View all')),
-              ],
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 108,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: batches.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, i) {
-                  final b = batches[i];
-                  final schedule = [
-                    b['scheduleSummary'],
-                    b['scheduleDays'],
-                  ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
-                  return Container(
-                    width: 220,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_label(b), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text(b['className']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                        if (schedule.isNotEmpty)
-                          Text(schedule, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                        const Spacer(),
-                        Text('${b['subjectCount'] ?? 0} subjects', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: StudentCoachColors.header)),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _StudentCoursesListPage extends StatelessWidget {
   const _StudentCoursesListPage({required this.courses});
 
@@ -1164,6 +1044,12 @@ class _StudentCoursesListPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         title: const Text('My Courses'),
         backgroundColor: StudentCoachColors.header,
         foregroundColor: Colors.white,
@@ -1182,7 +1068,7 @@ class _StudentCoursesListPage extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.pop(context);
-                context.push('/course/${course['id']}');
+                context.push('/content/course/${course['id']}');
               },
             ),
           );

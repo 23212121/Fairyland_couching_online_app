@@ -20,6 +20,10 @@ List<Map<String, dynamic>> catalogChapters(Map<String, dynamic> detail) {
   return (detail['chapters'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
 }
 
+List<Map<String, dynamic>> catalogCourseSubjects(Map<String, dynamic> detail) {
+  return (detail['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+}
+
 List<Map<String, dynamic>> catalogLooseLessons(Map<String, dynamic> detail) {
   return (detail['ungroupedLessons'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
 }

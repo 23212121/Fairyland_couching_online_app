@@ -31,9 +31,42 @@ public final class CatalogDtos {
       Boolean free,
       String bannerUrl,
       String teacherDisplayName,
-      Boolean publish) {}
+      Boolean publish,
+      List<UUID> teacherIds) {}
 
-  public record UpsertChapterRequest(@NotBlank String title, String description) {}
+  public record UpsertCourseSubjectRequest(
+      @NotBlank String title,
+      String description,
+      String imageUrl,
+      Integer sortOrder,
+      Boolean active,
+      String code) {}
+
+  public record CourseSubjectView(
+      UUID id,
+      UUID courseId,
+      String title,
+      String description,
+      String imageUrl,
+      int sortOrder,
+      boolean active,
+      List<ChapterView> chapters,
+      String code) {}
+
+  public record SubjectManagementView(
+      UUID id,
+      UUID courseId,
+      String courseTitle,
+      String title,
+      String code,
+      String description,
+      String imageUrl,
+      int sortOrder,
+      boolean active,
+      int chapterCount) {}
+
+  public record UpsertChapterRequest(
+      @NotBlank String title, String description, UUID subjectId, Integer sortOrder, Boolean active) {}
 
   public record CreateLessonRequest(
       UUID chapterId,
@@ -75,7 +108,9 @@ public final class CatalogDtos {
       String description,
       int sortOrder,
       int videoCount,
-      List<LessonView> lessons) {}
+      List<LessonView> lessons,
+      UUID subjectId,
+      boolean active) {}
 
   public record CatalogCourseCard(
       UUID id,
@@ -95,7 +130,8 @@ public final class CatalogDtos {
       boolean enrolled,
       boolean free,
       String access,
-      int progressPercent) {}
+      int progressPercent,
+      int completedVideos) {}
 
   public record CatalogCourseDetail(
       CatalogCourseCard card,
@@ -105,7 +141,8 @@ public final class CatalogDtos {
       boolean entitled,
       int completedVideos,
       UUID continueLessonId,
-      String continueLessonTitle) {}
+      String continueLessonTitle,
+      List<CourseSubjectView> subjects) {}
 
   public record PlayView(String playUrl, String sourceType, String title, boolean entitled, Integer durationSeconds) {}
 
@@ -136,5 +173,7 @@ public final class CatalogDtos {
       String fileName,
       String contentType,
       Instant createdAt,
-      String status) {}
+      String status,
+      boolean preview,
+      boolean entitled) {}
 }

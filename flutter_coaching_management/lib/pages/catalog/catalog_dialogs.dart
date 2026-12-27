@@ -68,12 +68,17 @@ Future<Map<String, dynamic>?> showCreateCatalogCourseDialog(
   final title = TextEditingController();
   final description = TextEditingController();
   final price = TextEditingController(text: '499');
-  final teacher = TextEditingController();
   final banner = TextEditingController();
   String selected = subjectId ?? subjects.first['id']?.toString() ?? '';
   int validity = 400;
   bool free = false;
   bool publish = true;
+  List<Map<String, dynamic>> teachers = [];
+  Set<String> selectedTeacherIds = {};
+  try {
+    teachers = await ref.read(apiProvider).users(role: 'TEACHER');
+  } catch (_) {}
+  if (!context.mounted) return null;
   final created = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -99,7 +104,11 @@ Future<Map<String, dynamic>?> showCreateCatalogCourseDialog(
                 const AppFormFieldGap(),
                 AppTextField(label: 'Description', controller: description, prefixIconData: Icons.notes_outlined, maxLines: 3),
                 const AppFormFieldGap(),
-                AppTextField(label: 'Teacher display name', controller: teacher, prefixIconData: Icons.person_outline),
+                TeacherMultiSelect(
+                  teachers: teachers,
+                  selectedIds: selectedTeacherIds,
+                  onChanged: (ids) => setLocal(() => selectedTeacherIds = ids),
+                ),
                 const AppFormFieldGap(),
                 AppTextField(label: 'Banner image URL', controller: banner, prefixIconData: Icons.image_outlined),
                 const AppFormFieldGap(),
@@ -146,7 +155,7 @@ Future<Map<String, dynamic>?> showCreateCatalogCourseDialog(
       'validityDays': validity,
       'free': free,
       'bannerUrl': banner.text.trim().isEmpty ? null : banner.text.trim(),
-      'teacherDisplayName': teacher.text.trim().isEmpty ? null : teacher.text.trim(),
+      'teacherIds': selectedTeacherIds.toList(),
       'publish': publish,
     });
     if (context.mounted) showMessage(context, course['approvalStatus'] == 'PENDING' ? 'Course submitted for admin approval' : 'Course created');
@@ -157,19 +166,19 @@ Future<Map<String, dynamic>?> showCreateCatalogCourseDialog(
   }
 }
 
-Future<bool> showAddChapterDialog(BuildContext context, WidgetRef ref, String courseId) async {
+Future<bool> showAddCourseSubjectDialog(BuildContext context, WidgetRef ref, String courseId) async {
   final title = TextEditingController();
   final description = TextEditingController();
   final saved = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Add chapter'),
+      title: const Text('Add subject'),
       content: SizedBox(
         width: 420,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppTextField(label: 'Chapter title', controller: title, prefixIconData: Icons.folder_outlined),
+            AppTextField(label: 'Subject name', controller: title, prefixIconData: Icons.menu_book_outlined),
             const AppFormFieldGap(),
             AppTextField(label: 'Description', controller: description, prefixIconData: Icons.notes_outlined),
           ],
@@ -183,7 +192,70 @@ Future<bool> showAddChapterDialog(BuildContext context, WidgetRef ref, String co
   );
   if (saved != true || title.text.trim().isEmpty) return false;
   try {
-    await ref.read(apiProvider).addCatalogChapter(courseId, title.text.trim(), description: description.text.trim());
+    await ref.read(apiProvider).addCatalogCourseSubject(courseId, {
+      'title': title.text.trim(),
+      'description': description.text.trim(),
+    });
+    if (context.mounted) showMessage(context, 'Subject added');
+    return true;
+  } catch (err) {
+    if (context.mounted) showMessage(context, errorText(err));
+    return false;
+  }
+}
+
+Future<bool> showAddChapterDialog(
+  BuildContext context,
+  WidgetRef ref,
+  String courseId, {
+  List<Map<String, dynamic>> subjects = const [],
+}) async {
+  final title = TextEditingController();
+  final description = TextEditingController();
+  String? subjectId = subjects.isEmpty ? null : subjects.first['id']?.toString();
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setLocal) => AlertDialog(
+        title: const Text('Add chapter'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (subjects.isNotEmpty) ...[
+                AppDropdownField<String>(
+                  label: 'Subject',
+                  value: subjectId,
+                  items: [
+                    for (final subject in subjects)
+                      DropdownMenuItem(value: subject['id']?.toString(), child: Text(subject['title']?.toString() ?? 'Subject')),
+                  ],
+                  onChanged: (value) => setLocal(() => subjectId = value),
+                ),
+                const AppFormFieldGap(),
+              ],
+              AppTextField(label: 'Chapter title', controller: title, prefixIconData: Icons.folder_outlined),
+              const AppFormFieldGap(),
+              AppTextField(label: 'Description', controller: description, prefixIconData: Icons.notes_outlined),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
+        ],
+      ),
+    ),
+  );
+  if (saved != true || title.text.trim().isEmpty) return false;
+  try {
+    await ref.read(apiProvider).addCatalogChapter(
+          courseId,
+          title.text.trim(),
+          description: description.text.trim(),
+          subjectId: subjectId,
+        );
     if (context.mounted) showMessage(context, 'Chapter added');
     return true;
   } catch (err) {

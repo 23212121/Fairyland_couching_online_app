@@ -124,6 +124,8 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
     return "/".equals(path)
         || "/health".equals(path)
         || "/api/auth/login".equals(path)
+        || "/api/auth/student/login".equals(path)
+        || "/api/auth/student/register".equals(path)
         || "/api/auth/refresh".equals(path)
         || "/api/auth/logout".equals(path)
         || "/api/auth/reset-password".equals(path)

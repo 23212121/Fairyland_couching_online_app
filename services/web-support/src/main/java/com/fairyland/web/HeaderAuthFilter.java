@@ -29,6 +29,8 @@ public class HeaderAuthFilter extends OncePerRequestFilter {
     String path = request.getRequestURI();
     return "/health".equals(path)
         || "/api/auth/login".equals(path)
+        || "/api/auth/student/login".equals(path)
+        || "/api/auth/student/register".equals(path)
         || "/api/auth/refresh".equals(path)
         || "/api/auth/logout".equals(path)
         || "/api/auth/reset-password".equals(path)

@@ -198,16 +198,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                 children: [
                                   Center(child: FairylandLogo(height: CoachLayout.isPhone(context) ? 56 : 72)),
                                   const SizedBox(height: 8),
-                                  const Text(
-                                    'Welcome Back!',
+                                  Text(
+                                    _portal == AppPortal.school ? 'Welcome Back!' : 'Staff Login',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: AppColors.ink),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: AppColors.ink),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
                                     _portal == AppPortal.school
                                         ? 'School ERP — classes, attendance, fees, and campus operations.'
-                                        : 'Login to continue learning',
+                                        : 'Admin and Teacher sign in with phone or email',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(color: AppColors.ink.withValues(alpha: 0.78), fontSize: 15, height: 1.4),
                                   ),
@@ -315,15 +315,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   ),
                                   const SizedBox(height: 8),
                                   Text(
-                                    'Secure login for students and teachers',
+                                    'Secure login for Admin and Teacher accounts',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(color: AppColors.ink.withValues(alpha: 0.65), fontSize: 12),
                                   ),
                                   TextButton(
-                                    onPressed: busy
-                                        ? null
-                                        : () => _message('Ask your institute to register your phone or email. Unregistered accounts cannot sign in.'),
-                                    child: const Text('Need an account? Contact your institute'),
+                                    onPressed: busy ? null : () => context.go('/login'),
+                                    child: const Text('Student login or registration'),
                                   ),
                                   const SizedBox(height: 8),
                                   TextButton(

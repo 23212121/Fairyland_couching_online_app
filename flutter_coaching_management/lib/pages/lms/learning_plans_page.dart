@@ -132,6 +132,8 @@ class _LearningPlansPageState extends ConsumerState<LearningPlansPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: const Text('Learning plans'),
         actions: [
           IconButton(onPressed: createPlan, icon: const Icon(Icons.add)),

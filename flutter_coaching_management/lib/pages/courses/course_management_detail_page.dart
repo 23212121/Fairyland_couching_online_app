@@ -77,6 +77,7 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
               : RefreshIndicator(
                   onRefresh: load,
                   child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(20),
                     children: [
                       _hero(context),
@@ -128,13 +129,7 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
                 children: [
                   Text(o['title']?.toString() ?? '', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: CoachLayout.courseContentMaxHeight),
-                    child: SingleChildScrollView(
-                      physics: const ClampingScrollPhysics(),
-                      child: Text(o['description']?.toString() ?? '', style: const TextStyle(color: Color(0xFF64748B))),
-                    ),
-                  ),
+                  Text(o['description']?.toString() ?? '', style: const TextStyle(color: Color(0xFF64748B))),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 12,
@@ -293,16 +288,10 @@ class _CourseManagementDetailPageState extends ConsumerState<CourseManagementDet
         if (open)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: CoachLayout.courseContentMaxHeight),
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: Column(
-                  children: [
-                    for (var i = 0; i < videos.length; i++) _videoRow(videos[i], i + 1),
-                  ],
-                ),
-              ),
+            child: Column(
+              children: [
+                for (var i = 0; i < videos.length; i++) _videoRow(videos[i], i + 1),
+              ],
             ),
           ),
         const Divider(height: 1),

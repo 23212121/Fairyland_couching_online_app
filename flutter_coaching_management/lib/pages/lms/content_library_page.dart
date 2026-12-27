@@ -57,6 +57,8 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: const Text('Content library'),
         actions: [
           AdaptiveToolbarAction(

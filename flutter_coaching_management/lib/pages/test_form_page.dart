@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../api.dart';
-import '../format.dart';
-import '../session.dart';
 import '../widgets.dart';
 import 'assessment/inline_question_builder.dart';
 import 'assessment/question_draft.dart';
@@ -21,9 +19,7 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
   static const _cardBorder = Color(0xFFE2E8F0);
   static const _navy = Color(0xFF1A2B48);
 
-  final name = TextEditingController(text: 'Mathematics Unit Test');
   final description = TextEditingController();
-  final chapterTopic = TextEditingController();
   final studentInstructions = TextEditingController(text: 'Read each question carefully before submitting your answers.');
   final passingMarks = TextEditingController(text: '20');
   final totalMarksTarget = TextEditingController(text: '50');
@@ -32,11 +28,10 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
 
   List<Map<String, dynamic>> courses = [];
   List<Map<String, dynamic>> subjects = [];
-  List<Map<String, dynamic>> classes = [];
+  List<Map<String, dynamic>> chapters = [];
   String? courseId;
   String? subjectId;
-  String? parentMenuId;
-  String? menuId;
+  String? chapterId;
   String testType = 'Unit Test';
   String _draftDifficulty = 'Medium';
   String _resultVisibility = 'after_review';
@@ -63,9 +58,7 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
 
   @override
   void dispose() {
-    name.dispose();
     description.dispose();
-    chapterTopic.dispose();
     studentInstructions.dispose();
     passingMarks.dispose();
     totalMarksTarget.dispose();
@@ -81,21 +74,28 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
   Future<void> load() async {
     try {
       final api = ref.read(apiProvider);
-      final role = ref.read(sessionProvider).role;
-      final loadedCourses = isAdmin(role) ? await api.courses() : await api.myCourses();
-      final loadedClasses = await api.menuOptions();
+      final options = await api.liveClassScheduleOptions();
       Map<String, dynamic>? existing;
       if (widget.testId != null) existing = await api.test(widget.testId!);
       if (!mounted) return;
       setState(() {
-        courses = loadedCourses;
-        classes = loadedClasses;
-        courseId = existing?['courseId']?.toString() ?? (loadedCourses.isEmpty ? null : loadedCourses.first['id'].toString());
-        menuId = existing?['menuId']?.toString();
+        courses = [
+          for (final item in options['courses'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        subjects = [
+          for (final item in options['subjects'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        chapters = [
+          for (final item in options['chapters'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        courseId = existing?['courseId']?.toString() ?? (courses.isEmpty ? null : courses.first['id']?.toString());
+        subjectId = existing?['subjectId']?.toString();
         _publishedStatus = existing?['status']?.toString();
       });
-      _syncParentFromMenuId();
-      if (courseId != null) await loadSubjects(courseId!);
+      _syncCourseSubjectChapter();
       if (existing != null) fill(existing);
       if (mounted) setState(() => loading = false);
     } catch (err) {
@@ -105,32 +105,51 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     }
   }
 
-  void _syncParentFromMenuId() {
-    if (menuId == null) return;
-    final item = _menuById(menuId);
-    if (item == null) return;
-    final parent = item['parentId']?.toString();
-    if (parent != null && parent.isNotEmpty) {
-      parentMenuId = parent;
-    } else {
-      parentMenuId = menuId;
-      final children = _sectionsFor(parentMenuId);
-      if (children.length == 1) menuId = children.first['id'].toString();
-    }
+  List<Map<String, dynamic>> get subjectsForCourse {
+    if (courseId == null || courseId!.isEmpty) return const [];
+    return subjects.where((subject) => subject['courseId']?.toString() == courseId).toList();
   }
 
-  Future<void> loadSubjects(String id) async {
-    final course = await ref.read(apiProvider).course(id);
-    final loaded = (course['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-    if (!mounted) return;
+  List<Map<String, dynamic>> get chaptersForSubject {
+    if (subjectId == null || subjectId!.isEmpty) return const [];
+    return chapters.where((chapter) => chapter['subjectId']?.toString() == subjectId).toList();
+  }
+
+  void _syncCourseSubjectChapter() {
     setState(() {
-      subjects = loaded;
-      subjectId = loaded.any((item) => item['id'].toString() == subjectId) ? subjectId : (loaded.isEmpty ? null : loaded.first['id'].toString());
+      if (courseId != null && !courses.any((course) => course['id']?.toString() == courseId)) {
+        courseId = courses.isEmpty ? null : courses.first['id']?.toString();
+      }
+      final matchingSubjects = subjectsForCourse;
+      if (subjectId == null || subjectId!.isEmpty || !matchingSubjects.any((subject) => subject['id']?.toString() == subjectId)) {
+        subjectId = matchingSubjects.isEmpty ? null : matchingSubjects.first['id']?.toString();
+      }
+      final matchingChapters = chaptersForSubject;
+      if (chapterId == null || chapterId!.isEmpty || !matchingChapters.any((chapter) => chapter['id']?.toString() == chapterId)) {
+        chapterId = matchingChapters.isEmpty ? null : matchingChapters.first['id']?.toString();
+      }
     });
   }
 
+  String _chapterTitle() {
+    for (final chapter in chaptersForSubject) {
+      if (chapter['id']?.toString() == chapterId) {
+        return chapter['title']?.toString().trim() ?? '';
+      }
+    }
+    return '';
+  }
+
+  String _courseTitle() {
+    for (final course in courses) {
+      if (course['id']?.toString() == courseId) {
+        return course['title']?.toString() ?? 'Course';
+      }
+    }
+    return 'Course';
+  }
+
   void fill(Map<String, dynamic> test) {
-    name.text = test['name']?.toString() ?? '';
     description.text = test['description']?.toString() ?? '';
     passingMarks.text = test['passingMarks']?.toString() ?? '20';
     totalMarksTarget.text = test['totalMarks']?.toString() ?? totalMarksTarget.text;
@@ -142,9 +161,16 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     _resultVisibility = showAnswers ? 'after_review' : 'manual';
     start = DateTime.tryParse(test['startAt']?.toString() ?? '')?.toLocal() ?? start;
     end = DateTime.tryParse(test['endAt']?.toString() ?? '')?.toLocal() ?? end;
+    courseId = test['courseId']?.toString() ?? courseId;
     subjectId = test['subjectId']?.toString();
-    menuId = test['menuId']?.toString();
-    _syncParentFromMenuId();
+    final existingName = test['name']?.toString() ?? '';
+    for (final chapter in chaptersForSubject) {
+      if (chapter['title']?.toString() == existingName) {
+        chapterId = chapter['id']?.toString();
+        break;
+      }
+    }
+    _syncCourseSubjectChapter();
     for (final question in questions) {
       question.dispose();
     }
@@ -158,67 +184,10 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     }
   }
 
-  Map<String, dynamic>? _menuById(String? id) {
-    if (id == null) return null;
-    for (final item in classes) {
-      if (item['id'].toString() == id) return item;
-    }
-    return null;
-  }
-
-  String _className() {
-    final item = _menuById(menuId) ?? _menuById(parentMenuId);
-    if (item == null) return '';
-    return item['pathLabel']?.toString() ?? item['name']?.toString() ?? '';
-  }
-
-  String _sectionLabel() {
-    final item = _menuById(menuId);
-    if (item == null) return '—';
-    final parent = item['parentId']?.toString();
-    if (parent != null && parent.isNotEmpty) return item['name']?.toString() ?? '—';
-    return 'All sections';
-  }
-
-  List<Map<String, dynamic>> _menuTree() {
-    final byParent = <String, List<Map<String, dynamic>>>{};
-    for (final item in classes) {
-      final parent = item['parentId']?.toString() ?? '';
-      byParent.putIfAbsent(parent, () => []).add(item);
-    }
-    for (final rows in byParent.values) {
-      rows.sort((a, b) => (a['name'] ?? '').toString().toLowerCase().compareTo((b['name'] ?? '').toString().toLowerCase()));
-    }
-    final ordered = <Map<String, dynamic>>[];
-    void walk(String parentId) {
-      for (final item in byParent[parentId] ?? const []) {
-        ordered.add(item);
-        walk(item['id'].toString());
-      }
-    }
-    walk('');
-    return ordered;
-  }
-
-  List<Map<String, dynamic>> _classOptions() {
-    final tree = _menuTree();
-    final roots = tree.where((i) {
-      final depth = (i['depth'] as num?)?.toInt() ?? 0;
-      final parent = i['parentId']?.toString() ?? '';
-      return depth == 0 || parent.isEmpty;
-    }).toList();
-    return roots.isEmpty ? tree : roots;
-  }
-
-  List<Map<String, dynamic>> _sectionsFor(String? classId) {
-    if (classId == null) return const [];
-    return _menuTree().where((i) => i['parentId']?.toString() == classId).toList();
-  }
-
   String _composeDescription() {
     final parts = <String>[];
     parts.add('Test type: $testType');
-    if (chapterTopic.text.trim().isNotEmpty) parts.add('Chapter / topic: ${chapterTopic.text.trim()}');
+    if (_chapterTitle().isNotEmpty) parts.add('Chapter / topic: ${_chapterTitle()}');
     if (description.text.trim().isNotEmpty) parts.add(description.text.trim());
     if (studentInstructions.text.trim().isNotEmpty) {
       parts.add('Student instructions:\n${studentInstructions.text.trim()}');
@@ -229,12 +198,11 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
   bool get _showCorrectAnswers => _resultVisibility == 'immediate' || _resultVisibility == 'after_review';
 
   Map<String, dynamic> payload(bool publish) {
-    final resolvedMenu = menuId ?? parentMenuId;
     return {
       'subjectId': subjectId,
-      'menuId': resolvedMenu,
-      'className': _className(),
-      'name': name.text.trim(),
+      'menuId': courseId,
+      'className': _courseTitle(),
+      'name': _chapterTitle(),
       'description': _composeDescription(),
       if (passingMarks.text.trim().isNotEmpty) 'passingMarks': num.parse(passingMarks.text.trim()),
       'durationMinutes': int.parse(duration.text.trim()),
@@ -279,13 +247,12 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
   }
 
   Future<void> save(bool publish) async {
-    final resolvedMenu = menuId ?? parentMenuId;
-    if (subjectId == null || resolvedMenu == null) {
-      showMessage(context, 'Choose class, section, and subject.');
+    if (courseId == null || subjectId == null) {
+      showMessage(context, 'Choose a course and subject.');
       return;
     }
-    if (name.text.trim().isEmpty) {
-      showMessage(context, 'Enter a test title.');
+    if (chapterId == null || _chapterTitle().isEmpty) {
+      showMessage(context, 'Choose a chapter title.');
       return;
     }
     if (publish) {
@@ -375,7 +342,7 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(name.text.trim(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              Text(_chapterTitle().isEmpty ? 'Test' : _chapterTitle(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
               const SizedBox(height: 8),
               Text(_composeDescription()),
               const SizedBox(height: 12),
@@ -401,13 +368,13 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     }
 
     var subjectTitle = 'Subject';
-    for (final s in subjects) {
+    for (final s in subjectsForCourse) {
       if (s['id'].toString() == subjectId) {
         subjectTitle = s['title']?.toString() ?? subjectTitle;
         break;
       }
     }
-    final classLabel = _menuById(parentMenuId)?['name']?.toString() ?? _className();
+    final classLabel = _courseTitle();
     final publishBlocker = _publishBlocker();
 
     return Scaffold(
@@ -621,15 +588,50 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
           );
         }
 
-        final classOptions = _classOptions();
-        final sectionOptions = _sectionsFor(parentMenuId);
-
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppTextField(label: 'Test title', controller: name, isRequired: true, prefixIconData: Icons.edit_note_outlined),
+            row2children([
+              AppDropdownField<String>(
+                label: 'Course',
+                value: courses.any((item) => item['id']?.toString() == courseId) ? courseId : null,
+                isRequired: true,
+                prefixIconData: Icons.school_outlined,
+                items: [for (final course in courses) DropdownMenuItem(value: course['id']?.toString(), child: Text(course['title']?.toString() ?? 'Course'))],
+                onChanged: saving
+                    ? null
+                    : (value) {
+                        courseId = value;
+                        subjectId = null;
+                        chapterId = null;
+                        _syncCourseSubjectChapter();
+                      },
+              ),
+              AppDropdownField<String>(
+                label: 'Subject',
+                value: subjectsForCourse.any((item) => item['id']?.toString() == subjectId) ? subjectId : null,
+                isRequired: true,
+                prefixIconData: Icons.subject_outlined,
+                items: [for (final subject in subjectsForCourse) DropdownMenuItem(value: subject['id']?.toString(), child: Text(subject['title']?.toString() ?? 'Subject'))],
+                onChanged: saving
+                    ? null
+                    : (value) {
+                        subjectId = value;
+                        chapterId = null;
+                        _syncCourseSubjectChapter();
+                      },
+              ),
+            ]),
             const AppFormFieldGap(),
             row2children([
+              AppDropdownField<String>(
+                label: 'Chapter title',
+                value: chaptersForSubject.any((item) => item['id']?.toString() == chapterId) ? chapterId : null,
+                isRequired: true,
+                prefixIconData: Icons.menu_book_outlined,
+                items: [for (final chapter in chaptersForSubject) DropdownMenuItem(value: chapter['id']?.toString(), child: Text(chapter['title']?.toString() ?? 'Chapter'))],
+                onChanged: saving || chaptersForSubject.isEmpty ? null : (value) => setState(() => chapterId = value),
+              ),
               AppDropdownField<String>(
                 label: 'Test type',
                 value: testType,
@@ -642,59 +644,7 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
                 ],
                 onChanged: saving ? null : (v) => setState(() => testType = v ?? testType),
               ),
-              AppDropdownField<String>(
-                label: 'Subject',
-                value: subjects.any((item) => item['id'].toString() == subjectId) ? subjectId : null,
-                isRequired: true,
-                prefixIconData: Icons.subject_outlined,
-                items: [for (final subject in subjects) DropdownMenuItem(value: subject['id'].toString(), child: Text(subject['title']?.toString() ?? 'Subject'))],
-                onChanged: saving ? null : (value) => setState(() => subjectId = value),
-              ),
             ]),
-            const AppFormFieldGap(),
-            if (classOptions.isEmpty)
-              const EmptyView(title: 'No class yet', detail: 'Create a class under Study menus so students can see this test.')
-            else
-              row2children([
-                AppDropdownField<String>(
-                  label: 'Class',
-                  value: classOptions.any((item) => item['id'].toString() == parentMenuId) ? parentMenuId : null,
-                  isRequired: true,
-                  prefixIconData: Icons.class_outlined,
-                  items: [
-                    for (final item in classOptions)
-                      DropdownMenuItem(value: item['id'].toString(), child: Text(item['pathLabel']?.toString() ?? item['name']?.toString() ?? 'Class')),
-                  ],
-                  onChanged: saving
-                      ? null
-                      : (value) => setState(() {
-                            parentMenuId = value;
-                            final secs = _sectionsFor(value);
-                            menuId = secs.isEmpty ? value : secs.first['id'].toString();
-                          }),
-                ),
-                if (sectionOptions.isEmpty)
-                  const InputDecorator(
-                    decoration: InputDecoration(labelText: 'Section', border: OutlineInputBorder()),
-                    child: Text('—'),
-                  )
-                else
-                  AppDropdownField<String>(
-                    label: 'Section',
-                    value: sectionOptions.any((item) => item['id'].toString() == menuId) ? menuId : null,
-                    isRequired: true,
-                    items: [for (final item in sectionOptions) DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? 'Section'))],
-                    onChanged: saving ? null : (value) => setState(() => menuId = value),
-                  ),
-              ]),
-            const AppFormFieldGap(),
-            AppTextField(
-              label: 'Chapter / topic',
-              controller: chapterTopic,
-              hintText: 'e.g. Algebra, Linear Equations',
-              helperText: 'Optional — helps students understand which syllabus is covered.',
-              prefixIconData: Icons.menu_book_outlined,
-            ),
             const AppFormFieldGap(),
             AppTextField(
               label: 'Test description',
@@ -704,24 +654,6 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
               hintText: 'Enter the purpose or description of this test…',
               prefixIconData: Icons.notes_outlined,
             ),
-            if (!wide) ...[
-              const AppFormFieldGap(),
-              AppDropdownField<String>(
-                label: 'Course',
-                value: courseId,
-                prefixIconData: Icons.school_outlined,
-                items: [for (final course in courses) DropdownMenuItem(value: course['id'].toString(), child: Text(course['title']?.toString() ?? 'Course'))],
-                onChanged: saving
-                    ? null
-                    : (value) {
-                        setState(() {
-                          courseId = value;
-                          subjectId = null;
-                        });
-                        if (value != null) loadSubjects(value);
-                      },
-              ),
-            ],
           ],
         );
       },
@@ -929,8 +861,8 @@ class _TestFormPageState extends ConsumerState<TestFormPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _summaryLine('Test', name.text.trim().isEmpty ? '—' : name.text.trim()),
-        _summaryLine('Target class', '$classLabel • ${_sectionLabel()}'),
+        _summaryLine('Test', _chapterTitle().isEmpty ? '—' : _chapterTitle()),
+        _summaryLine('Course', classLabel),
         _summaryLine('Subject / type', '$subjectTitle / $testType'),
         _summaryLine('Question marks', '${totalMarks()} / ${totalMarksTarget.text.trim().isEmpty ? '—' : totalMarksTarget.text}'),
         _summaryLine('Passing marks', passingMarks.text.trim().isEmpty ? '—' : passingMarks.text.trim()),

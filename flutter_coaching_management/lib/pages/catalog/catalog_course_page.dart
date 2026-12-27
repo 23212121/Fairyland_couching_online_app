@@ -57,6 +57,83 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
 
   bool get entitled => detail?['entitled'] == true;
 
+  List<Map<String, dynamic>> _studentLessons(List<Map<String, dynamic>> lessons) {
+    final role = ref.read(sessionProvider).role;
+    final manage = isAdmin(role) || role == 'TEACHER';
+    if (manage || entitled) return lessons;
+    return [
+      for (final lesson in lessons)
+        if (lesson['preview'] == true && lesson['locked'] != true) lesson,
+    ];
+  }
+
+  List<Map<String, dynamic>> _visibleChapters() {
+    return [
+      for (final chapter in catalogChapters(detail ?? {}))
+        if (_studentLessons(catalogLessonsOf(chapter)).isNotEmpty || (isAdmin(ref.read(sessionProvider).role) || ref.read(sessionProvider).role == 'TEACHER'))
+          {
+            ...chapter,
+            'lessons': _studentLessons(catalogLessonsOf(chapter)),
+            'videoCount': _studentLessons(catalogLessonsOf(chapter)).length,
+          },
+    ];
+  }
+
+  List<Map<String, dynamic>> _visibleChaptersFor(String? subjectId) {
+    return [
+      for (final chapter in _visibleChapters())
+        if (subjectId == null || chapter['subjectId']?.toString() == subjectId) chapter,
+    ];
+  }
+
+  Widget _chapterBlock(Map<String, dynamic> chapter, bool manage) {
+    return _ChapterBlock(
+      chapter: chapter,
+      manage: manage,
+      onPlay: playLesson,
+      onAddVideo: manage
+          ? () async {
+              if (await showAddLessonDialog(
+                context,
+                ref,
+                courseId: widget.courseId,
+                chapterId: chapter['id']?.toString(),
+                chapters: catalogChapters(detail!),
+              )) {
+                await load();
+              }
+            }
+          : null,
+      onBulk: manage
+          ? () async {
+              if (await showBulkLessonsDialog(context, ref, courseId: widget.courseId, chapterId: chapter['id']?.toString())) {
+                await load();
+              }
+            }
+          : null,
+      onDeleteLesson: manage
+          ? (id) async {
+              try {
+                await ref.read(apiProvider).deleteCatalogLesson(id);
+                await load();
+              } catch (err) {
+                if (mounted) showMessage(context, errorText(err));
+              }
+            }
+          : null,
+    );
+  }
+
+  List<Map<String, dynamic>> _visibleLooseLessons() => _studentLessons(catalogLooseLessons(detail ?? {}));
+
+  int _visibleVideoCount() {
+    var count = _visibleLooseLessons().length;
+    for (final chapter in _visibleChapters()) {
+      count += catalogLessonsOf(chapter).length;
+    }
+    return count;
+  }
+
   Future<void> buy() async {
     try {
       if (card['free'] == true) {
@@ -75,12 +152,18 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
     }
   }
 
-  void playLesson(Map<String, dynamic> lesson) {
+  Future<void> playLesson(Map<String, dynamic> lesson) async {
     if (lesson['locked'] == true) {
       showMessage(context, 'Buy this course to watch the lecture');
       return;
     }
-    context.push('/content/lesson/${lesson['id']}', extra: lesson['title']?.toString());
+    await context.push('/content/lesson/${lesson['id']}', extra: lesson['title']?.toString());
+    if (mounted) await load();
+  }
+
+  Future<void> openLesson(String lessonId, String? title) async {
+    await context.push('/content/lesson/$lessonId', extra: title);
+    if (mounted) await load();
   }
 
   @override
@@ -105,149 +188,140 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
           ? const Center(child: CircularProgressIndicator())
           : error != null
               ? EmptyView(title: error!)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Material(
-                      color: StudentCoachColors.pageBg,
-                      child: Padding(
-                        padding: CoachLayout.pagePadding(context).copyWith(bottom: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+              : RefreshIndicator(
+                  onRefresh: load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: CoachLayout.pagePadding(context),
+                    children: [
+                      _Header(
+                        card: card,
+                        entitled: entitled,
+                        manage: manage,
+                        visibleVideoCount: _visibleVideoCount(),
+                        onBuy: buy,
+                        onContinue: () async {
+                          final lessonId = detail?['continueLessonId']?.toString();
+                          if (lessonId != null && lessonId.isNotEmpty) {
+                            await openLesson(lessonId, detail?['continueLessonTitle']?.toString());
+                            return;
+                          }
+                          final chapters = catalogChapters(detail ?? {});
+                          for (final chapter in chapters) {
+                            final lessons = catalogLessonsOf(chapter);
+                            if (lessons.isNotEmpty) {
+                              await playLesson(lessons.first);
+                              return;
+                            }
+                          }
+                        },
+                        onApprove: () async {
+                          try {
+                            await ref.read(apiProvider).approveCatalogCourse(widget.courseId);
+                            if (!mounted) return;
+                            showMessage(context, 'Course published');
+                            await load();
+                          } catch (err) {
+                            if (mounted) showMessage(context, errorText(err));
+                          }
+                        },
+                        admin: isAdmin(role),
+                      ),
+                      const SizedBox(height: 12),
+                      if (entitled && detail?['continueLessonId'] != null)
+                        _ContinueCard(
+                          title: detail?['continueLessonTitle']?.toString() ?? 'Continue',
+                          onResume: () => openLesson(detail!['continueLessonId'].toString(), detail?['continueLessonTitle']?.toString()),
+                        ),
+                      if (manage) ...[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
-                            _Header(
-                              card: card,
-                              entitled: entitled,
-                              manage: manage,
-                              onBuy: buy,
-                              onContinue: () {
-                                final lessonId = detail?['continueLessonId']?.toString();
-                                if (lessonId != null && lessonId.isNotEmpty) {
-                                  context.push('/content/lesson/$lessonId', extra: detail?['continueLessonTitle']);
-                                  return;
-                                }
-                                final chapters = catalogChapters(detail ?? {});
-                                for (final chapter in chapters) {
-                                  final lessons = catalogLessonsOf(chapter);
-                                  if (lessons.isNotEmpty) {
-                                    playLesson(lessons.first);
-                                    return;
-                                  }
+                            if (isAdmin(role))
+                              FilledButton.tonalIcon(
+                                onPressed: () async {
+                                  await context.push('/coaching/manage-subjects/new?courseId=${widget.courseId}');
+                                  if (mounted) await load();
+                                },
+                                icon: const Icon(Icons.menu_book_outlined),
+                                label: const Text('Add subject'),
+                              ),
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                if (await showAddChapterDialog(
+                                  context,
+                                  ref,
+                                  widget.courseId,
+                                  subjects: [
+                                    for (final subject in catalogCourseSubjects(detail ?? {}))
+                                      if (subject['active'] != false) subject,
+                                  ],
+                                )) {
+                                  await load();
                                 }
                               },
-                              onApprove: () async {
-                              try {
-                                await ref.read(apiProvider).approveCatalogCourse(widget.courseId);
-                                if (!mounted) return;
-                                showMessage(context, 'Course published');
-                                await load();
-                              } catch (err) {
-                                if (mounted) showMessage(context, errorText(err));
-                              }
-                            }, admin: isAdmin(role)),
-                            const SizedBox(height: 12),
-                            if (entitled && detail?['continueLessonId'] != null)
-                              _ContinueCard(
-                                title: detail?['continueLessonTitle']?.toString() ?? 'Continue',
-                                onResume: () => context.push('/content/lesson/${detail!['continueLessonId']}', extra: detail?['continueLessonTitle']),
-                              ),
-                            if (manage) ...[
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  FilledButton.tonalIcon(
-                                    onPressed: () async {
-                                      if (await showAddChapterDialog(context, ref, widget.courseId)) await load();
-                                    },
-                                    icon: const Icon(Icons.create_new_folder_outlined),
-                                    label: const Text('Add chapter'),
-                                  ),
-                                  FilledButton.tonalIcon(
-                                    onPressed: () async {
-                                      if (await showAddLessonDialog(context, ref, courseId: widget.courseId, chapters: catalogChapters(detail!))) {
-                                        await load();
-                                      }
-                                    },
-                                    icon: const Icon(Icons.video_call_outlined),
-                                    label: const Text('Add video'),
-                                  ),
-                                  FilledButton.tonalIcon(
-                                    onPressed: () async {
-                                      if (await showBulkLessonsDialog(context, ref, courseId: widget.courseId)) await load();
-                                    },
-                                    icon: const Icon(Icons.library_add_outlined),
-                                    label: const Text('Bulk videos'),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                            ],
+                              icon: const Icon(Icons.create_new_folder_outlined),
+                              label: const Text('Add chapter'),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                if (await showAddLessonDialog(context, ref, courseId: widget.courseId, chapters: catalogChapters(detail!))) {
+                                  await load();
+                                }
+                              },
+                              icon: const Icon(Icons.video_call_outlined),
+                              label: const Text('Add video'),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () async {
+                                if (await showBulkLessonsDialog(context, ref, courseId: widget.courseId)) await load();
+                              },
+                              icon: const Icon(Icons.library_add_outlined),
+                              label: const Text('Bulk videos'),
+                            ),
                           ],
                         ),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: load,
-                        child: ListView(
-                          padding: CoachLayout.pagePadding(context).copyWith(top: 12),
-                          children: [
-                            for (final chapter in catalogChapters(detail!))
-                              _ChapterBlock(
-                                chapter: chapter,
-                                manage: manage,
-                                onPlay: playLesson,
-                                onAddVideo: manage
-                                    ? () async {
-                                        if (await showAddLessonDialog(
-                                          context,
-                                          ref,
-                                          courseId: widget.courseId,
-                                          chapterId: chapter['id']?.toString(),
-                                          chapters: catalogChapters(detail!),
-                                        )) {
-                                          await load();
-                                        }
-                                      }
-                                    : null,
-                                onBulk: manage
-                                    ? () async {
-                                        if (await showBulkLessonsDialog(context, ref, courseId: widget.courseId, chapterId: chapter['id']?.toString())) {
-                                          await load();
-                                        }
-                                      }
-                                    : null,
-                                onDeleteLesson: manage
-                                    ? (id) async {
-                                        try {
-                                          await ref.read(apiProvider).deleteCatalogLesson(id);
-                                          await load();
-                                        } catch (err) {
-                                          if (mounted) showMessage(context, errorText(err));
-                                        }
-                                      }
-                                    : null,
-                              ),
-                            if (catalogLooseLessons(detail!).isNotEmpty)
-                              _ChapterBlock(
-                                chapter: {'title': 'Course videos', 'lessons': catalogLooseLessons(detail!), 'videoCount': catalogLooseLessons(detail!).length},
-                                manage: manage,
-                                onPlay: playLesson,
-                                onAddVideo: manage
-                                    ? () async {
-                                        if (await showAddLessonDialog(context, ref, courseId: widget.courseId, chapters: catalogChapters(detail!))) {
-                                          await load();
-                                        }
-                                      }
-                                    : null,
-                              ),
-                          ],
+                        const SizedBox(height: 8),
+                      ],
+                      if (!manage && !entitled)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'Free preview videos are listed below. Buy this course to unlock every paid lecture.',
+                            style: TextStyle(color: Color(0xFF64748B)),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
+                      if (catalogCourseSubjects(detail ?? {}).isNotEmpty)
+                        for (final subject in catalogCourseSubjects(detail ?? {})) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8, bottom: 8),
+                            child: Text(
+                              subject['title']?.toString() ?? 'Subject',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                            ),
+                          ),
+                          for (final chapter in _visibleChaptersFor(subject['id']?.toString()))
+                            _chapterBlock(chapter, manage),
+                        ]
+                      else
+                        for (final chapter in _visibleChapters())
+                          _chapterBlock(chapter, manage),
+                      if (_visibleLooseLessons().isNotEmpty)
+                        _ChapterBlock(
+                          chapter: {'title': 'Course videos', 'lessons': _visibleLooseLessons(), 'videoCount': _visibleLooseLessons().length},
+                          manage: manage,
+                          onPlay: playLesson,
+                          onAddVideo: manage
+                              ? () async {
+                                  if (await showAddLessonDialog(context, ref, courseId: widget.courseId, chapters: catalogChapters(detail!))) {
+                                    await load();
+                                  }
+                                }
+                              : null,
+                        ),
+                    ],
+                  ),
                 ),
     );
   }
@@ -258,6 +332,7 @@ class _Header extends StatelessWidget {
     required this.card,
     required this.entitled,
     required this.manage,
+    required this.visibleVideoCount,
     required this.onBuy,
     required this.onContinue,
     required this.onApprove,
@@ -267,6 +342,7 @@ class _Header extends StatelessWidget {
   final Map<String, dynamic> card;
   final bool entitled;
   final bool manage;
+  final int visibleVideoCount;
   final VoidCallback onBuy;
   final VoidCallback onContinue;
   final VoidCallback onApprove;
@@ -312,20 +388,16 @@ class _Header extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '${card['videoCount'] ?? 0} videos · ${card['chapterCount'] ?? 0} chapters · ${card['free'] == true ? 'Free' : money(card['priceInr'])}',
+              entitled || manage
+                  ? '${card['videoCount'] ?? visibleVideoCount} videos · ${card['chapterCount'] ?? 0} chapters · ${card['free'] == true ? 'Free' : money(card['priceInr'])}'
+                  : '$visibleVideoCount free video${visibleVideoCount == 1 ? '' : 's'} · buy to unlock all lectures · ${card['free'] == true ? 'Free' : money(card['priceInr'])}',
               style: const TextStyle(color: Color(0xFF64748B)),
             ),
             if (card['teacherName'] != null) Text('Teacher: ${card['teacherName']}', style: const TextStyle(color: Color(0xFF475569))),
             if (card['validityDays'] != null) Text('Validity: ${card['validityDays']} days from purchase', style: const TextStyle(color: Color(0xFF64748B), fontSize: 13)),
             if ((card['description'] ?? '').toString().isNotEmpty) ...[
               const SizedBox(height: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: CoachLayout.courseContentMaxHeight),
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: Text(card['description'].toString()),
-                ),
-              ),
+              Text(card['description'].toString()),
             ],
             const SizedBox(height: 12),
             if (admin && pending)
@@ -335,6 +407,18 @@ class _Header extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(20)),
                 child: const Text('Purchased', style: TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.w700, fontSize: 12)),
+              ),
+              const SizedBox(height: 12),
+              LinearProgressIndicator(
+                value: (((card['progressPercent'] as num?)?.toInt() ?? 0) / 100).clamp(0, 1),
+                minHeight: 8,
+                borderRadius: BorderRadius.circular(8),
+                backgroundColor: const Color(0xFFE2E8F0),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${card['progressPercent'] ?? 0}% complete · ${card['completedVideos'] ?? 0} of ${card['videoCount'] ?? 0} videos',
+                style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -422,18 +506,13 @@ class _ChapterBlock extends StatelessWidget {
           title: Text(chapter['title']?.toString() ?? 'Chapter', style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text('${chapter['videoCount'] ?? lessons.length} Videos'),
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: CoachLayout.courseContentMaxHeight),
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: Column(
-                  children: [
-                    for (final lesson in lessons)
-                      ListTile(
+            for (final lesson in lessons)
+              ListTile(
                 leading: Icon(lesson['locked'] == true ? Icons.lock_outline : Icons.play_circle_outline, color: lesson['preview'] == true ? const Color(0xFF15803D) : null),
                 title: Text(lesson['title']?.toString() ?? 'Video'),
                 subtitle: Text([
                   catalogDuration(lesson['durationSeconds']),
+                  if (lesson['sourceType']?.toString() == 'LINK') 'Link',
                   if (lesson['preview'] == true) 'Preview',
                   lesson['status']?.toString() ?? '',
                 ].where((part) => part.isNotEmpty).join(' · ')),
@@ -450,11 +529,7 @@ class _ChapterBlock extends StatelessWidget {
                       )
                     : Text(catalogDuration(lesson['durationSeconds']), style: const TextStyle(color: Color(0xFF64748B))),
                 onTap: () => onPlay(lesson),
-                      ),
-                  ],
-                ),
               ),
-            ),
             if (manage)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),

@@ -9,7 +9,9 @@ class Session extends ChangeNotifier {
   }
 
   static const _storage = FlutterSecureStorage();
-  String apiBase = kIsWeb ? 'http://localhost:9080' : 'http://10.0.2.2:9080';
+  String apiBase = kIsWeb || defaultTargetPlatform == TargetPlatform.iOS
+      ? 'http://localhost:9080'
+      : 'http://10.0.2.2:9080';
   String? accessToken;
   String? refreshToken;
   String? userId;

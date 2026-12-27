@@ -12,9 +12,12 @@ import com.fairyland.common.AccessState;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.client.ServiceClients.AcademicClient;
+import com.fairyland.common.client.ServiceClients.IdentityClient;
 import com.fairyland.common.dto.InternalDtos.AccessInfo;
+import com.fairyland.common.dto.InternalDtos.BatchInfo;
 import com.fairyland.common.dto.InternalDtos.CourseInfo;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
+import com.fairyland.common.dto.InternalDtos.UserInfo;
 import com.fairyland.common.events.DomainEvents.ClassNoticeEvent;
 import com.fairyland.common.messaging.EventPublisher;
 import com.fairyland.common.security.AccessGuard;
@@ -40,6 +43,7 @@ public class LiveClassroomService {
   private final LiveClassMessageRepository messages;
   private final LiveClassAttendanceRepository attendance;
   private final AcademicClient academic;
+  private final IdentityClient identity;
   private final EventPublisher events;
   private final Map<String, Long> lastMessageAt = new ConcurrentHashMap<>();
 
@@ -49,12 +53,14 @@ public class LiveClassroomService {
       LiveClassMessageRepository messages,
       LiveClassAttendanceRepository attendance,
       AcademicClient academic,
+      IdentityClient identity,
       EventPublisher events) {
     this.classes = classes;
     this.assigned = assigned;
     this.messages = messages;
     this.attendance = attendance;
     this.academic = academic;
+    this.identity = identity;
     this.events = events;
   }
 
@@ -83,6 +89,9 @@ public class LiveClassroomService {
       String sectionName,
       String subjectName,
       String courseTitle,
+      UUID catalogSubjectId,
+      UUID batchId,
+      String batchName,
       String status,
       String accessType,
       boolean recordingEnabled,
@@ -178,7 +187,7 @@ public class LiveClassroomService {
 
   @Transactional
   public ClassCard start(AuthenticatedUser user, UUID classId) {
-    LiveClass live = requireHost(user, classId);
+    LiveClass live = requireAssignedTeacher(user, classId);
     String status = effectiveStatus(live);
     if ("CANCELLED".equals(status) || "ENDED".equals(status)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This class cannot be started");
@@ -186,7 +195,7 @@ public class LiveClassroomService {
     live.setStatus("LIVE");
     live.setStartedAt(Instant.now());
     classes.save(live);
-    List<UUID> recipients = eligibleStudentIds(live);
+    List<UUID> recipients = noticeRecipients(live);
     SubjectInfo subject = academic.subject(live.getSubjectId());
     events.publish(
         "class.started",
@@ -241,7 +250,7 @@ public class LiveClassroomService {
     }
     live.setStatus("CANCELLED");
     classes.save(live);
-    List<UUID> recipients = eligibleStudentIds(live);
+    List<UUID> recipients = noticeRecipients(live);
     SubjectInfo subject = academic.subject(live.getSubjectId());
     events.publish(
         "class.cancelled",
@@ -462,13 +471,17 @@ public class LiveClassroomService {
     } catch (RuntimeException ignored) {
     }
     String status = effectiveStatus(live);
-    boolean host = user.id().equals(live.getTeacherId()) || user.role().isAdmin();
+    boolean assignedTeacher = user.id().equals(live.getTeacherId());
+    boolean host = assignedTeacher || user.role().isAdmin();
     boolean joinable = host
         ? !"CANCELLED".equals(status) && !"ENDED".equals(status)
         : eligible(user, live) && ("LIVE".equals(status) || "PAUSED".equals(status));
     int count = "SELECTED".equalsIgnoreCase(blank(live.getStudentSelection(), "ALL"))
         ? (int) assigned.countByLiveClassId(live.getId())
         : recipientCount(live);
+    String batchName = null;
+    String subjectName = subject == null ? null : subject.title();
+    String courseTitle = subject == null ? live.getClassName() : subject.courseTitle();
     return new ClassCard(
         live.getId(),
         live.getCourseId(),
@@ -479,11 +492,14 @@ public class LiveClassroomService {
         live.getStartAt(),
         live.getEndAt(),
         live.getTeacherId(),
-        host ? user.fullName() : "Teacher",
+        teacherName(live.getTeacherId()),
         live.getClassName(),
         live.getSectionName(),
-        subject == null ? null : subject.title(),
-        subject == null ? null : subject.courseTitle(),
+        subjectName,
+        courseTitle,
+        live.getCatalogSubjectId(),
+        live.getBatchId(),
+        batchName,
         status,
         blank(live.getAccessType(), "PAID"),
         Boolean.TRUE.equals(live.getRecordingEnabled()),
@@ -493,13 +509,12 @@ public class LiveClassroomService {
         host);
   }
 
+  public List<UUID> noticeRecipients(LiveClass live) {
+    return eligibleStudentIds(live);
+  }
+
   private int recipientCount(LiveClass live) {
-    try {
-      List<UUID> ids = academic.recipients(live.getCourseId());
-      return ids == null ? 0 : ids.size();
-    } catch (RuntimeException ex) {
-      return 0;
-    }
+    return eligibleStudentIds(live).size();
   }
 
   private List<UUID> eligibleStudentIds(LiveClass live) {
@@ -508,10 +523,32 @@ public class LiveClassroomService {
     }
     try {
       List<UUID> ids = academic.recipients(live.getCourseId());
-      return ids == null ? List.of() : ids;
+      if (ids == null) {
+        return List.of();
+      }
+      return ids;
     } catch (RuntimeException ex) {
       return List.of();
     }
+  }
+
+  private boolean studentInBatch(UUID studentId, UUID batchId) {
+    try {
+      return academic.studentBatchIds(studentId).contains(batchId);
+    } catch (RuntimeException ex) {
+      return false;
+    }
+  }
+
+  private String teacherName(UUID teacherId) {
+    try {
+      UserInfo teacher = identity.user(teacherId);
+      if (teacher != null && teacher.fullName() != null && !teacher.fullName().isBlank()) {
+        return teacher.fullName();
+      }
+    } catch (RuntimeException ignored) {
+    }
+    return "Teacher";
   }
 
   String effectiveStatus(LiveClass live) {
@@ -537,6 +574,14 @@ public class LiveClassroomService {
     LiveClass live = requireClass(classId);
     if (!(user.role().isAdmin() || user.id().equals(live.getTeacherId()))) {
       throw new ApiException(HttpStatus.FORBIDDEN, "Only the assigned teacher can manage this class");
+    }
+    return live;
+  }
+
+  private LiveClass requireAssignedTeacher(AuthenticatedUser user, UUID classId) {
+    LiveClass live = requireClass(classId);
+    if (!user.id().equals(live.getTeacherId())) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only the selected teacher can start this class");
     }
     return live;
   }

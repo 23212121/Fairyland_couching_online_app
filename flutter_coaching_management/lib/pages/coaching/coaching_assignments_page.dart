@@ -6,6 +6,7 @@ import '../../api.dart';
 import '../../format.dart';
 import '../../session.dart';
 import '../../theme/coach_layout.dart';
+import '../../widgets/fairyland_app_bar.dart';
 
 class CoachingAssignmentsPage extends ConsumerStatefulWidget {
   const CoachingAssignmentsPage({super.key, this.view});
@@ -141,6 +142,8 @@ class _CoachingAssignmentsPageState extends ConsumerState<CoachingAssignmentsPag
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: Text(title),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF0F172A),
@@ -169,9 +172,9 @@ class _CoachingAssignmentsPageState extends ConsumerState<CoachingAssignmentsPag
                   Text(
                     staff
                         ? (admin
-                            ? 'Manage and monitor assignments across batches, subjects and teachers.'
-                            : 'Assignments for your assigned batches and subjects.')
-                        : 'View assigned work, submit answers, and read marks.',
+                            ? 'Manage and monitor assignments across courses, subjects and teachers.'
+                            : 'Assignments for your assigned courses and subjects.')
+                        : 'Assignments for courses you have purchased.',
                     style: const TextStyle(color: Color(0xFF64748B)),
                   ),
                   const SizedBox(height: 16),
@@ -245,7 +248,7 @@ class _CoachingAssignmentsPageState extends ConsumerState<CoachingAssignmentsPag
       Text(admin ? 'All Assignments' : 'My Assignments', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
       const SizedBox(height: 12),
       if (assignments.isEmpty)
-        const _EmptyCard(message: 'No assignments yet. Create one and assign it to a batch.')
+        const _EmptyCard(message: 'No assignments yet. Create one and assign it to a course.')
       else
         for (final row in assignments) _StaffAssignmentCard(row: row, onOpen: _open),
     ];
@@ -342,7 +345,9 @@ class _StudentAssignmentCard extends StatelessWidget {
     final evaluated = status == 'EVALUATED';
     final submitted = status == 'SUBMITTED';
     final subject = row['subjectName']?.toString();
+    final course = row['courseTitle']?.toString();
     final title = [
+      if (course != null && course.isNotEmpty) course,
       if (subject != null && subject.isNotEmpty) subject,
       row['title']?.toString() ?? 'Assignment',
     ].join(' – ');
@@ -423,7 +428,7 @@ class _StaffAssignmentCard extends StatelessWidget {
           padding: const EdgeInsets.only(top: 6),
           child: Text(
             [
-              row['batchName'],
+              row['courseTitle'],
               row['subjectName'],
               row['teacherName'],
               'Due ${_dueLabel(row['dueAt'])}',
@@ -485,7 +490,7 @@ class _ResultCard extends StatelessWidget {
         subtitle: Text(
           [
             row['studentName'],
-            row['batchName'],
+            row['courseTitle'] ?? row['batchName'],
             row['subjectName'],
             row['feedback'],
           ].where((item) => item != null && item.toString().trim().isNotEmpty).join(' · '),

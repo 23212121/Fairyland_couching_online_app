@@ -38,7 +38,8 @@ public final class AcademicDtos {
       Integer lectureCount,
       String durationLabel,
       String teacherDisplayName,
-      UUID catalogSectionId) {}
+      UUID catalogSectionId,
+      List<UUID> assignedTeacherIds) {}
 
   public record PricingPlanRequest(
       String name,
@@ -136,7 +137,9 @@ public final class AcademicDtos {
       String sectionName,
       String subjectName,
       String visibility,
-      String status) {}
+      String status,
+      boolean preview,
+      boolean entitled) {}
 
   public record PortalUploadMenuResponse(UUID menuId, String menuName) {}
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'network_video_view.dart';
 import 'web_video_url.dart';
+import 'widgets/fairyland_video_frame.dart';
 
 /// Local file preview — no `dart:io`, safe on Flutter web.
 class LocalVideoPreviewPage extends StatefulWidget {
@@ -51,19 +52,23 @@ class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(widget.title),
+      ),
       body: Center(
         child: error != null
             ? Padding(padding: const EdgeInsets.all(24), child: Text(error!, textAlign: TextAlign.center))
             : kIsWeb && blobUrl != null
-                ? Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: buildNetworkVideoView(
-                        url: blobUrl!,
-                        onError: (message) => setState(() => error = message ?? 'Could not play preview'),
-                      ),
+                ? FairylandVideoFrame(
+                    builder: (_) => buildNetworkVideoView(
+                      url: blobUrl!,
+                      onError: (message) => setState(() => error = message ?? 'Could not play preview'),
                     ),
                   )
                 : Padding(

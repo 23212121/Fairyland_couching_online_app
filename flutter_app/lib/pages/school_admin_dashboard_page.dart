@@ -123,8 +123,8 @@ class _SchoolAdminDashboardPageState extends ConsumerState<SchoolAdminDashboardP
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: Scrollbar(
         controller: _scroll,
-        thumbVisibility: true,
-        trackVisibility: true,
+        thumbVisibility: appUseDesktopScrollbar(context),
+        trackVisibility: appUseDesktopScrollbar(context),
         interactive: true,
         child: ListView(
           controller: _scroll,

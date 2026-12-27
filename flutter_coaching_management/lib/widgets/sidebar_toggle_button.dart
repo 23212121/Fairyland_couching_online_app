@@ -18,9 +18,11 @@ class SidebarToggleButton extends StatelessWidget {
     return IconButton(
       tooltip: expanded ? 'Hide menu' : 'Show menu',
       onPressed: onPressed,
+      visualDensity: VisualDensity.compact,
       icon: Icon(
         expanded ? Icons.keyboard_double_arrow_left : Icons.keyboard_double_arrow_right,
         color: light ? Colors.white : null,
+        size: 22,
       ),
     );
   }

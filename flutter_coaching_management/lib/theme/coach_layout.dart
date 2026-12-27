@@ -44,9 +44,11 @@ abstract final class CoachLayout {
 
   static int courseColumns(BuildContext context) {
     final width = widthOf(context);
-    if (width >= 1100) return 3;
-    if (width >= 700) return 2;
-    return 1;
+    if (width < phoneMax) return 1;
+    if (width < 800) return 2;
+    if (width < 1024) return 3;
+    if (width < 1600) return 5;
+    return 6;
   }
 
   static bool splitPay(BuildContext context) => widthOf(context) >= 700;

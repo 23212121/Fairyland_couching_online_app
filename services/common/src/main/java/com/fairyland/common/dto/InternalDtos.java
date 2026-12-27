@@ -64,4 +64,25 @@ public final class InternalDtos {
   public record AssignPublicIdRequest(String publicId) {}
 
   public record RecipientList(List<UUID> userIds) {}
+
+  public record IdList(List<UUID> ids) {}
+
+  public record BatchInfo(UUID id, String title, String className) {}
+
+  public record LiveClassScheduleInfo(
+      UUID courseId,
+      String courseTitle,
+      UUID catalogSubjectId,
+      String catalogSubjectTitle,
+      UUID courseSubjectId,
+      UUID teacherId,
+      String teacherName,
+      UUID batchId,
+      String batchName,
+      Instant courseStart,
+      Instant courseEnd,
+      boolean free,
+      boolean published,
+      UUID chapterId,
+      String chapterTitle) {}
 }

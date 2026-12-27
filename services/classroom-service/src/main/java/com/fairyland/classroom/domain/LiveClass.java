@@ -24,6 +24,12 @@ public class LiveClass {
   @Column(nullable = false)
   private UUID subjectId;
 
+  private UUID catalogSubjectId;
+
+  private UUID batchId;
+
+  private UUID chapterId;
+
   @Column(nullable = false)
   private String title;
 
@@ -45,7 +51,7 @@ public class LiveClass {
   @Column(length = 120)
   private String className;
 
-  @Column(length = 64)
+  @Column(length = 120)
   private String sectionName;
 
   @Column(length = 24)

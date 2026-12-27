@@ -21,6 +21,29 @@ public final class IdentityDtos {
     }
   }
 
+  public record StudentRegisterRequest(
+      @NotBlank String fullName,
+      @NotBlank String mobile,
+      @NotBlank @Size(min = 8, max = 80) String password) {}
+
+  public record StudentLoginRequest(
+      String mobile,
+      String email,
+      String identifier,
+      @NotBlank String password) {
+    public String loginId() {
+      if (identifier != null && !identifier.isBlank()) {
+        return identifier.trim();
+      }
+      if (email != null && !email.isBlank()) {
+        return email.trim();
+      }
+      return mobile == null ? "" : mobile.trim();
+    }
+  }
+
+  public record StudentRegisterResponse(String message, String mobile) {}
+
   public record SendOtpRequest(@NotBlank String identifier, String channel) {}
 
   public record VerifyOtpRequest(@NotBlank String identifier, @NotBlank String otp, String channel) {}

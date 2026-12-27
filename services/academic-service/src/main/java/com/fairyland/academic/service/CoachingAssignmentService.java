@@ -1,8 +1,14 @@
 package com.fairyland.academic.service;
 
+import com.fairyland.academic.domain.CatalogSubject;
 import com.fairyland.academic.domain.CoachingAssignment;
+import com.fairyland.academic.domain.CourseChapter;
+import com.fairyland.academic.domain.Subject;
 import com.fairyland.academic.domain.CoachingAssignmentAttachment;
 import com.fairyland.academic.domain.CoachingAssignmentSubmission;
+import com.fairyland.academic.domain.Course;
+import com.fairyland.academic.domain.CourseTeacher;
+import com.fairyland.academic.domain.Enrollment;
 import com.fairyland.academic.domain.SchoolGradeClass;
 import com.fairyland.academic.domain.SchoolGradeSection;
 import com.fairyland.academic.domain.SchoolGradeSubject;
@@ -18,9 +24,15 @@ import com.fairyland.academic.dto.CoachingAssignmentDtos.StudentSummary;
 import com.fairyland.academic.dto.CoachingAssignmentDtos.SubmissionView;
 import com.fairyland.academic.dto.CoachingAssignmentDtos.PdfUrlResponse;
 import com.fairyland.academic.dto.CoachingAssignmentDtos.SubmitRequest;
+import com.fairyland.academic.repo.CatalogSubjectRepository;
 import com.fairyland.academic.repo.CoachingAssignmentAttachmentRepository;
 import com.fairyland.academic.repo.CoachingAssignmentRepository;
 import com.fairyland.academic.repo.CoachingAssignmentSubmissionRepository;
+import com.fairyland.academic.repo.CourseChapterRepository;
+import com.fairyland.academic.repo.CourseRepository;
+import com.fairyland.academic.repo.CourseTeacherRepository;
+import com.fairyland.academic.repo.SubjectRepository;
+import com.fairyland.academic.repo.EnrollmentRepository;
 import com.fairyland.academic.repo.SchoolGradeClassRepository;
 import com.fairyland.academic.repo.SchoolGradeSectionRepository;
 import com.fairyland.academic.repo.SchoolGradeSubjectRepository;
@@ -28,6 +40,7 @@ import com.fairyland.academic.repo.SectionEnrollmentRepository;
 import com.fairyland.academic.repo.SectionSubjectTeacherRepository;
 import com.fairyland.academic.repo.StudentSubjectLinkRepository;
 import com.fairyland.academic.service.ClassCatalogService.TeacherAssignmentScope;
+import com.fairyland.common.AccessState;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.client.ServiceClients.IdentityClient;
@@ -74,6 +87,13 @@ public class CoachingAssignmentService {
   private final StudentSubjectLinkRepository studentSubjectLinks;
   private final ClassCatalogService catalog;
   private final IdentityClient identity;
+  private final CourseRepository courses;
+  private final CatalogSubjectRepository catalogSubjects;
+  private final EnrollmentRepository courseEnrollments;
+  private final CourseTeacherRepository courseTeachers;
+  private final SubjectRepository courseSubjects;
+  private final CourseChapterRepository chapters;
+  private final AccessService access;
 
   public CoachingAssignmentService(
       CoachingAssignmentRepository assignments,
@@ -87,7 +107,14 @@ public class CoachingAssignmentService {
       SectionSubjectTeacherRepository subjectTeachers,
       StudentSubjectLinkRepository studentSubjectLinks,
       ClassCatalogService catalog,
-      IdentityClient identity) {
+      IdentityClient identity,
+      CourseRepository courses,
+      CatalogSubjectRepository catalogSubjects,
+      EnrollmentRepository courseEnrollments,
+      CourseTeacherRepository courseTeachers,
+      SubjectRepository courseSubjects,
+      CourseChapterRepository chapters,
+      AccessService access) {
     this.assignments = assignments;
     this.submissions = submissions;
     this.attachmentFiles = attachmentFiles;
@@ -100,6 +127,13 @@ public class CoachingAssignmentService {
     this.studentSubjectLinks = studentSubjectLinks;
     this.catalog = catalog;
     this.identity = identity;
+    this.courses = courses;
+    this.catalogSubjects = catalogSubjects;
+    this.courseEnrollments = courseEnrollments;
+    this.courseTeachers = courseTeachers;
+    this.courseSubjects = courseSubjects;
+    this.chapters = chapters;
+    this.access = access;
   }
 
   public List<AssignmentView> list(AuthenticatedUser user) {
@@ -332,17 +366,39 @@ public class CoachingAssignmentService {
           }
         }
       }
+      List<UUID> teacherCourseIds = courseTeachers.findByTeacherId(user.id()).stream()
+          .map(CourseTeacher::getCourseId)
+          .distinct()
+          .toList();
+      if (!teacherCourseIds.isEmpty()) {
+        for (CoachingAssignment row : assignments.findByCourseIdInOrderByDueAtAsc(teacherCourseIds)) {
+          unique.put(row.getId(), row);
+        }
+      }
       return unique.values().stream()
           .sorted(Comparator.comparing(CoachingAssignment::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
           .toList();
     }
+    Map<UUID, CoachingAssignment> unique = new LinkedHashMap<>();
     Set<UUID> sectionIds = studentSectionIds(user.id());
-    if (sectionIds.isEmpty()) {
-      return List.of();
+    if (!sectionIds.isEmpty()) {
+      for (CoachingAssignment row : assignments.findBySectionIdInOrderByDueAtAsc(sectionIds)) {
+        if (row.getCourseId() == null
+            && "PUBLISHED".equals(row.getStatus())
+            && studentCanAccessAssignment(user, row)) {
+          unique.put(row.getId(), row);
+        }
+      }
     }
-    return assignments.findBySectionIdInOrderByDueAtAsc(sectionIds).stream()
-        .filter(row -> "PUBLISHED".equals(row.getStatus()))
-        .filter(row -> studentCanAccessAssignment(user.id(), row))
+    for (CoachingAssignment row : assignments.findAllByOrderByCreatedAtDesc()) {
+      if (row.getCourseId() != null
+          && "PUBLISHED".equals(row.getStatus())
+          && studentCanAccessAssignment(user, row)) {
+        unique.put(row.getId(), row);
+      }
+    }
+    return unique.values().stream()
+        .sorted(Comparator.comparing(CoachingAssignment::getDueAt, Comparator.nullsLast(Comparator.naturalOrder())))
         .toList();
   }
 
@@ -368,19 +424,42 @@ public class CoachingAssignmentService {
     if (user.id().equals(row.getTeacherId()) || user.id().equals(row.getCreatedBy())) {
       return row;
     }
+    if (row.getCourseId() != null && courseTeachers.existsByCourseIdAndTeacherId(row.getCourseId(), user.id())) {
+      return row;
+    }
     TeacherAssignmentScope scope = catalog.assignmentScope(user);
     if (row.getSectionId() != null && scope.allowsSection(row.getSectionId())) {
       return row;
     }
-    throw new ApiException(HttpStatus.FORBIDDEN, "You can only manage assignments for your batches");
+    throw new ApiException(HttpStatus.FORBIDDEN, "You can only manage assignments for your courses");
   }
 
   private void seedPending(CoachingAssignment row) {
+    if (row.getCourseId() != null) {
+      Course course = courses.findById(row.getCourseId()).orElse(null);
+      if (course == null) {
+        return;
+      }
+      Instant now = Instant.now();
+      for (Enrollment enrollment : courseEnrollments.findByCourseId(course.getId())) {
+        if (!AccessService.grantsContent(enrollment) || !access.enrollmentActive(course, enrollment, now)) {
+          continue;
+        }
+        submissions.findByAssignmentIdAndStudentUserId(row.getId(), enrollment.getStudentId()).orElseGet(() -> {
+          CoachingAssignmentSubmission created = new CoachingAssignmentSubmission();
+          created.setAssignmentId(row.getId());
+          created.setStudentUserId(enrollment.getStudentId());
+          created.setStatus("PENDING");
+          return submissions.save(created);
+        });
+      }
+      return;
+    }
     if (row.getSectionId() == null) {
       return;
     }
     for (SectionEnrollment enrollment : enrollments.findBySectionIdAndStatus(row.getSectionId(), "ACTIVE")) {
-      if (!studentCanAccessAssignment(enrollment.getStudentUserId(), row)) {
+      if (!studentCanAccessSubject(enrollment.getStudentUserId(), row.getSubjectId(), row.getSectionId())) {
         continue;
       }
       submissions.findByAssignmentIdAndStudentUserId(row.getId(), enrollment.getStudentUserId()).orElseGet(() -> {
@@ -412,9 +491,20 @@ public class CoachingAssignmentService {
   }
 
   private AssignmentView toView(CoachingAssignment row, AuthenticatedUser user) {
-    SchoolGradeClass grade = classes.findById(row.getClassId()).orElse(null);
+    SchoolGradeClass grade = row.getClassId() == null ? null : classes.findById(row.getClassId()).orElse(null);
     SchoolGradeSection section = row.getSectionId() == null ? null : sections.findById(row.getSectionId()).orElse(null);
     SchoolGradeSubject subject = row.getSubjectId() == null ? null : subjects.findById(row.getSubjectId()).orElse(null);
+    Course course = row.getCourseId() == null ? null : courses.findById(row.getCourseId()).orElse(null);
+    CatalogSubject catalogSubject = row.getCatalogSubjectId() == null
+        ? null
+        : catalogSubjects.findById(row.getCatalogSubjectId()).orElse(null);
+    Subject courseSubject = row.getSubjectId() == null ? null : courseSubjects.findById(row.getSubjectId()).orElse(null);
+    CourseChapter chapter = row.getChapterId() == null ? null : chapters.findById(row.getChapterId()).orElse(null);
+    String subjectName = courseSubject != null
+        ? courseSubject.getTitle()
+        : (catalogSubject != null
+            ? catalogSubject.getTitle()
+            : (subject == null ? null : subject.getSubjectName()));
     List<CoachingAssignmentSubmission> items = submissions.findByAssignmentIdOrderByCreatedAtAsc(row.getId());
     int assigned = assignedCount(row);
     int clicked = 0;
@@ -467,7 +557,10 @@ public class CoachingAssignmentService {
         row.getSectionId(),
         batchName(section),
         row.getSubjectId(),
-        subject == null ? null : subject.getSubjectName(),
+        subjectName,
+        row.getCourseId(),
+        course == null ? null : course.getTitle(),
+        row.getCatalogSubjectId(),
         row.getTeacherId(),
         userName(row.getTeacherId(), "Teacher"),
         row.getMaxMarks(),
@@ -489,7 +582,9 @@ public class CoachingAssignmentService {
         thumbnailFileName,
         thumbnailUrl,
         myAnswerPdfFileName,
-        myAnswerPdfUrl);
+        myAnswerPdfUrl,
+        row.getChapterId(),
+        chapter == null ? null : chapter.getTitle());
   }
 
   private SubmissionView toSubmission(CoachingAssignmentSubmission item, CoachingAssignment row) {
@@ -515,12 +610,23 @@ public class CoachingAssignmentService {
   private ResultView toResult(CoachingAssignment row, CoachingAssignmentSubmission item) {
     SchoolGradeSection section = row.getSectionId() == null ? null : sections.findById(row.getSectionId()).orElse(null);
     SchoolGradeSubject subject = row.getSubjectId() == null ? null : subjects.findById(row.getSubjectId()).orElse(null);
+    Course course = row.getCourseId() == null ? null : courses.findById(row.getCourseId()).orElse(null);
+    CatalogSubject catalogSubject = row.getCatalogSubjectId() == null
+        ? null
+        : catalogSubjects.findById(row.getCatalogSubjectId()).orElse(null);
+    Subject courseSubject = row.getSubjectId() == null ? null : courseSubjects.findById(row.getSubjectId()).orElse(null);
+    String subjectName = courseSubject != null
+        ? courseSubject.getTitle()
+        : (catalogSubject != null
+            ? catalogSubject.getTitle()
+            : (subject == null ? null : subject.getSubjectName()));
     String outcome = item.getMarks() != null && item.getMarks() >= row.getPassMarks() ? "PASS" : "FAIL";
     return new ResultView(
         row.getId(),
         row.getTitle(),
         batchName(section),
-        subject == null ? null : subject.getSubjectName(),
+        subjectName,
+        course == null ? null : course.getTitle(),
         userName(row.getTeacherId(), "Teacher"),
         userName(item.getStudentUserId(), "Student"),
         item.getStudentUserId(),
@@ -532,20 +638,38 @@ public class CoachingAssignmentService {
   }
 
   private int assignedCount(CoachingAssignment row) {
+    if (row.getCourseId() != null) {
+      Course course = courses.findById(row.getCourseId()).orElse(null);
+      if (course == null) {
+        return 0;
+      }
+      Instant now = Instant.now();
+      int count = 0;
+      for (Enrollment enrollment : courseEnrollments.findByCourseId(course.getId())) {
+        if (AccessService.grantsContent(enrollment) && access.enrollmentActive(course, enrollment, now)) {
+          count++;
+        }
+      }
+      return count;
+    }
     if (row.getSectionId() == null) {
       return 0;
     }
     int count = 0;
     for (SectionEnrollment enrollment : enrollments.findBySectionIdAndStatus(row.getSectionId(), "ACTIVE")) {
-      if (studentCanAccessAssignment(enrollment.getStudentUserId(), row)) {
+      if (studentCanAccessSubject(enrollment.getStudentUserId(), row.getSubjectId(), row.getSectionId())) {
         count++;
       }
     }
     return count;
   }
 
-  private boolean studentCanAccessAssignment(UUID studentUserId, CoachingAssignment row) {
-    return studentCanAccessSubject(studentUserId, row.getSubjectId(), row.getSectionId());
+  private boolean studentCanAccessAssignment(AuthenticatedUser user, CoachingAssignment row) {
+    if (row.getCourseId() != null) {
+      Course course = courses.findById(row.getCourseId()).orElse(null);
+      return course != null && access.stateFor(user, course) == AccessState.ACTIVE;
+    }
+    return studentCanAccessSubject(user.id(), row.getSubjectId(), row.getSectionId());
   }
 
   private boolean studentCanAccessSubject(UUID studentUserId, UUID subjectId, UUID sectionId) {
@@ -637,44 +761,77 @@ public class CoachingAssignmentService {
 
   private CoachingAssignment persistNew(AuthenticatedUser user, CreateRequest request) {
     AccessGuard.requireTeacherOrAdmin(user);
-    SchoolGradeClass grade = classes.findById(request.classId())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Class not found"));
-    UUID sectionId = request.sectionId();
-    if (sectionId == null) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a batch for this assignment");
+    if (request.courseId() == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a course for this assignment");
     }
-    SchoolGradeSection section = sections.findById(sectionId)
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Batch not found"));
-    if (!section.getClassId().equals(grade.getId())) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "That batch does not belong to the selected class");
+    Course course = courses.findById(request.courseId())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Course not found"));
+    Subject courseSubject = resolveCourseSubject(course, request.subjectId(), request.catalogSubjectId());
+    if (!courseSubject.isActive()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This subject is inactive and cannot receive new content");
     }
-    if (request.subjectId() == null) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a subject for this assignment");
+    if (request.chapterId() == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a chapter title");
     }
-    SchoolGradeSubject subject = subjects.findById(request.subjectId())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
-    if (!subject.getClassId().equals(grade.getId())) {
-      throw new ApiException(HttpStatus.BAD_REQUEST, "That subject does not belong to the selected class");
+    CourseChapter chapter = chapters.findById(request.chapterId())
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Chapter not found"));
+    if (!course.getId().equals(chapter.getCourseId())
+        || (chapter.getSubjectId() != null && !courseSubject.getId().equals(chapter.getSubjectId()))) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "That chapter does not belong to the selected subject");
     }
+    access.requireManager(user, course.getId());
     UUID teacherId = request.teacherId();
     if (user.role() == Role.TEACHER) {
-      TeacherAssignmentScope scope = catalog.assignmentScope(user);
-      if (!scope.allowsSection(sectionId)) {
-        throw new ApiException(HttpStatus.FORBIDDEN, "This batch is not assigned to you");
-      }
-      if (!scope.allowsSubject(request.subjectId())) {
-        throw new ApiException(HttpStatus.FORBIDDEN, "This subject is not assigned to you");
-      }
-      boolean teachesSubject = subjectTeachers.findBySectionId(sectionId).stream()
-          .anyMatch(link -> request.subjectId().equals(link.getSubjectId()) && user.id().equals(link.getTeacherId()));
-      if (!teachesSubject) {
-        throw new ApiException(HttpStatus.FORBIDDEN, "This subject is not assigned to you in this batch");
-      }
       teacherId = user.id();
     } else if (teacherId == null) {
+      teacherId = courseTeachers.findByCourseId(course.getId()).stream()
+          .map(CourseTeacher::getTeacherId)
+          .findFirst()
+          .orElse(course.getCreatedBy());
+    }
+    if (teacherId == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a teacher for this assignment");
     }
-    return persistNew(user, request, grade, section, teacherId);
+    int maxMarks = request.maxMarks() == null || request.maxMarks() < 1 ? 50 : request.maxMarks();
+    int passMarks = request.passMarks() == null ? Math.max(1, maxMarks / 2) : request.passMarks();
+    if (passMarks > maxMarks) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Pass marks cannot be higher than max marks");
+    }
+    CoachingAssignment row = new CoachingAssignment();
+    row.setTitle(chapter.getTitle());
+    row.setInstructions(clean(request.instructions()));
+    row.setCourseId(course.getId());
+    row.setSubjectId(courseSubject.getId());
+    row.setCatalogSubjectId(course.getCatalogSubjectId());
+    row.setChapterId(chapter.getId());
+    row.setTeacherId(teacherId);
+    row.setMaxMarks(maxMarks);
+    row.setPassMarks(passMarks);
+    row.setDueAt(request.dueAt());
+    row.setStatus("PUBLISHED");
+    row.setCreatedBy(user.id());
+    return row;
+  }
+
+  private Subject resolveCourseSubject(Course course, UUID subjectId, UUID catalogSubjectId) {
+    if (subjectId != null) {
+      Subject subject = courseSubjects.findById(subjectId).orElse(null);
+      if (subject != null) {
+        if (!course.getId().equals(subject.getCourseId())) {
+          throw new ApiException(HttpStatus.BAD_REQUEST, "That subject does not belong to the selected course");
+        }
+        return subject;
+      }
+    }
+    if (catalogSubjectId != null) {
+      Subject byId = courseSubjects.findById(catalogSubjectId).orElse(null);
+      if (byId != null && course.getId().equals(byId.getCourseId())) {
+        return byId;
+      }
+    }
+    return courseSubjects.findByCourseIdOrderBySortOrderAsc(course.getId()).stream()
+        .findFirst()
+        .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Choose a subject for this assignment"));
   }
 
   private void saveQuestionPdf(CoachingAssignment row, MultipartFile file, UUID uploadedBy) {

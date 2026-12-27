@@ -29,7 +29,6 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
   List<Map<String, dynamic>> videos = [];
   List<Map<String, dynamic>> tests = [];
   List<Map<String, dynamic>> todaySessions = [];
-  List<Map<String, dynamic>> myBatches = [];
   bool loading = true;
   String? error;
 
@@ -55,10 +54,6 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
       try {
         testRows = await api.tests();
       } catch (_) {}
-      List<Map<String, dynamic>> batchRows = [];
-      try {
-        batchRows = await api.myClassCatalogBatches();
-      } catch (_) {}
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final sessions = (loaded['sessions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
@@ -71,7 +66,6 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
       if (!mounted) return;
       setState(() {
         home = loaded;
-        myBatches = batchRows;
         videos = videoRows;
         tests = testRows;
         todaySessions = forToday;
@@ -109,24 +103,6 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
             'Your coaching desk — classes, videos, and tests for assigned students.',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)),
           ),
-          if (myBatches.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('My batches', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            ...myBatches.take(4).map((b) {
-              final title = (b['displayName']?.toString().isNotEmpty == true) ? b['displayName'] : b['name'];
-              final when = [b['scheduleSummary'], b['scheduleDays']].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
-              return Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: Text(title?.toString() ?? 'Batch'),
-                  subtitle: Text([b['className'], when].whereType<String>().where((s) => s.isNotEmpty).join(' · ')),
-                  trailing: Text('${b['studentCount'] ?? 0} students'),
-                ),
-              );
-            }),
-          ],
           const SizedBox(height: 16),
           GridView.count(
             crossAxisCount: CoachLayout.statColumns(context),

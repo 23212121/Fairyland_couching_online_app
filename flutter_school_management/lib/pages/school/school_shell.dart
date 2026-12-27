@@ -499,7 +499,7 @@ class _SchoolSideNavState extends ConsumerState<_SchoolSideNav> {
 
     final list = Scrollbar(
       controller: _navScroll,
-      thumbVisibility: true,
+      thumbVisibility: appUseDesktopScrollbar(context),
       child: ListView(
         controller: _navScroll,
         primary: false,

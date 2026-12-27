@@ -4,7 +4,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fairyland.common.Role;
 import com.fairyland.common.dto.InternalDtos.AccessInfo;
+import com.fairyland.common.dto.InternalDtos.BatchInfo;
 import com.fairyland.common.dto.InternalDtos.CourseInfo;
+import com.fairyland.common.dto.InternalDtos.IdList;
+import com.fairyland.common.dto.InternalDtos.LiveClassScheduleInfo;
 import com.fairyland.common.dto.InternalDtos.RecipientList;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.academic.domain.Course;
@@ -33,6 +36,7 @@ import com.fairyland.academic.service.AccessService;
 import com.fairyland.academic.service.AnnouncementService;
 import com.fairyland.academic.service.ClassCatalogService;
 import com.fairyland.academic.service.CourseService;
+import com.fairyland.academic.service.LiveClassSchedulingService;
 import com.fairyland.common.dto.InternalDtos.GradeSubjectInfo;
 import com.fairyland.academic.service.FolderService;
 import com.fairyland.academic.service.MaterialService;
@@ -328,12 +332,18 @@ class InternalAcademicController {
   private final AccessService access;
   private final CourseService courses;
   private final ClassCatalogService classCatalog;
+  private final LiveClassSchedulingService liveClassScheduling;
 
   @Autowired
-  InternalAcademicController(AccessService access, CourseService courses, ClassCatalogService classCatalog) {
+  InternalAcademicController(
+      AccessService access,
+      CourseService courses,
+      ClassCatalogService classCatalog,
+      LiveClassSchedulingService liveClassScheduling) {
     this.access = access;
     this.courses = courses;
     this.classCatalog = classCatalog;
+    this.liveClassScheduling = liveClassScheduling;
   }
 
   @GetMapping("/internal/courses/{id}")
@@ -380,5 +390,32 @@ class InternalAcademicController {
   RecipientList recipients(@PathVariable UUID id) {
     access.requireCourse(id);
     return new RecipientList(courses.recipientIds(id));
+  }
+
+  @GetMapping("/internal/live-class/schedule")
+  LiveClassScheduleInfo liveClassSchedule(
+      @RequestParam UUID courseId,
+      @RequestParam(required = false) UUID catalogSubjectId,
+      @RequestParam(required = false) UUID subjectId,
+      @RequestParam(required = false) UUID chapterId,
+      @RequestParam UUID teacherId,
+      @RequestParam(required = false) UUID batchId,
+      @RequestParam UUID actorId) {
+    return liveClassScheduling.validate(courseId, catalogSubjectId, subjectId, chapterId, teacherId, actorId);
+  }
+
+  @GetMapping("/internal/students/{id}/batch-ids")
+  IdList studentBatchIds(@PathVariable UUID id) {
+    return new IdList(liveClassScheduling.studentBatchIds(id));
+  }
+
+  @GetMapping("/internal/batches/{id}/student-ids")
+  IdList batchStudentIds(@PathVariable UUID id) {
+    return new IdList(liveClassScheduling.batchStudentIds(id));
+  }
+
+  @GetMapping("/internal/batches/{id}")
+  BatchInfo batch(@PathVariable UUID id) {
+    return liveClassScheduling.batchInfo(id);
   }
 }

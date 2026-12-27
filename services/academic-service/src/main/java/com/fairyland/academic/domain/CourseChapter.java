@@ -21,6 +21,8 @@ public class CourseChapter {
   @Column(nullable = false)
   private UUID courseId;
 
+  private UUID subjectId;
+
   @Column(nullable = false, length = 255)
   private String title;
 
@@ -29,6 +31,9 @@ public class CourseChapter {
 
   @Column(nullable = false)
   private int sortOrder;
+
+  @Column(nullable = false, columnDefinition = "boolean default true")
+  private boolean active = true;
 
   @Column(nullable = false)
   private Instant createdAt;

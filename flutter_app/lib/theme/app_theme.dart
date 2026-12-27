@@ -4,6 +4,13 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'sidebar_colors.dart';
 
+/// Desktop browser keeps a right-side up/down scrollbar. Phones swipe the page.
+bool appUseDesktopScrollbar(BuildContext context) {
+  final size = MediaQuery.maybeSizeOf(context);
+  if (size == null) return true;
+  return size.width >= 720;
+}
+
 /// Always show a vertical scrollbar when content is taller than the tab.
 class AppScrollBehavior extends MaterialScrollBehavior {
   const AppScrollBehavior();
@@ -21,15 +28,42 @@ class AppScrollBehavior extends MaterialScrollBehavior {
     final controller = details.controller;
     if (controller == null) return child;
     final axis = axisDirectionToAxis(details.direction);
+    final desktop = appUseDesktopScrollbar(context);
+    if (!desktop) return child;
     return Scrollbar(
       controller: controller,
       thumbVisibility: true,
       trackVisibility: true,
       interactive: true,
-      thickness: 8,
+      thickness: 10,
       radius: const Radius.circular(8),
       scrollbarOrientation: axis == Axis.horizontal ? ScrollbarOrientation.bottom : ScrollbarOrientation.right,
+      notificationPredicate: (notification) => notification.depth == 0,
       child: child,
+    );
+  }
+}
+
+/// Full-page slide/scroll. Header stays outside this view.
+class AppPageScroll extends StatelessWidget {
+  const AppPageScroll({super.key, required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: padding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight.isFinite ? constraints.maxHeight : 0),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -81,10 +115,10 @@ class _AppTableScrollState extends State<AppTableScroll> {
             behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
             child: Scrollbar(
               controller: _controller,
-              thumbVisibility: true,
-              trackVisibility: true,
+              thumbVisibility: appUseDesktopScrollbar(context),
+              trackVisibility: appUseDesktopScrollbar(context),
               interactive: true,
-              thickness: 8,
+              thickness: appUseDesktopScrollbar(context) ? 8 : 4,
               radius: const Radius.circular(8),
               scrollbarOrientation: ScrollbarOrientation.bottom,
               notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
@@ -196,8 +230,6 @@ ThemeData buildAppTheme() {
       ),
     ),
     scrollbarTheme: ScrollbarThemeData(
-      thumbVisibility: WidgetStateProperty.all(true),
-      trackVisibility: WidgetStateProperty.all(true),
       thickness: WidgetStateProperty.all(8),
       radius: const Radius.circular(8),
       thumbColor: WidgetStateProperty.all(const Color(0xFF94A3B8)),

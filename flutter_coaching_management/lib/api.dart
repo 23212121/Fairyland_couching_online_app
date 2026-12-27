@@ -130,6 +130,28 @@ class Api {
     await session.applyAuth(asMap(response.data));
   }
 
+  Future<void> loginStudent(String identifier, String password) async {
+    final response = await dio.post('/api/auth/student/login', data: {
+      'identifier': identifier,
+      'mobile': identifier,
+      'email': identifier.contains('@') ? identifier : null,
+      'password': password,
+    });
+    await session.applyAuth(asMap(response.data));
+  }
+
+  Future<void> registerCoachingStudent({
+    required String fullName,
+    required String mobile,
+    required String password,
+  }) async {
+    await dio.post('/api/auth/student/register', data: {
+      'fullName': fullName,
+      'mobile': mobile,
+      'password': password,
+    });
+  }
+
   Future<Map<String, dynamic>> sendLoginOtp(String identifier, {String? channel}) async {
     return asMap((await dio.post('/api/auth/send-otp', data: {
       'identifier': identifier,
@@ -342,6 +364,9 @@ class Api {
 
   Future<List<Map<String, dynamic>>> catalogMyLearning() async => asList((await dio.get('/api/catalog/my-learning')).data);
 
+  Future<Map<String, dynamic>> liveClassScheduleOptions() async =>
+      asMap((await dio.get('/api/catalog/live-class-options')).data);
+
   Future<Map<String, dynamic>> catalogCourse(String id) async => asMap((await dio.get('/api/catalog/courses/$id')).data);
 
   Future<Map<String, dynamic>> createCatalogCourse(Map<String, dynamic> body) async {
@@ -352,10 +377,44 @@ class Api {
     await dio.post('/api/catalog/courses/$id/approve', queryParameters: {'approve': approve});
   }
 
-  Future<Map<String, dynamic>> addCatalogChapter(String courseId, String title, {String? description}) async {
+  Future<List<Map<String, dynamic>>> catalogCourseSubjects(String courseId) async =>
+      asList((await dio.get('/api/catalog/courses/$courseId/subjects')).data);
+
+  Future<Map<String, dynamic>> addCatalogCourseSubject(String courseId, Map<String, dynamic> body) async {
+    return asMap((await dio.post('/api/catalog/courses/$courseId/subjects', data: body)).data);
+  }
+
+  Future<List<Map<String, dynamic>>> managedCourseSubjects() async =>
+      asList((await dio.get('/api/catalog/course-subjects')).data);
+
+  Future<Map<String, dynamic>> managedCourseSubject(String id) async =>
+      asMap((await dio.get('/api/catalog/course-subjects/$id')).data);
+
+  Future<Map<String, dynamic>> updateCatalogCourseSubject(String id, Map<String, dynamic> body) async {
+    return asMap((await dio.put('/api/catalog/course-subjects/$id', data: body)).data);
+  }
+
+  Future<Map<String, dynamic>> uploadCatalogCourseSubjectImage(
+    String id, {
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    return asMap((await dio.post(
+      '/api/catalog/course-subjects/$id/image',
+      data: FormData.fromMap({'image': MultipartFile.fromBytes(bytes, filename: filename)}),
+    )).data);
+  }
+
+  Future<Map<String, dynamic>> addCatalogChapter(
+    String courseId,
+    String title, {
+    String? description,
+    String? subjectId,
+  }) async {
     return asMap((await dio.post('/api/catalog/courses/$courseId/chapters', data: {
       'title': title,
       if (description != null) 'description': description,
+      if (subjectId != null) 'subjectId': subjectId,
     })).data);
   }
 
@@ -918,6 +977,8 @@ class Api {
   }
 
   Future<void> scheduleClass(Map<String, dynamic> body) async => dio.post('/api/classes', data: body);
+
+  Future<void> updateLiveClass(String id, Map<String, dynamic> body) async => dio.put('/api/classes/$id', data: body);
 
   Future<Map<String, dynamic>> liveClassHub() async => asMap((await dio.get('/api/classes/hub')).data);
 

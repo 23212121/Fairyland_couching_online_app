@@ -5,6 +5,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fairyland.identity.dto.IdentityDtos.AuthResponse;
 import com.fairyland.identity.dto.IdentityDtos.LoginRequest;
 import com.fairyland.identity.dto.IdentityDtos.RefreshRequest;
+import com.fairyland.identity.dto.IdentityDtos.StudentLoginRequest;
+import com.fairyland.identity.dto.IdentityDtos.StudentRegisterRequest;
+import com.fairyland.identity.dto.IdentityDtos.StudentRegisterResponse;
 import com.fairyland.identity.dto.IdentityDtos.ResetPasswordOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.ResetPasswordRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpRequest;
@@ -32,6 +35,17 @@ public class AuthController {
   @PostMapping("/login")
   public AuthResponse login(@Valid @RequestBody LoginRequest request) {
     return authService.login(request);
+  }
+
+  @PostMapping("/student/register")
+  @ResponseStatus(HttpStatus.CREATED)
+  public StudentRegisterResponse registerStudent(@Valid @RequestBody StudentRegisterRequest request) {
+    return authService.registerStudent(request);
+  }
+
+  @PostMapping("/student/login")
+  public AuthResponse loginStudent(@Valid @RequestBody StudentLoginRequest request) {
+    return authService.loginStudent(request);
   }
 
   @PostMapping({"/send-otp", "/otp/send"})

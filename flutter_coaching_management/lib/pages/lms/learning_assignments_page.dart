@@ -111,6 +111,8 @@ class _LearningAssignmentsPageState extends ConsumerState<LearningAssignmentsPag
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: const Text('Learning assignments'),
         actions: [
           IconButton(onPressed: plans.isEmpty ? null : createAssignment, icon: const Icon(Icons.add)),

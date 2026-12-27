@@ -107,7 +107,11 @@ class _BatchHubPageState extends ConsumerState<BatchHubPage> with SingleTickerPr
     }
     if (error != null || batch == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Batch')),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: const Text('Batch'),
+        ),
         body: Center(child: EmptyView(title: error ?? 'Not found')),
       );
     }
@@ -120,6 +124,8 @@ class _BatchHubPageState extends ConsumerState<BatchHubPage> with SingleTickerPr
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -75,9 +75,12 @@ public class CoachingAssignmentController {
   public AssignmentView createWithQuestionPdf(
       @RequestParam String title,
       @RequestParam(required = false) String instructions,
-      @RequestParam UUID classId,
-      @RequestParam UUID sectionId,
+      @RequestParam(required = false) UUID classId,
+      @RequestParam(required = false) UUID sectionId,
       @RequestParam(required = false) UUID subjectId,
+      @RequestParam(required = false) UUID courseId,
+      @RequestParam(required = false) UUID catalogSubjectId,
+      @RequestParam(required = false) UUID chapterId,
       @RequestParam(required = false) UUID teacherId,
       @RequestParam(required = false) Integer maxMarks,
       @RequestParam(required = false) Integer passMarks,
@@ -94,7 +97,10 @@ public class CoachingAssignmentController {
         teacherId,
         maxMarks,
         passMarks,
-        dueAt);
+        dueAt,
+        courseId,
+        catalogSubjectId,
+        chapterId);
     return assignments.createWithQuestionPdf(CurrentUsers.require(request), body, questionPdf, thumbnail);
   }
 

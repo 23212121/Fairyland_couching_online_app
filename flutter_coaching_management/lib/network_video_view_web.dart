@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 Widget buildNetworkVideoView({
   required String url,
   required ValueChanged<String?> onError,
+  VoidCallback? onEnded,
   Key? viewKey,
 }) {
   final viewType = 'fairyland-video-${url.hashCode}-${DateTime.now().microsecondsSinceEpoch}';
@@ -21,6 +22,9 @@ Widget buildNetworkVideoView({
   video.onError.listen((_) {
     onError('Browser could not decode this video. Re-encode as H.264 MP4 and sign in with API http://localhost:9080.');
   });
+  if (onEnded != null) {
+    video.onEnded.listen((_) => onEnded());
+  }
   ui_web.platformViewRegistry.registerViewFactory(viewType, (int _) => video);
   return SizedBox.expand(
     child: HtmlElementView(key: viewKey, viewType: viewType),

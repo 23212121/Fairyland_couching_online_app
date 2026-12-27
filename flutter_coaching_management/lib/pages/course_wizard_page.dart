@@ -29,7 +29,7 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
   bool published = true;
   bool allowPreview = true;
   String status = 'Active';
-  String? teacherId;
+  Set<String> teacherIds = {};
   String? catalogSectionId;
   List<Map<String, dynamic>> teachers = [];
   List<Map<String, dynamic>> catalogBatches = [];
@@ -173,7 +173,8 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
         'sectionName': sectionName.text.trim(),
         'subjectCode': subjectCode.text.trim(),
         if (catalogSectionId != null && catalogSectionId!.isNotEmpty) 'catalogSectionId': catalogSectionId,
-        if (teacherId != null) 'assignedTeacherId': teacherId,
+        if (teacherIds.isNotEmpty) 'assignedTeacherIds': teacherIds.toList(),
+        if (teacherIds.isNotEmpty) 'assignedTeacherId': teacherIds.first,
         'pricingPlans': plans,
       }, id: widget.existing?['id']?.toString());
       if (mounted) context.pop();
@@ -191,6 +192,8 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
     return Scaffold(
       backgroundColor: _pageBg,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         backgroundColor: Colors.white,
         foregroundColor: _ink,
         elevation: 0,
@@ -321,17 +324,11 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
       children: [
         AppTextField(key: const ValueKey('wizard-code'), label: 'Subject Code', controller: subjectCode, hintText: 'MATH-10', prefixIconData: Icons.tag),
         const AppFormFieldGap(),
-        AppDropdownField<String>(
-          label: 'Assigned Teacher',
-          value: teacherId ?? '',
-          prefixIconData: Icons.person_outline,
-          items: [
-            const DropdownMenuItem(value: '', child: Text('Assign later')),
-            for (final teacher in teachers)
-              if ((teacher['id']?.toString() ?? '').isNotEmpty)
-                DropdownMenuItem(value: teacher['id'].toString(), child: Text(teacher['fullName']?.toString() ?? 'Teacher')),
-          ],
-          onChanged: (value) => setState(() => teacherId = (value == null || value.isEmpty) ? null : value),
+        TeacherMultiSelect(
+          teachers: teachers,
+          selectedIds: teacherIds,
+          onChanged: (ids) => setState(() => teacherIds = ids),
+          label: 'Assigned teachers',
         ),
         const AppFormFieldGap(),
         const Text('Video Access', style: TextStyle(fontWeight: FontWeight.w700, color: _ink)),

@@ -11,3 +11,9 @@ String currentRoutePath(BuildContext context, {String fallback = '/'}) {
 bool inSchoolManageShell(BuildContext context) {
   return currentRoutePath(context).startsWith('/school/manage');
 }
+
+bool coachingMenuDrawerEnabled(String path) {
+  if (path == '/home' || path == '/portal' || path.startsWith('/login') || path.startsWith('/splash')) return false;
+  if (path.startsWith('/school/manage')) return false;
+  return true;
+}

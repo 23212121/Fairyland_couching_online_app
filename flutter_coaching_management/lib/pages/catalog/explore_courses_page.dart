@@ -101,6 +101,7 @@ class _ExploreCoursesPageState extends ConsumerState<ExploreCoursesPage> {
               : RefreshIndicator(
                   onRefresh: load,
                   child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: CoachLayout.pagePadding(context),
                     children: [
                       Text('Explore Courses', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -161,11 +162,11 @@ class _ExploreCoursesPageState extends ConsumerState<ExploreCoursesPage> {
                       if (_purchasedMatches.isNotEmpty) ...[
                         Text('Already purchased', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 12),
-                        for (final course in _purchasedMatches)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: PurchasedCourseCard(course: course),
-                          ),
+                        CourseGrid(
+                          children: [
+                            for (final course in _purchasedMatches) PurchasedCourseCard(course: course),
+                          ],
+                        ),
                         const SizedBox(height: 8),
                       ],
                       Text(
@@ -179,31 +180,10 @@ class _ExploreCoursesPageState extends ConsumerState<ExploreCoursesPage> {
                           child: Text('No courses match this search. Try another name, subject, class or teacher.', textAlign: TextAlign.center),
                         )
                       else
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final cols = CoachLayout.courseColumns(context);
-                            if (cols == 1) {
-                              return Column(
-                                children: [
-                                  for (final course in _availableCourses)
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 12),
-                                      child: ExploreCourseCard(course: course),
-                                    ),
-                                ],
-                              );
-                            }
-                            final gap = 12.0;
-                            final width = (constraints.maxWidth - gap * (cols - 1)) / cols;
-                            return Wrap(
-                              spacing: gap,
-                              runSpacing: gap,
-                              children: [
-                                for (final course in _availableCourses)
-                                  SizedBox(width: width, child: ExploreCourseCard(course: course)),
-                              ],
-                            );
-                          },
+                        CourseGrid(
+                          children: [
+                            for (final course in _availableCourses) ExploreCourseCard(course: course),
+                          ],
                         ),
                     ],
                   ),

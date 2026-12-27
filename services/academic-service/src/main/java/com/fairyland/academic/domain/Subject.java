@@ -23,11 +23,20 @@ public class Subject {
   @Column(nullable = false)
   private String title;
 
+  @Column(length = 80)
+  private String code;
+
   @Column(length = 2000)
   private String description;
 
   @Column(nullable = false)
   private int sortOrder;
+
+  @Column(length = 1000)
+  private String imageUrl;
+
+  @Column(nullable = false, columnDefinition = "boolean default true")
+  private boolean active = true;
 
   @PrePersist
   void prePersist() {
