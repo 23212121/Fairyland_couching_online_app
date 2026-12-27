@@ -177,7 +177,6 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       return key != null && allowed.contains(key);
     }
     const adminHiddenPaths = {
-      '/menu/upload-video',
       '/menu/upload-advanced',
       '/menu/video-library-setup',
       '/menu/upload',

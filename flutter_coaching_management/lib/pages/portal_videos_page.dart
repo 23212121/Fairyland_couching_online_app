@@ -150,7 +150,7 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
                     title: student ? 'No videos for your subjects yet' : 'No videos yet',
                     detail: student
                         ? 'When your teacher uploads a video for a subject assigned to you, it will show here.'
-                        : 'Upload from Upload video and choose class, section, and subject so assigned students can watch.',
+                        : 'Upload from Upload video and choose a course, subject, and chapter name so enrolled students can watch.',
                   )
                 else if (visible.isEmpty)
                   const EmptyView(title: 'No videos in this subject', detail: 'Choose another subject or upload a video.')

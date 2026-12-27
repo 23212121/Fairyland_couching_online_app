@@ -35,6 +35,12 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     icon: Icons.video_library_outlined,
   ),
   CoachingAdminMenuEntry(
+    title: 'Upload video',
+    subtitle: 'Choose a course, subject, and chapter name',
+    route: '/menu/upload-video',
+    icon: Icons.cloud_upload_outlined,
+  ),
+  CoachingAdminMenuEntry(
     title: 'All courses',
     subtitle: 'Every course — chapters, videos, teachers and student counts',
     route: '/coaching/courses',
