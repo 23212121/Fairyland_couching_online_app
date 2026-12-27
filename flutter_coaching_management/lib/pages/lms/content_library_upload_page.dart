@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../api.dart';
 import '../../picked_video_file.dart';
 import '../../theme/coach_layout.dart';
+import '../../widgets/fairyland_app_bar.dart';
 import '../../services/multipart_video_upload_service.dart';
 import '../../services/web_video_picker.dart';
 class ContentLibraryUploadPage extends ConsumerStatefulWidget {
@@ -104,7 +105,11 @@ class _ContentLibraryUploadPageState extends ConsumerState<ContentLibraryUploadP
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Upload to content library')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
+        title: const Text('Upload to content library'),
+      ),
       body: ListView(
         padding: CoachLayout.pagePadding(context),
         children: [

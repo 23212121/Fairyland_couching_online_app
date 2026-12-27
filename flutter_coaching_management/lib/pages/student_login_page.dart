@@ -22,23 +22,15 @@ class StudentLoginPage extends ConsumerStatefulWidget {
 }
 
 class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
-  final mobile = TextEditingController();
+  final identifier = TextEditingController();
   final password = TextEditingController();
-  final server = TextEditingController();
   bool busy = false;
   String? inlineError;
 
   @override
-  void initState() {
-    super.initState();
-    server.text = ref.read(sessionProvider).apiBase;
-  }
-
-  @override
   void dispose() {
-    mobile.dispose();
+    identifier.dispose();
     password.dispose();
-    server.dispose();
     super.dispose();
   }
 
@@ -59,13 +51,26 @@ class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
     return RegExp(r'^[6-9]\d{9}$').hasMatch(digits);
   }
 
+  bool _validEmail(String value) {
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value);
+  }
+
   Future<void> submit() async {
     if (busy) return;
     await dismissLoginKeyboard();
-    final phone = readLoginField(mobile, 'Mobile Number').trim();
+    final loginId = readLoginField(identifier, 'Mobile Number or Email ID').trim();
     final pass = readLoginField(password, 'Password');
-    if (!_validMobile(phone)) {
-      _showError('Enter a valid 10-digit mobile number');
+    if (loginId.isEmpty) {
+      _showError('Enter your mobile number or email ID');
+      return;
+    }
+    if (loginId.contains('@')) {
+      if (!_validEmail(loginId)) {
+        _showError('Enter a valid email ID');
+        return;
+      }
+    } else if (!_validMobile(loginId)) {
+      _showError('Enter a valid mobile number or email ID');
       return;
     }
     if (pass.isEmpty) {
@@ -77,11 +82,7 @@ class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
       inlineError = null;
     });
     try {
-      final apiBase = readLoginField(server, 'Server address').trim();
-      if (apiBase.isNotEmpty) {
-        await ref.read(sessionProvider).setApiBase(apiBase);
-      }
-      await ref.read(apiProvider).loginStudent(phone, pass);
+      await ref.read(apiProvider).loginStudent(loginId, pass);
       if (!mounted) return;
       final session = ref.read(sessionProvider);
       if (!AppPortal.accountFitsPortal(AppPortal.coaching, session.role, session.studentType) ||
@@ -177,7 +178,7 @@ class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      'Sign in with your registered mobile number and password.',
+                                      'Sign in with your registered mobile number or email ID and password.',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(color: AppColors.ink.withValues(alpha: 0.78), fontSize: 15, height: 1.4),
                                     ),
@@ -191,12 +192,12 @@ class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
                                     ],
                                     const SizedBox(height: 18),
                                     AppTextField(
-                                      label: 'Mobile Number',
-                                      controller: mobile,
-                                      keyboardType: TextInputType.phone,
+                                      label: 'Mobile Number or Email ID',
+                                      controller: identifier,
+                                      keyboardType: TextInputType.emailAddress,
                                       textInputAction: TextInputAction.next,
-                                      prefixIconData: Icons.phone_android_outlined,
-                                      autofillHints: const [AutofillHints.telephoneNumber],
+                                      prefixIconData: Icons.person_outline_rounded,
+                                      autofillHints: const [AutofillHints.username, AutofillHints.email, AutofillHints.telephoneNumber],
                                       fillColor: AppColors.fieldFill,
                                       isRequired: true,
                                     ),
@@ -205,22 +206,12 @@ class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
                                       label: 'Password',
                                       controller: password,
                                       obscureText: true,
-                                      textInputAction: TextInputAction.next,
+                                      textInputAction: TextInputAction.done,
                                       prefixIconData: Icons.lock_outline_rounded,
                                       autofillHints: const [AutofillHints.password],
                                       fillColor: AppColors.fieldFill,
                                       isRequired: true,
-                                    ),
-                                    const AppFormFieldGap(height: 14),
-                                    AppTextField(
-                                      label: 'Server address',
-                                      controller: server,
-                                      keyboardType: TextInputType.url,
-                                      textInputAction: TextInputAction.done,
                                       onSubmitted: busy ? null : (_) => submit(),
-                                      prefixIconData: Icons.dns_outlined,
-                                      helperText: 'Use http://10.10.21.228:9080 when the API is on the Windows PC',
-                                      fillColor: AppColors.fieldFill,
                                     ),
                                     if (inlineError != null) ...[
                                       const SizedBox(height: 8),

@@ -5,8 +5,11 @@ import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.dto.InternalDtos.AccessInfo;
 import com.fairyland.common.dto.InternalDtos.AccountUpdate;
+import com.fairyland.common.dto.InternalDtos.BatchInfo;
 import com.fairyland.common.dto.InternalDtos.CourseInfo;
 import com.fairyland.common.dto.InternalDtos.CourseQuote;
+import com.fairyland.common.dto.InternalDtos.IdList;
+import com.fairyland.common.dto.InternalDtos.LiveClassScheduleInfo;
 import com.fairyland.common.dto.InternalDtos.RecipientList;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.dto.InternalDtos.UserInfo;
@@ -67,6 +70,54 @@ public final class ServiceClients {
 
     public List<UUID> recipients(UUID courseId) {
       return get("/internal/courses/{id}/recipients", RecipientList.class, courseId).userIds();
+    }
+
+    public LiveClassScheduleInfo liveClassSchedule(
+        UUID courseId, UUID catalogSubjectId, UUID teacherId, UUID batchId, UUID actorId) {
+      return liveClassSchedule(courseId, catalogSubjectId, null, null, teacherId, actorId);
+    }
+
+    public LiveClassScheduleInfo liveClassSchedule(
+        UUID courseId, UUID catalogSubjectId, UUID subjectId, UUID chapterId, UUID teacherId, UUID actorId) {
+      try {
+        return rest.get()
+            .uri(uriBuilder -> {
+              var builder = uriBuilder
+                  .path("/internal/live-class/schedule")
+                  .queryParam("courseId", courseId)
+                  .queryParam("teacherId", teacherId)
+                  .queryParam("actorId", actorId);
+              if (catalogSubjectId != null) {
+                builder.queryParam("catalogSubjectId", catalogSubjectId);
+              }
+              if (subjectId != null) {
+                builder.queryParam("subjectId", subjectId);
+              }
+              if (chapterId != null) {
+                builder.queryParam("chapterId", chapterId);
+              }
+              return builder.build();
+            })
+            .header(AuthHeaders.INTERNAL, token)
+            .retrieve()
+            .body(LiveClassScheduleInfo.class);
+      } catch (RestClientResponseException ex) {
+        throw mapMessage(ex);
+      }
+    }
+
+    public List<UUID> studentBatchIds(UUID studentId) {
+      List<UUID> ids = get("/internal/students/{id}/batch-ids", IdList.class, studentId).ids();
+      return ids == null ? List.of() : ids;
+    }
+
+    public List<UUID> batchStudentIds(UUID batchId) {
+      List<UUID> ids = get("/internal/batches/{id}/student-ids", IdList.class, batchId).ids();
+      return ids == null ? List.of() : ids;
+    }
+
+    public BatchInfo batch(UUID batchId) {
+      return get("/internal/batches/{id}", BatchInfo.class, batchId);
     }
 
     private <T> T get(String uri, Class<T> type, Object... vars) {
@@ -165,6 +216,26 @@ public final class ServiceClients {
     HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
     if (status != null && status.is4xxClientError()) {
       return new ApiException(status, "Request was rejected");
+    }
+    return new ApiException(HttpStatus.BAD_GATEWAY, "A related service is unavailable");
+  }
+
+  private static ApiException mapMessage(RestClientResponseException ex) {
+    HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+    String body = ex.getResponseBodyAsString();
+    String message = "Request was rejected";
+    if (body != null) {
+      int start = body.indexOf("\"message\":\"");
+      if (start >= 0) {
+        int from = start + 11;
+        int end = body.indexOf('"', from);
+        if (end > from) {
+          message = body.substring(from, end);
+        }
+      }
+    }
+    if (status != null && status.is4xxClientError()) {
+      return new ApiException(status, message);
     }
     return new ApiException(HttpStatus.BAD_GATEWAY, "A related service is unavailable");
   }

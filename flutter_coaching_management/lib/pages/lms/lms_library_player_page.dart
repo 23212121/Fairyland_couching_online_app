@@ -4,6 +4,8 @@ import 'package:video_player/video_player.dart';
 
 import '../../api.dart';
 import '../../format.dart';
+import '../../widgets/fairyland_app_bar.dart';
+import '../../widgets/fairyland_video_frame.dart';
 
 class LmsLibraryPlayerPage extends ConsumerStatefulWidget {
   const LmsLibraryPlayerPage({super.key, required this.contentLibraryId, this.title});
@@ -66,14 +68,29 @@ class _LmsLibraryPlayerPageState extends ConsumerState<LmsLibraryPlayerPage> {
   Widget build(BuildContext context) {
     final c = controller;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? 'Lesson')),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
+        title: Text(widget.title ?? 'Lesson'),
+      ),
       body: error != null
           ? Center(child: Text(error!))
           : c == null || !c.value.isInitialized
               ? const Center(child: CircularProgressIndicator())
-              : Column(
+              : ListView(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: FairylandVideoLayout.usesFixedFrame(FairylandVideoLayout.deviceFor(MediaQuery.sizeOf(context).width)) ? 16 : 0,
+                    vertical: 16,
+                  ),
                   children: [
-                    AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+                    FairylandVideoFrame(
+                      builder: (_) => Center(
+                        child: AspectRatio(
+                          aspectRatio: c.value.aspectRatio == 0 ? FairylandVideoLayout.aspectRatio : c.value.aspectRatio,
+                          child: VideoPlayer(c),
+                        ),
+                      ),
+                    ),
                     VideoProgressIndicator(c, allowScrubbing: true),
                   ],
                 ),

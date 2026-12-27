@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -65,7 +66,30 @@ public class ClassroomController {
         body.accessType(),
         body.recordingEnabled(),
         body.studentSelection(),
-        body.studentIds());
+        body.studentIds(),
+        body.courseId(),
+        body.catalogSubjectId(),
+        body.batchId(),
+        body.chapterId());
+  }
+
+  @PutMapping("/api/classes/{id}")
+  public ClassResponse update(@PathVariable UUID id, @Valid @RequestBody ScheduleRequest body, HttpServletRequest request) {
+    return classroom.updateCatalogClass(
+        CurrentUsers.require(request),
+        id,
+        body.title(),
+        body.startAt(),
+        body.endAt(),
+        body.teacherId(),
+        body.topic(),
+        body.description(),
+        body.courseId(),
+        body.catalogSubjectId(),
+        body.batchId(),
+        body.subjectId(),
+        body.chapterId(),
+        body.accessType());
   }
 
   @GetMapping("/api/classes/hub")
@@ -188,7 +212,7 @@ public class ClassroomController {
   }
 
   public record ScheduleRequest(
-      @NotNull UUID subjectId,
+      UUID subjectId,
       @NotBlank String title,
       @NotNull Instant startAt,
       @NotNull Instant endAt,
@@ -200,7 +224,11 @@ public class ClassroomController {
       String accessType,
       Boolean recordingEnabled,
       String studentSelection,
-      List<UUID> studentIds) {}
+      List<UUID> studentIds,
+      UUID courseId,
+      UUID catalogSubjectId,
+      UUID batchId,
+      UUID chapterId) {}
 
   public record ChatRequest(@NotBlank String message) {}
 }

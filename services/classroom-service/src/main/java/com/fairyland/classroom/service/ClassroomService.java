@@ -15,6 +15,7 @@ import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
 import com.fairyland.common.client.ServiceClients.AcademicClient;
 import com.fairyland.common.dto.InternalDtos.AccessInfo;
+import com.fairyland.common.dto.InternalDtos.LiveClassScheduleInfo;
 import com.fairyland.common.dto.InternalDtos.SubjectInfo;
 import com.fairyland.common.events.DomainEvents.ClassNoticeEvent;
 import com.fairyland.common.messaging.EventPublisher;
@@ -126,6 +127,55 @@ public class ClassroomService {
       Boolean recordingEnabled,
       String studentSelection,
       List<UUID> studentIds) {
+    return schedule(
+        user,
+        subjectId,
+        title,
+        startAt,
+        endAt,
+        teacherId,
+        topic,
+        description,
+        className,
+        sectionName,
+        accessType,
+        recordingEnabled,
+        studentSelection,
+        studentIds,
+        null,
+        null,
+        null,
+        null);
+  }
+
+  @Transactional
+  public ClassResponse schedule(
+      AuthenticatedUser user,
+      UUID subjectId,
+      String title,
+      Instant startAt,
+      Instant endAt,
+      UUID teacherId,
+      String topic,
+      String description,
+      String className,
+      String sectionName,
+      String accessType,
+      Boolean recordingEnabled,
+      String studentSelection,
+      List<UUID> studentIds,
+      UUID courseId,
+      UUID catalogSubjectId,
+      UUID batchId,
+      UUID chapterId) {
+    if (courseId != null || catalogSubjectId != null) {
+      return scheduleCatalogClass(
+          user, title, startAt, endAt, teacherId, topic, description, accessType, recordingEnabled,
+          studentSelection, studentIds, courseId, catalogSubjectId, subjectId, chapterId, null);
+    }
+    if (subjectId == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a course, subject, and teacher");
+    }
     SubjectInfo subject = academic.schedulingSubject(subjectId, user.id());
     if (!endAt.isAfter(startAt)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Class end must be after the start");
@@ -172,6 +222,134 @@ public class ClassroomService {
     liveClassroom.allocate(live, studentIds);
     events.publish("class.scheduled", new ClassNoticeEvent(
         live.getId(), subject.courseId(), subject.courseTitle(), live.getTitle(), live.getStartAt(), academic.recipients(subject.courseId())));
+    return toClass(live);
+  }
+
+  @Transactional
+  public ClassResponse updateCatalogClass(
+      AuthenticatedUser user,
+      UUID classId,
+      String title,
+      Instant startAt,
+      Instant endAt,
+      UUID teacherId,
+      String topic,
+      String description,
+      UUID courseId,
+      UUID catalogSubjectId,
+      UUID batchId,
+      UUID subjectId,
+      UUID chapterId,
+      String accessType) {
+    LiveClass live = classes.findById(classId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Class not found"));
+    String status = live.getStatus() == null ? "SCHEDULED" : live.getStatus().toUpperCase();
+    if (!"SCHEDULED".equals(status)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Only a scheduled class can be edited");
+    }
+    if (!(user.role().isAdmin() || user.id().equals(live.getTeacherId()))) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Only the assigned teacher can manage this class");
+    }
+    UUID host = user.role() == Role.TEACHER ? user.id() : (teacherId == null ? live.getTeacherId() : teacherId);
+    scheduleCatalogClass(
+        user,
+        title,
+        startAt,
+        endAt,
+        host,
+        topic,
+        description,
+        accessType == null || accessType.isBlank() ? live.getAccessType() : accessType,
+        live.getRecordingEnabled(),
+        live.getStudentSelection(),
+        List.of(),
+        courseId == null ? live.getCourseId() : courseId,
+        catalogSubjectId == null ? live.getCatalogSubjectId() : catalogSubjectId,
+        subjectId == null ? live.getSubjectId() : subjectId,
+        chapterId == null ? live.getChapterId() : chapterId,
+        live);
+    return toClass(live);
+  }
+
+  private ClassResponse scheduleCatalogClass(
+      AuthenticatedUser user,
+      String title,
+      Instant startAt,
+      Instant endAt,
+      UUID teacherId,
+      String topic,
+      String description,
+      String accessType,
+      Boolean recordingEnabled,
+      String studentSelection,
+      List<UUID> studentIds,
+      UUID courseId,
+      UUID catalogSubjectId,
+      UUID subjectId,
+      UUID chapterId,
+      LiveClass existing) {
+    if (!user.role().isAdmin() && user.role() != Role.TEACHER) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "You cannot schedule a class");
+    }
+    if ((title == null || title.isBlank()) && chapterId == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a chapter title");
+    }
+    if (startAt == null || endAt == null || !endAt.isAfter(startAt)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Class end must be after the start");
+    }
+    if (courseId == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a course for this live class");
+    }
+    if (catalogSubjectId == null && subjectId == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a subject for this live class");
+    }
+    if (chapterId == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a chapter for this live class");
+    }
+    UUID host = user.role() == Role.TEACHER ? user.id() : teacherId;
+    if (host == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose the teacher who will conduct this class");
+    }
+    LiveClassScheduleInfo plan = academic.liveClassSchedule(courseId, catalogSubjectId, subjectId, chapterId, host, user.id());
+    Instant windowStart = plan.courseStart();
+    Instant windowEnd = plan.courseEnd();
+    boolean enforceWindow = windowStart != null && windowEnd != null && windowEnd.isAfter(Instant.now());
+    if (enforceWindow && (startAt.isBefore(windowStart) || endAt.isAfter(windowEnd))) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Class time must sit inside the course start and end");
+    }
+    UUID excludeId = existing == null ? null : existing.getId();
+    if (!classes.findTeacherConflicts(plan.teacherId(), startAt, endAt, excludeId).isEmpty()) {
+      throw new ApiException(HttpStatus.CONFLICT, "That teacher already has a live class at this time");
+    }
+    LiveClass live = existing == null ? new LiveClass() : existing;
+    live.setCourseId(plan.courseId());
+    live.setSubjectId(plan.courseSubjectId());
+    live.setCatalogSubjectId(plan.catalogSubjectId());
+    live.setBatchId(null);
+    live.setChapterId(plan.chapterId());
+    String chapterTitle = plan.chapterTitle();
+    live.setTitle(chapterTitle == null || chapterTitle.isBlank()
+        ? (title == null ? "Live class" : title.trim())
+        : chapterTitle.trim());
+    live.setStartAt(startAt);
+    live.setEndAt(endAt);
+    live.setTeacherId(plan.teacherId());
+    live.setTopic(blankToNull(topic));
+    live.setDescription(blankToNull(description));
+    live.setClassName(plan.courseTitle());
+    live.setSectionName(plan.catalogSubjectTitle());
+    live.setAccessType(accessType == null || accessType.isBlank() ? "PAID" : accessType.trim().toUpperCase());
+    live.setRecordingEnabled(Boolean.TRUE.equals(recordingEnabled));
+    live.setStudentSelection(studentSelection == null || studentSelection.isBlank() ? "ALL" : studentSelection.trim().toUpperCase());
+    if (existing == null) {
+      live.setStatus("SCHEDULED");
+      live.setChatEnabled(true);
+    }
+    classes.save(live);
+    if (existing == null) {
+      liveClassroom.allocate(live, studentIds);
+      events.publish("class.scheduled", new ClassNoticeEvent(
+          live.getId(), plan.courseId(), plan.courseTitle(), live.getTitle(), live.getStartAt(), liveClassroom.noticeRecipients(live)));
+    }
     return toClass(live);
   }
 

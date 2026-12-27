@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../route_history.dart';
 import '../session.dart';
 import '../theme/coach_layout.dart';
+import 'fairyland_app_bar.dart';
 import 'fairyland_logo.dart';
 import 'notification_center.dart';
 import 'profile_menu_button.dart';
@@ -31,10 +33,12 @@ class CoachingAppHeader extends ConsumerWidget {
     final compact = !CoachLayout.pinSidebar(context);
     final fg = light ? Colors.white : const Color(0xFF0F172A);
     final bg = light ? const Color(0xFF0F3D4C) : Colors.white;
-    final path = GoRouterState.of(context).uri.toString();
+    final uri = GoRouterState.of(context).uri;
+    final path = uri.toString();
     final loginPath = path.startsWith('/login')
         ? '/login'
         : '/login?next=${Uri.encodeComponent(path)}';
+    final showBack = coachingShowsBack(uri.path);
 
     return Material(
       color: bg,
@@ -47,13 +51,19 @@ class CoachingAppHeader extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(
               children: [
+                if (showBack)
+                  IconButton(
+                    icon: Icon(Icons.arrow_back, color: fg),
+                    tooltip: 'Back',
+                    onPressed: () => fairylandBack(context),
+                  ),
                 if (compact && onOpenMenu != null)
                   IconButton(
                     icon: Icon(Icons.more_vert, color: fg),
                     tooltip: 'Menu',
                     onPressed: onOpenMenu,
                   )
-                else
+                else if (!showBack)
                   const SizedBox(width: 12),
                 FairylandLogo(height: 28, onDark: light),
                 const SizedBox(width: 10),

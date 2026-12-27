@@ -20,10 +20,12 @@ class SidebarBrandHeader extends StatelessWidget {
     super.key,
     this.collapsed = false,
     this.onTap,
+    this.trailing,
   });
 
   final bool collapsed;
   final VoidCallback? onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -31,14 +33,37 @@ class SidebarBrandHeader extends StatelessWidget {
         ? const FairylandLogo.mark(height: 36)
         : const FairylandLogo(height: 40, onDark: true);
 
+    final logoButton = onTap == null
+        ? logo
+        : InkWell(
+            onTap: onTap,
+            hoverColor: SidebarColors.hover,
+            child: logo,
+          );
+
     final inner = Padding(
       padding: collapsed
-          ? const EdgeInsets.fromLTRB(12, 14, 12, 14)
-          : const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Align(
-        alignment: collapsed ? Alignment.center : Alignment.centerLeft,
-        child: logo,
-      ),
+          ? const EdgeInsets.fromLTRB(8, 8, 8, 12)
+          : const EdgeInsets.fromLTRB(12, 8, 4, 12),
+      child: collapsed
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (trailing != null) trailing!,
+                logoButton,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: logoButton,
+                  ),
+                ),
+                if (trailing != null) trailing!,
+              ],
+            ),
     );
 
     return Column(
@@ -47,13 +72,7 @@ class SidebarBrandHeader extends StatelessWidget {
       children: [
         Material(
           color: Colors.transparent,
-          child: onTap == null
-              ? inner
-              : InkWell(
-                  onTap: onTap,
-                  hoverColor: SidebarColors.hover,
-                  child: inner,
-                ),
+          child: inner,
         ),
         const Divider(height: 1, color: SidebarColors.divider),
       ],

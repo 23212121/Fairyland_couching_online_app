@@ -37,6 +37,8 @@ import 'pages/coaching/coaching_assignment_form_page.dart';
 import 'pages/coaching/coaching_assignments_page.dart';
 import 'pages/coaching/coaching_content_library_page.dart';
 import 'pages/coaching/coaching_manage_hub_page.dart';
+import 'pages/coaching/subject_form_page.dart';
+import 'pages/coaching/subject_management_page.dart';
 import 'pages/school/classes/class_teachers_roster_page.dart';
 import 'pages/school/classes/classes_students_page.dart';
 import 'pages/school/classes/classes_subjects_page.dart';
@@ -114,7 +116,7 @@ String? _mapLegacySchoolRoute(String location, Uri uri) {
 
 final routerProvider = Provider<GoRouter>((ref) {
   final session = ref.read(sessionProvider);
-  return GoRouter(
+  final router = GoRouter(
     refreshListenable: session,
     initialLocation: '/splash',
     redirect: (context, state) {
@@ -195,6 +197,15 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(path: '/coaching/subjects', builder: (_, __) => const ClassesSubjectsPage()),
+          GoRoute(path: '/coaching/manage-subjects', builder: (_, __) => const SubjectManagementPage()),
+          GoRoute(
+            path: '/coaching/manage-subjects/new',
+            builder: (_, state) => SubjectFormPage(courseId: state.uri.queryParameters['courseId']),
+          ),
+          GoRoute(
+            path: '/coaching/manage-subjects/:id',
+            builder: (_, state) => SubjectFormPage(subjectId: state.pathParameters['id']),
+          ),
           GoRoute(path: '/coaching/content-library', builder: (_, __) => const CoachingContentLibraryPage()),
           GoRoute(path: '/coaching/students', builder: (_, __) => const ClassesStudentsPage()),
           GoRoute(path: '/coaching/teachers', builder: (_, __) => const ClassTeachersRosterPage()),
@@ -344,6 +355,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  return router;
 });
 
 void ensureCoachingPortal(Session session) {

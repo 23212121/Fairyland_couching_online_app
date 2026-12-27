@@ -8,6 +8,8 @@ import 'package:video_player/video_player.dart';
 import 'network_video_view.dart';
 import 'web_auth_video_fetch.dart';
 import 'web_video_url.dart';
+import 'widgets/fairyland_app_bar.dart';
+import 'widgets/fairyland_video_frame.dart';
 
 class S3MediaPlayerPage extends StatefulWidget {
   const S3MediaPlayerPage({
@@ -17,6 +19,7 @@ class S3MediaPlayerPage extends StatefulWidget {
     this.authFileUrl,
     this.accessToken,
     this.qualityLabel,
+    this.onCompleted,
   });
 
   final String title;
@@ -24,6 +27,7 @@ class S3MediaPlayerPage extends StatefulWidget {
   final String? authFileUrl;
   final String? accessToken;
   final String? qualityLabel;
+  final VoidCallback? onCompleted;
 
   @override
   State<S3MediaPlayerPage> createState() => _S3MediaPlayerPageState();
@@ -36,6 +40,13 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
   String? webPlayUrl;
   String? webBlobUrl;
   bool webAuthLoading = false;
+  bool completedSent = false;
+
+  void _markCompleted() {
+    if (completedSent || widget.onCompleted == null) return;
+    completedSent = true;
+    widget.onCompleted!();
+  }
 
   @override
   void initState() {
@@ -91,7 +102,13 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
       );
       await player.initialize();
       player.addListener(() {
-        if (mounted) setState(() {});
+        if (!mounted) return;
+        final duration = player.value.duration;
+        final position = player.value.position;
+        if (duration > Duration.zero && position >= duration - const Duration(milliseconds: 400)) {
+          _markCompleted();
+        }
+        setState(() {});
       });
       await player.play();
       if (!mounted) {
@@ -151,87 +168,99 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
     final duration = player?.value.duration ?? Duration.zero;
     final position = player?.value.position ?? Duration.zero;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => fairylandBack(context),
+        ),
+        title: Text(widget.title),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: FairylandVideoLayout.usesFixedFrame(FairylandVideoLayout.deviceFor(MediaQuery.sizeOf(context).width)) ? 16 : 0,
+          vertical: 16,
+        ),
         children: [
           if (widget.qualityLabel != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(widget.qualityLabel!, style: Theme.of(context).textTheme.bodyMedium),
             ),
-          AspectRatio(
-            aspectRatio: player == null || !player.value.isInitialized ? 16 / 9 : player.value.aspectRatio,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: error != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+          FairylandVideoFrame(
+            builder: (_) => error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(error!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: _openExternal,
+                            icon: const Icon(Icons.open_in_new_outlined),
+                            label: const Text('Open in browser'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : webPlayer
+                    ? webAuthLoading
+                        ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                        : buildNetworkVideoView(
+                            url: webPlayUrl ?? widget.playUrl,
+                            onEnded: _markCompleted,
+                            onError: (message) {
+                              if (!mounted) return;
+                              if (widget.authFileUrl != null && webBlobUrl == null) {
+                                _retryWebWithAuth();
+                                return;
+                              }
+                              setState(() => error = message);
+                            },
+                          )
+                    : player == null || !player.value.isInitialized
+                        ? const Center(child: CircularProgressIndicator(color: Colors.white))
+                        : Stack(
+                            alignment: Alignment.center,
                             children: [
-                              Text(error!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
-                              const SizedBox(height: 12),
-                              FilledButton.icon(
-                                onPressed: _openExternal,
-                                icon: const Icon(Icons.open_in_new_outlined),
-                                label: const Text('Open in browser'),
+                              Center(
+                                child: AspectRatio(
+                                  aspectRatio: player.value.aspectRatio == 0 ? FairylandVideoLayout.aspectRatio : player.value.aspectRatio,
+                                  child: VideoPlayer(player),
+                                ),
                               ),
+                              if (!player.value.isPlaying)
+                                IconButton.filled(
+                                  iconSize: 56,
+                                  onPressed: () => player.play(),
+                                  icon: const Icon(Icons.play_arrow_rounded),
+                                ),
                             ],
                           ),
-                        ),
-                      )
-                    : webPlayer
-                        ? webAuthLoading
-                            ? const Center(child: CircularProgressIndicator(color: Colors.white))
-                            : buildNetworkVideoView(
-                                url: webPlayUrl ?? widget.playUrl,
-                                onError: (message) {
-                                  if (!mounted) return;
-                                  if (widget.authFileUrl != null && webBlobUrl == null) {
-                                    _retryWebWithAuth();
-                                    return;
-                                  }
-                                  setState(() => error = message);
-                                },
-                              )
-                        : player == null || !player.value.isInitialized
-                            ? const Center(child: CircularProgressIndicator(color: Colors.white))
-                            : Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  VideoPlayer(player),
-                                  if (!player.value.isPlaying)
-                                    IconButton.filled(
-                                      iconSize: 56,
-                                      onPressed: () => player.play(),
-                                      icon: const Icon(Icons.play_arrow_rounded),
-                                    ),
-                                ],
-                              ),
-              ),
-            ),
           ),
           if (kIsWeb && error == null) ...[
             const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _openExternal,
-                icon: const Icon(Icons.open_in_new_outlined),
-                label: const Text('Open in browser if playback fails'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _openExternal,
+                  icon: const Icon(Icons.open_in_new_outlined),
+                  label: const Text('Open in browser if playback fails'),
+                ),
               ),
             ),
           ],
           if (player != null && player.value.isInitialized) ...[
             const SizedBox(height: 12),
-            Row(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
               children: [
                 IconButton(
                   onPressed: () {
@@ -255,6 +284,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
                 ),
                 Text('${_timeLabel(position)} / ${_timeLabel(duration)}', style: Theme.of(context).textTheme.bodySmall),
               ],
+            ),
             ),
           ],
         ],
@@ -342,28 +372,36 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
   Widget build(BuildContext context) {
     final player = controller;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => fairylandBack(context),
+        ),
+        title: Text(widget.title),
+      ),
       body: Center(
         child: error != null
             ? Padding(padding: const EdgeInsets.all(24), child: Text(error!, textAlign: TextAlign.center))
             : webPreview && blobUrl != null
-                ? Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: buildNetworkVideoView(
-                        url: blobUrl!,
-                        onError: (message) {
-                          if (mounted) setState(() => error = message ?? 'Could not play preview');
-                        },
-                      ),
+                ? FairylandVideoFrame(
+                    builder: (_) => buildNetworkVideoView(
+                      url: blobUrl!,
+                      onError: (message) {
+                        if (mounted) setState(() => error = message ?? 'Could not play preview');
+                      },
                     ),
                   )
                 : player == null || !player.value.isInitialized
                     ? const CircularProgressIndicator()
-                    : AspectRatio(
-                        aspectRatio: player.value.aspectRatio,
-                        child: VideoPlayer(player),
+                    : FairylandVideoFrame(
+                        builder: (_) => Center(
+                          child: AspectRatio(
+                            aspectRatio: player.value.aspectRatio == 0 ? FairylandVideoLayout.aspectRatio : player.value.aspectRatio,
+                            child: VideoPlayer(player),
+                          ),
+                        ),
                       ),
       ),
     );

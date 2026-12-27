@@ -6,6 +6,7 @@ import 'package:video_player/video_player.dart';
 import '../downloads.dart';
 import '../format.dart';
 import '../widgets.dart';
+import '../widgets/fairyland_video_frame.dart';
 import 'student_home_dashboard.dart';
 
 class DownloadsPage extends StatefulWidget {
@@ -94,11 +95,28 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: fairylandAppBar(context, title: widget.title),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(widget.title),
+      ),
       body: error != null
           ? EmptyView(title: error!)
           : controller.value.isInitialized
-              ? Center(child: AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)))
+              ? Center(
+                  child: FairylandVideoFrame(
+                    builder: (_) => Center(
+                      child: AspectRatio(
+                        aspectRatio: controller.value.aspectRatio == 0 ? FairylandVideoLayout.aspectRatio : controller.value.aspectRatio,
+                        child: VideoPlayer(controller),
+                      ),
+                    ),
+                  ),
+                )
               : const Center(child: CircularProgressIndicator()),
     );
   }

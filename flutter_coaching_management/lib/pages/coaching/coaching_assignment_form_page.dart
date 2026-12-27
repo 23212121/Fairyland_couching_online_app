@@ -19,14 +19,15 @@ class CoachingAssignmentFormPage extends ConsumerStatefulWidget {
 }
 
 class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentFormPage> {
-  final title = TextEditingController();
   final instructions = TextEditingController();
   final maxMarks = TextEditingController(text: '50');
-  List<Map<String, dynamic>> batches = [];
-  List<Map<String, dynamic>> assignedSubjects = [];
+  List<Map<String, dynamic>> courses = [];
+  List<Map<String, dynamic>> subjects = [];
+  List<Map<String, dynamic>> chapters = [];
   List<Map<String, dynamic>> teachers = [];
-  String? batchId;
+  String? courseId;
   String? subjectId;
+  String? chapterId;
   String? teacherId;
   DateTime? dueAt;
   String? pickedPdfName;
@@ -39,48 +40,25 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
 
   bool get admin => isAdmin(ref.read(sessionProvider).role);
 
-  Map<String, dynamic>? get selectedBatch {
-    for (final batch in batches) {
-      if (batch['id']?.toString() == batchId) return batch;
-    }
-    return null;
+  List<Map<String, dynamic>> get subjectsForCourse {
+    if (courseId == null || courseId!.isEmpty) return const [];
+    return subjects.where((subject) => subject['courseId']?.toString() == courseId).toList();
   }
 
-  List<Map<String, dynamic>> get subjects => assignedSubjects;
-
-  List<Map<String, dynamic>> get batchesForSubject {
-    if (subjectId == null || subjectId!.isEmpty) return batches;
-    final teacherUserId = ref.read(sessionProvider).userId;
-    return batches.where((batch) {
-      final raw = batch['subjects'] as List? ?? [];
-      for (final item in raw) {
-        if (item is! Map) continue;
-        final id = (item['subjectId'] ?? item['id'])?.toString();
-        if (id != subjectId) continue;
-        if (admin) return true;
-        final assignedTeacher = item['teacherId']?.toString();
-        if (assignedTeacher == null || assignedTeacher.isEmpty || assignedTeacher == teacherUserId) {
-          return true;
-        }
-      }
-      return false;
-    }).toList();
+  List<Map<String, dynamic>> get chaptersForSubject {
+    if (subjectId == null || subjectId!.isEmpty) return const [];
+    return chapters.where((chapter) => chapter['subjectId']?.toString() == subjectId).toList();
   }
 
   String _subjectLabel(Map<String, dynamic> subject) {
-    final name = (subject['subjectName'] ?? subject['name'] ?? 'Subject').toString();
-    final className = subject['className']?.toString();
-    if (className == null || className.isEmpty) return name;
-    return '$name · $className';
+    return (subject['title'] ?? subject['subjectName'] ?? subject['name'] ?? 'Subject').toString();
   }
 
-  String _batchLabel(Map<String, dynamic> batch) {
-    final display = batch['displayName']?.toString().trim() ?? '';
-    final name = (batch['name'] ?? 'Batch').toString();
-    final className = batch['className']?.toString().trim() ?? '';
-    final batchName = display.isNotEmpty ? display : name;
-    if (className.isEmpty || batchName.contains(className)) return batchName;
-    return '$className · $batchName';
+  String _courseLabel(Map<String, dynamic> course) {
+    final title = (course['title'] ?? 'Course').toString();
+    final subject = course['catalogSubjectTitle']?.toString();
+    if (subject == null || subject.isEmpty) return title;
+    return '$title · $subject';
   }
 
   @override
@@ -91,7 +69,6 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
 
   @override
   void dispose() {
-    title.dispose();
     instructions.dispose();
     maxMarks.dispose();
     super.dispose();
@@ -100,26 +77,31 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
   Future<void> load() async {
     try {
       final api = ref.read(apiProvider);
-      final batchRows = await api.myClassCatalogBatches();
-      var subjectRows = <Map<String, dynamic>>[];
-      try {
-        subjectRows = await api.classCatalogAllSubjects();
-      } catch (_) {}
-      var teacherRows = <Map<String, dynamic>>[];
-      if (admin) {
-        try {
-          teacherRows = await api.classCatalogTeachers();
-        } catch (_) {}
-      }
+      final options = await api.liveClassScheduleOptions();
       if (!mounted) return;
       setState(() {
-        batches = batchRows;
-        assignedSubjects = subjectRows;
-        teachers = teacherRows;
-        subjectId = subjectRows.isEmpty ? null : (subjectRows.first['id'] ?? subjectRows.first['subjectId'])?.toString();
+        courses = [
+          for (final item in options['courses'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        subjects = [
+          for (final item in options['subjects'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        chapters = [
+          for (final item in options['chapters'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        teachers = [
+          for (final item in options['teachers'] as List? ?? [])
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        if (!admin) {
+          teacherId = options['teacherId']?.toString() ?? ref.read(sessionProvider).userId;
+        }
         loading = false;
       });
-      _syncSubjectAndTeacher();
+      _syncCourseAndTeacher();
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -129,30 +111,23 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
     }
   }
 
-  void _syncSubjectAndTeacher() {
-    final matchingBatches = batchesForSubject;
+  void _syncCourseAndTeacher() {
     setState(() {
-      if (matchingBatches.isEmpty) {
-        batchId = null;
-      } else if (!matchingBatches.any((batch) => batch['id']?.toString() == batchId)) {
-        batchId = matchingBatches.first['id']?.toString();
+      if (courseId != null && !courses.any((course) => course['id']?.toString() == courseId)) {
+        courseId = courses.length == 1 ? courses.first['id']?.toString() : null;
       }
-      if (admin) {
-        teacherId = _teacherForSubject() ?? (teachers.isEmpty ? null : teachers.first['id']?.toString());
+      final matchingSubjects = subjectsForCourse;
+      if (subjectId != null && !matchingSubjects.any((subject) => subject['id']?.toString() == subjectId)) {
+        subjectId = matchingSubjects.length == 1 ? matchingSubjects.first['id']?.toString() : null;
+      }
+      final matchingChapters = chaptersForSubject;
+      if (chapterId == null || chapterId!.isEmpty || !matchingChapters.any((chapter) => chapter['id']?.toString() == chapterId)) {
+        chapterId = matchingChapters.isEmpty ? null : matchingChapters.first['id']?.toString();
+      }
+      if (admin && (teacherId == null || teacherId!.isEmpty) && teachers.isNotEmpty) {
+        teacherId = teachers.first['id']?.toString();
       }
     });
-  }
-
-  String? _teacherForSubject() {
-    for (final batch in batchesForSubject) {
-      final raw = batch['subjects'] as List? ?? [];
-      for (final item in raw) {
-        if (item is! Map) continue;
-        final id = (item['subjectId'] ?? item['id'])?.toString();
-        if (id == subjectId) return item['teacherId']?.toString();
-      }
-    }
-    return null;
   }
 
   Future<void> pickDue() async {
@@ -209,22 +184,27 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
     });
   }
 
+  String _chapterTitle() {
+    for (final chapter in chaptersForSubject) {
+      if (chapter['id']?.toString() == chapterId) {
+        return chapter['title']?.toString().trim() ?? '';
+      }
+    }
+    return '';
+  }
+
   Future<void> save() async {
-    final batch = selectedBatch;
-    if (title.text.trim().isEmpty || batch == null) {
-      showMessage(context, 'Add a title and choose a batch');
+    if (courseId == null || courseId!.isEmpty) {
+      showMessage(context, 'Choose a course');
       return;
     }
     if (subjectId == null || subjectId!.isEmpty) {
       showMessage(context, 'Choose a subject');
       return;
     }
-    Map<String, dynamic>? selectedSubject;
-    for (final subject in subjects) {
-      if ((subject['id'] ?? subject['subjectId'])?.toString() == subjectId) {
-        selectedSubject = subject;
-        break;
-      }
+    if (chapterId == null || chapterId!.isEmpty || _chapterTitle().isEmpty) {
+      showMessage(context, 'Choose a chapter title');
+      return;
     }
     if (dueAt == null) {
       showMessage(context, 'Select submission last date');
@@ -242,11 +222,11 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
     try {
       final created = await ref.read(apiProvider).createCoachingAssignmentWithQuestionPdf(
             fields: {
-              'title': title.text.trim(),
+              'title': _chapterTitle(),
               'instructions': instructions.text.trim(),
-              'classId': selectedSubject?['classId'] ?? batch['classId'],
-              'sectionId': batch['id'],
+              'courseId': courseId,
               'subjectId': subjectId,
+              'chapterId': chapterId,
               if (teacherId != null) 'teacherId': teacherId,
               'maxMarks': int.tryParse(maxMarks.text.trim()) ?? 50,
               'dueAt': dueAt!.toUtc().toIso8601String(),
@@ -322,7 +302,7 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
                             child: Text(error!, style: const TextStyle(color: Color(0xFFB91C1C))),
                           ),
                         Text(
-                          'Choose the subject and batch, then attach the question PDF.',
+                          'Choose the course, subject, and chapter title, then attach the question PDF.',
                           style: TextStyle(
                             fontSize: phone ? 14 : 15,
                             color: const Color(0xFF475569),
@@ -354,40 +334,67 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
   }
 
   Widget _detailsCard({required bool pairFields, required bool phone}) {
-    final subjectField = subjects.isEmpty
-        ? Text(admin ? 'Add a subject before creating this assignment.' : 'No subjects are assigned to you yet.')
+    final courseField = courses.isEmpty
+        ? Text(admin ? 'Create a course before assigning work.' : 'No courses are assigned to you yet.')
         : _dropdownField(
-            label: 'Select Subject',
-            fieldKey: 'subject-$subjectId',
-            value: subjects.any((subject) => (subject['id'] ?? subject['subjectId'])?.toString() == subjectId) ? subjectId : null,
+            label: 'Select Course',
+            fieldKey: 'course-$courseId',
+            value: courses.any((course) => course['id']?.toString() == courseId) ? courseId : null,
             items: [
-              for (final subject in subjects)
+              for (final course in courses)
                 DropdownMenuItem(
-                  value: (subject['id'] ?? subject['subjectId'])?.toString(),
-                  child: Text(_subjectLabel(subject), overflow: TextOverflow.ellipsis),
+                  value: course['id']?.toString(),
+                  child: Text(_courseLabel(course), overflow: TextOverflow.ellipsis),
                 ),
             ],
             onChanged: (value) {
-              setState(() => subjectId = value);
-              _syncSubjectAndTeacher();
+              setState(() {
+                courseId = value;
+                subjectId = null;
+                chapterId = null;
+              });
+              _syncCourseAndTeacher();
             },
           );
-    final batchField = batches.isEmpty
-        ? const Text('Create a batch before assigning work.')
-        : batchesForSubject.isEmpty
-            ? const Text('No batch is available for this subject.')
+    final subjectField = courseId == null
+        ? const Text('Choose a course to see its subjects.')
+        : subjectsForCourse.isEmpty
+            ? Text(admin ? 'Add a subject under this course first.' : 'No subjects are available for this course.')
             : _dropdownField(
-                label: 'Select Batch',
-                fieldKey: 'batch-$subjectId-$batchId',
-                value: batchesForSubject.any((batch) => batch['id']?.toString() == batchId) ? batchId : null,
+                label: 'Select Subject',
+                fieldKey: 'subject-$courseId-$subjectId',
+                value: subjectsForCourse.any((subject) => subject['id']?.toString() == subjectId) ? subjectId : null,
                 items: [
-                  for (final batch in batchesForSubject)
+                  for (final subject in subjectsForCourse)
                     DropdownMenuItem(
-                      value: batch['id']?.toString(),
-                      child: Text(_batchLabel(batch), overflow: TextOverflow.ellipsis),
+                      value: subject['id']?.toString(),
+                      child: Text(_subjectLabel(subject), overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (value) => setState(() => batchId = value),
+                onChanged: (value) {
+                  setState(() {
+                    subjectId = value;
+                    chapterId = null;
+                  });
+                  _syncCourseAndTeacher();
+                },
+              );
+    final chapterField = subjectId == null
+        ? const Text('Choose a subject to see its chapter titles.')
+        : chaptersForSubject.isEmpty
+            ? const Text('Add a chapter under this subject first.')
+            : _dropdownField(
+                label: 'Chapter title',
+                fieldKey: 'chapter-$subjectId-$chapterId',
+                value: chaptersForSubject.any((chapter) => chapter['id']?.toString() == chapterId) ? chapterId : null,
+                items: [
+                  for (final chapter in chaptersForSubject)
+                    DropdownMenuItem(
+                      value: chapter['id']?.toString(),
+                      child: Text(chapter['title']?.toString() ?? 'Chapter', overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (value) => setState(() => chapterId = value),
               );
 
     return _sectionCard(
@@ -395,31 +402,22 @@ class _CoachingAssignmentFormPageState extends ConsumerState<CoachingAssignmentF
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _fieldLabel('Assignment Title'),
-          TextField(
-            controller: title,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              hintText: 'Enter assignment title',
-              filled: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (pairFields && subjects.isNotEmpty && batchesForSubject.isNotEmpty)
+          if (pairFields)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: subjectField),
+                Expanded(child: courseField),
                 const SizedBox(width: 12),
-                Expanded(child: batchField),
+                Expanded(child: subjectField),
               ],
             )
           else ...[
-            subjectField,
+            courseField,
             const SizedBox(height: 16),
-            batchField,
+            subjectField,
           ],
+          const SizedBox(height: 16),
+          chapterField,
           if (admin) ...[
             const SizedBox(height: 16),
             if (teachers.isEmpty)

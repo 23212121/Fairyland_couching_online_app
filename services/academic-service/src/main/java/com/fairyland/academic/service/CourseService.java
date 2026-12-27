@@ -10,6 +10,7 @@ import com.fairyland.common.dto.InternalDtos.UserInfo;
 import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.academic.domain.Course;
+import com.fairyland.academic.domain.CourseChapter;
 import com.fairyland.academic.domain.CoursePricingPlan;
 import com.fairyland.academic.domain.CourseTeacher;
 import com.fairyland.academic.domain.Enrollment;
@@ -32,6 +33,7 @@ import com.fairyland.academic.dto.AcademicDtos.SubjectResponse;
 import com.fairyland.academic.dto.AcademicDtos.TeacherAssignmentResponse;
 import com.fairyland.academic.dto.AcademicDtos.UpsertCourseRequest;
 import com.fairyland.academic.dto.AcademicDtos.UpsertSubjectRequest;
+import com.fairyland.academic.repo.CourseChapterRepository;
 import com.fairyland.academic.repo.CoursePricingPlanRepository;
 import com.fairyland.academic.repo.CourseRepository;
 import com.fairyland.academic.repo.CourseTeacherRepository;
@@ -57,6 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseService {
   private final CourseRepository courses;
   private final SubjectRepository subjects;
+  private final CourseChapterRepository chapters;
   private final CourseTeacherRepository teachers;
   private final EnrollmentRepository enrollments;
   private final MaterialRepository materials;
@@ -72,6 +75,7 @@ public class CourseService {
   public CourseService(
       CourseRepository courses,
       SubjectRepository subjects,
+      CourseChapterRepository chapters,
       CourseTeacherRepository teachers,
       EnrollmentRepository enrollments,
       MaterialRepository materials,
@@ -84,6 +88,7 @@ public class CourseService {
       SchoolGradeClassRepository gradeClasses) {
     this.courses = courses;
     this.subjects = subjects;
+    this.chapters = chapters;
     this.teachers = teachers;
     this.enrollments = enrollments;
     this.materials = materials;
@@ -158,9 +163,8 @@ public class CourseService {
     course.setCreatedBy(user.id());
     courses.save(course);
     replacePlans(course, request);
-    if (request.assignedTeacherId() != null) {
-      assign(user, course.getId(), new AssignTeacherRequest(request.assignedTeacherId(), null));
-    }
+    assignTeachers(user, course.getId(), request.assignedTeacherId(), request.assignedTeacherIds());
+    ensureStarterContent(course);
     return detail(user, course);
   }
 
@@ -171,6 +175,7 @@ public class CourseService {
     apply(course, request);
     Course saved = courses.save(course);
     replacePlans(saved, request);
+    assignTeachers(user, saved.getId(), request.assignedTeacherId(), request.assignedTeacherIds());
     return detail(user, saved);
   }
 
@@ -191,9 +196,13 @@ public class CourseService {
   public SubjectResponse addSubject(AuthenticatedUser user, UUID courseId, UpsertSubjectRequest request) {
     access.requireManager(user, courseId);
     access.requireCourse(courseId);
+    String title = request.title().trim();
+    if (subjects.existsByCourseIdAndTitleIgnoreCase(courseId, title)) {
+      throw new ApiException(HttpStatus.CONFLICT, "A subject with this name already exists in the selected course");
+    }
     Subject subject = new Subject();
     subject.setCourseId(courseId);
-    subject.setTitle(request.title().trim());
+    subject.setTitle(title);
     subject.setDescription(clean(request.description()));
     subject.setSortOrder(subjects.findByCourseIdOrderBySortOrderAsc(courseId).size());
     subjects.save(subject);
@@ -204,7 +213,11 @@ public class CourseService {
   public SubjectResponse updateSubject(AuthenticatedUser user, UUID subjectId, UpsertSubjectRequest request) {
     Subject subject = requireSubject(subjectId);
     access.requireManager(user, subject.getCourseId());
-    subject.setTitle(request.title().trim());
+    String title = request.title().trim();
+    if (subjects.existsByCourseIdAndTitleIgnoreCaseAndIdNot(subject.getCourseId(), title, subject.getId())) {
+      throw new ApiException(HttpStatus.CONFLICT, "A subject with this name already exists in the selected course");
+    }
+    subject.setTitle(title);
     subject.setDescription(clean(request.description()));
     return subjectResponse(subjects.save(subject), false, List.of());
   }
@@ -299,6 +312,42 @@ public class CourseService {
       throw new ApiException(HttpStatus.FORBIDDEN, "You are not assigned to this course");
     }
     return subjectResponse(subject, locked, List.of());
+  }
+
+  private void ensureStarterContent(Course course) {
+    if (!subjects.findByCourseIdOrderBySortOrderAsc(course.getId()).isEmpty()) {
+      return;
+    }
+    Subject subject = new Subject();
+    subject.setCourseId(course.getId());
+    subject.setTitle(course.getTitle());
+    subject.setDescription(course.getDescription());
+    subject.setSortOrder(0);
+    subject.setActive(true);
+    subjects.save(subject);
+    CourseChapter chapter = new CourseChapter();
+    chapter.setCourseId(course.getId());
+    chapter.setSubjectId(subject.getId());
+    chapter.setTitle(course.getTitle());
+    chapter.setDescription(course.getDescription());
+    chapter.setSortOrder(0);
+    chapter.setActive(true);
+    chapters.save(chapter);
+  }
+
+  private void assignTeachers(AuthenticatedUser user, UUID courseId, UUID assignedTeacherId, List<UUID> assignedTeacherIds) {
+    LinkedHashSet<UUID> ids = new LinkedHashSet<>();
+    if (assignedTeacherIds != null) {
+      ids.addAll(assignedTeacherIds);
+    }
+    if (assignedTeacherId != null) {
+      ids.add(assignedTeacherId);
+    }
+    for (UUID teacherId : ids) {
+      if (teacherId == null) continue;
+      if (teachers.existsByCourseIdAndTeacherIdAndSubjectIdIsNull(courseId, teacherId)) continue;
+      assign(user, courseId, new AssignTeacherRequest(teacherId, null));
+    }
   }
 
   @Transactional

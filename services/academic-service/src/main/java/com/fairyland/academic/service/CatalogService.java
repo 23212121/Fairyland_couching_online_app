@@ -7,11 +7,14 @@ import com.fairyland.academic.domain.CourseLesson;
 import com.fairyland.academic.domain.CourseTeacher;
 import com.fairyland.academic.domain.Enrollment;
 import com.fairyland.academic.domain.LessonProgress;
+import com.fairyland.academic.domain.Subject;
 import com.fairyland.academic.dto.CatalogDtos.BulkLessonsRequest;
 import com.fairyland.academic.dto.CatalogDtos.CatalogCourseCard;
 import com.fairyland.academic.dto.CatalogDtos.CatalogCourseDetail;
 import com.fairyland.academic.dto.CatalogDtos.CatalogStats;
 import com.fairyland.academic.dto.CatalogDtos.ChapterView;
+import com.fairyland.academic.dto.CatalogDtos.CourseSubjectView;
+import com.fairyland.academic.dto.CatalogDtos.SubjectManagementView;
 import com.fairyland.academic.dto.CatalogDtos.CreateCatalogCourseRequest;
 import com.fairyland.academic.dto.CatalogDtos.CreateLessonRequest;
 import com.fairyland.academic.dto.CatalogDtos.LessonView;
@@ -21,6 +24,7 @@ import com.fairyland.academic.dto.CatalogDtos.ProgressRequest;
 import com.fairyland.academic.dto.CatalogDtos.PurchaseRow;
 import com.fairyland.academic.dto.CatalogDtos.SubjectView;
 import com.fairyland.academic.dto.CatalogDtos.UpsertChapterRequest;
+import com.fairyland.academic.dto.CatalogDtos.UpsertCourseSubjectRequest;
 import com.fairyland.academic.dto.CatalogDtos.UpsertSubjectRequest;
 import com.fairyland.academic.repo.CatalogSubjectRepository;
 import com.fairyland.academic.repo.CourseChapterRepository;
@@ -29,9 +33,12 @@ import com.fairyland.academic.repo.CourseRepository;
 import com.fairyland.academic.repo.CourseTeacherRepository;
 import com.fairyland.academic.repo.EnrollmentRepository;
 import com.fairyland.academic.repo.LessonProgressRepository;
+import com.fairyland.academic.repo.SubjectRepository;
 import com.fairyland.common.AccessState;
 import com.fairyland.common.Role;
 import com.fairyland.common.api.ApiException;
+import com.fairyland.common.client.ServiceClients.IdentityClient;
+import com.fairyland.common.dto.InternalDtos.UserInfo;
 import com.fairyland.common.security.AccessGuard;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.common.storage.ObjectStorage;
@@ -66,8 +73,10 @@ public class CatalogService {
   private final LessonProgressRepository progress;
   private final CourseTeacherRepository teachers;
   private final EnrollmentRepository enrollments;
+  private final SubjectRepository courseSubjects;
   private final AccessService access;
   private final ObjectStorage storage;
+  private final IdentityClient identity;
 
   public CatalogService(
       CatalogSubjectRepository subjects,
@@ -77,8 +86,10 @@ public class CatalogService {
       LessonProgressRepository progress,
       CourseTeacherRepository teachers,
       EnrollmentRepository enrollments,
+      SubjectRepository courseSubjects,
       AccessService access,
-      ObjectStorage storage) {
+      ObjectStorage storage,
+      IdentityClient identity) {
     this.subjects = subjects;
     this.courses = courses;
     this.chapters = chapters;
@@ -86,8 +97,10 @@ public class CatalogService {
     this.progress = progress;
     this.teachers = teachers;
     this.enrollments = enrollments;
+    this.courseSubjects = courseSubjects;
     this.access = access;
     this.storage = storage;
+    this.identity = identity;
   }
 
   public CatalogStats stats(AuthenticatedUser user) {
@@ -152,7 +165,6 @@ public class CatalogService {
     List<Course> visible;
     if (user.role() == Role.STUDENT) {
       visible = courses.findByPublishedTrueOrderByStartAtAsc().stream()
-          .filter(course -> course.getCatalogSubjectId() != null)
           .filter(course -> course.getApprovalStatus() == null || "APPROVED".equalsIgnoreCase(course.getApprovalStatus()))
           .toList();
     } else {
@@ -201,7 +213,6 @@ public class CatalogService {
       return staffCourses(user).stream().map(course -> card(user, course)).toList();
     }
     return courses.findByPublishedTrueOrderByStartAtAsc().stream()
-        .filter(course -> course.getCatalogSubjectId() != null)
         .filter(course -> course.getApprovalStatus() == null || "APPROVED".equalsIgnoreCase(course.getApprovalStatus()))
         .filter(course -> {
           AccessState state = access.stateFor(user, course);
@@ -255,16 +266,40 @@ public class CatalogService {
     course.setCatalogSubjectId(subject.getId());
     course.setApprovalStatus(admin ? "APPROVED" : "PENDING");
     course.setBannerUrl(blankToNull(request.bannerUrl()));
-    course.setTeacherDisplayName(blankToNull(request.teacherDisplayName()) != null
-        ? request.teacherDisplayName().trim()
-        : (user.fullName() == null ? "Faculty" : user.fullName()));
+    List<String> teacherNames = new ArrayList<>();
+    List<UUID> teacherIds = request.teacherIds() == null ? List.of() : request.teacherIds();
+    for (UUID teacherId : teacherIds) {
+      if (teacherId == null) continue;
+      UserInfo teacher = identity.user(teacherId);
+      if (teacher.role() != Role.TEACHER) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a teacher account");
+      }
+      if (teacher.fullName() != null && !teacher.fullName().isBlank()) {
+        teacherNames.add(teacher.fullName().trim());
+      }
+    }
+    course.setTeacherDisplayName(!teacherNames.isEmpty()
+        ? String.join(", ", teacherNames)
+        : (blankToNull(request.teacherDisplayName()) != null
+            ? request.teacherDisplayName().trim()
+            : (user.fullName() == null ? "Faculty" : user.fullName())));
     course.setCreatedBy(user.id());
     course.setLanguage("English");
     courses.save(course);
+    ensureDefaultSubject(course, subject.getTitle(), subject.getDescription());
     if (user.role() == Role.TEACHER && !teachers.existsByCourseIdAndTeacherId(course.getId(), user.id())) {
       CourseTeacher assignment = new CourseTeacher();
       assignment.setCourseId(course.getId());
       assignment.setTeacherId(user.id());
+      teachers.save(assignment);
+    }
+    for (UUID teacherId : teacherIds) {
+      if (teacherId == null || teachers.existsByCourseIdAndTeacherIdAndSubjectIdIsNull(course.getId(), teacherId)) {
+        continue;
+      }
+      CourseTeacher assignment = new CourseTeacher();
+      assignment.setCourseId(course.getId());
+      assignment.setTeacherId(teacherId);
       teachers.save(assignment);
     }
     return card(user, course);
@@ -306,18 +341,15 @@ public class CatalogService {
     }
     List<ChapterView> chapterViews = new ArrayList<>();
     for (CourseChapter chapter : chapterRows) {
+      if (user.role() == Role.STUDENT && !chapter.isActive()) {
+        continue;
+      }
       List<LessonView> items = byChapter.getOrDefault(chapter.getId(), List.of()).stream()
           .map(lesson -> lessonView(lesson, entitled, mine.get(lesson.getId())))
           .toList();
-      chapterViews.add(new ChapterView(
-          chapter.getId(),
-          courseId,
-          chapter.getTitle(),
-          chapter.getDescription(),
-          chapter.getSortOrder(),
-          items.size(),
-          items));
+      chapterViews.add(chapterView(chapter, items));
     }
+    List<CourseSubjectView> subjectViews = courseSubjectViews(user, courseId, chapterViews);
     UUID continueId = null;
     String continueTitle = null;
     for (CourseLesson lesson : lessonRows) {
@@ -331,9 +363,7 @@ public class CatalogService {
         break;
       }
     }
-    int completed = user.role() == Role.STUDENT
-        ? (int) progress.countByCourseIdAndStudentIdAndCompletedTrue(courseId, user.id())
-        : 0;
+    int completed = completedPublishedCount(user, course, lessonRows);
     return new CatalogCourseDetail(
         card(user, course),
         chapterViews,
@@ -342,19 +372,134 @@ public class CatalogService {
         entitled,
         completed,
         continueId,
-        continueTitle);
+        continueTitle,
+        subjectViews);
+  }
+
+  public List<CourseSubjectView> listCourseSubjects(AuthenticatedUser user, UUID courseId) {
+    AccessGuard.requireCoachingAccess(user);
+    access.requireCourse(courseId);
+    if (user.role() == Role.TEACHER) {
+      access.requireManager(user, courseId);
+    }
+    return courseSubjectViews(user, courseId, List.of());
+  }
+
+  public List<SubjectManagementView> listManagedSubjects(AuthenticatedUser user) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    List<Course> visible;
+    if (user.role().isAdmin()) {
+      visible = courses.findAllByOrderByCreatedAtDesc();
+    } else {
+      List<UUID> ids = teachers.findByTeacherId(user.id()).stream().map(CourseTeacher::getCourseId).distinct().toList();
+      visible = ids.isEmpty() ? List.of() : courses.findByIdIn(ids);
+    }
+    List<SubjectManagementView> rows = new ArrayList<>();
+    for (Course course : visible) {
+      for (Subject subject : courseSubjects.findByCourseIdOrderBySortOrderAsc(course.getId())) {
+        if (user.role() == Role.TEACHER && !teacherCanViewSubject(user.id(), subject)) {
+          continue;
+        }
+        rows.add(subjectManagementView(course, subject));
+      }
+    }
+    return rows;
+  }
+
+  public SubjectManagementView getManagedSubject(AuthenticatedUser user, UUID subjectId) {
+    AccessGuard.requireTeacherOrAdmin(user);
+    Subject subject = courseSubjects.findById(subjectId)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    Course course = access.requireCourse(subject.getCourseId());
+    if (user.role() == Role.TEACHER) {
+      access.requireManager(user, course.getId());
+      if (!teacherCanViewSubject(user.id(), subject)) {
+        throw new ApiException(HttpStatus.FORBIDDEN, "You are not assigned to this subject");
+      }
+    }
+    return subjectManagementView(course, subject);
+  }
+
+  @Transactional
+  public CourseSubjectView addCourseSubject(AuthenticatedUser user, UUID courseId, UpsertCourseSubjectRequest request) {
+    AccessGuard.requireAdmin(user);
+    access.requireCourse(courseId);
+    String title = request.title().trim();
+    requireUniqueSubjectTitle(courseId, title, null);
+    Subject row = new Subject();
+    row.setCourseId(courseId);
+    row.setTitle(title);
+    row.setCode(blankToNull(request.code()));
+    row.setDescription(blankToNull(request.description()));
+    row.setImageUrl(blankToNull(request.imageUrl()));
+    row.setSortOrder(request.sortOrder() == null ? courseSubjects.findByCourseIdOrderBySortOrderAsc(courseId).size() : request.sortOrder());
+    row.setActive(request.active() == null || request.active());
+    courseSubjects.save(row);
+    return courseSubjectView(row, List.of());
+  }
+
+  @Transactional
+  public CourseSubjectView updateCourseSubject(AuthenticatedUser user, UUID subjectId, UpsertCourseSubjectRequest request) {
+    AccessGuard.requireAdmin(user);
+    Subject row = courseSubjects.findById(subjectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    String title = request.title().trim();
+    requireUniqueSubjectTitle(row.getCourseId(), title, row.getId());
+    row.setTitle(title);
+    row.setDescription(blankToNull(request.description()));
+    if (request.code() != null) {
+      row.setCode(blankToNull(request.code()));
+    }
+    if (request.imageUrl() != null) {
+      row.setImageUrl(blankToNull(request.imageUrl()));
+    }
+    if (request.sortOrder() != null) {
+      row.setSortOrder(request.sortOrder());
+    }
+    if (request.active() != null) {
+      row.setActive(request.active());
+    }
+    courseSubjects.save(row);
+    return courseSubjectView(row, List.of());
+  }
+
+  @Transactional
+  public SubjectManagementView attachSubjectImage(AuthenticatedUser user, UUID subjectId, MultipartFile image) {
+    AccessGuard.requireAdmin(user);
+    Subject row = courseSubjects.findById(subjectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    if (image == null || image.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a subject image");
+    }
+    row.setImageUrl(storeLessonThumbnail(row.getCourseId(), image));
+    courseSubjects.save(row);
+    return subjectManagementView(access.requireCourse(row.getCourseId()), row);
+  }
+
+  @Transactional
+  public void deleteCourseSubject(AuthenticatedUser user, UUID subjectId) {
+    AccessGuard.requireAdmin(user);
+    Subject row = courseSubjects.findById(subjectId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+    if (!chapters.findBySubjectIdOrderBySortOrderAsc(subjectId).isEmpty()) {
+      throw new ApiException(HttpStatus.CONFLICT, "Remove the chapters in this subject first");
+    }
+    courseSubjects.delete(row);
   }
 
   @Transactional
   public ChapterView addChapter(AuthenticatedUser user, UUID courseId, UpsertChapterRequest request) {
     requireStaffCourse(user, courseId);
+    Subject subject = resolveCourseSubject(courseId, request.subjectId());
+    requireActiveSubject(subject);
     CourseChapter chapter = new CourseChapter();
     chapter.setCourseId(courseId);
+    chapter.setSubjectId(subject.getId());
     chapter.setTitle(request.title().trim());
     chapter.setDescription(blankToNull(request.description()));
-    chapter.setSortOrder(chapters.findByCourseIdOrderBySortOrderAsc(courseId).size());
+    chapter.setSortOrder(request.sortOrder() == null
+        ? chapters.findBySubjectIdOrderBySortOrderAsc(subject.getId()).size()
+        : request.sortOrder());
+    chapter.setActive(request.active() == null || request.active());
     chapters.save(chapter);
-    return new ChapterView(chapter.getId(), courseId, chapter.getTitle(), chapter.getDescription(), chapter.getSortOrder(), 0, List.of());
+    return chapterView(chapter, List.of());
   }
 
   @Transactional
@@ -363,15 +508,19 @@ public class CatalogService {
     requireStaffCourse(user, chapter.getCourseId());
     chapter.setTitle(request.title().trim());
     chapter.setDescription(blankToNull(request.description()));
+    if (request.subjectId() != null) {
+      Subject subject = resolveCourseSubject(chapter.getCourseId(), request.subjectId());
+      requireActiveSubject(subject);
+      chapter.setSubjectId(subject.getId());
+    }
+    if (request.sortOrder() != null) {
+      chapter.setSortOrder(request.sortOrder());
+    }
+    if (request.active() != null) {
+      chapter.setActive(request.active());
+    }
     chapters.save(chapter);
-    return new ChapterView(
-        chapter.getId(),
-        chapter.getCourseId(),
-        chapter.getTitle(),
-        chapter.getDescription(),
-        chapter.getSortOrder(),
-        (int) lessons.findByChapterIdOrderBySequenceNoAsc(chapterId).size(),
-        List.of());
+    return chapterView(chapter, List.of());
   }
 
   @Transactional
@@ -562,8 +711,10 @@ public class CatalogService {
     row.setLessonId(lessonId);
     row.setCourseId(course.getId());
     row.setStudentId(user.id());
-    row.setPositionSeconds(request.positionSeconds() == null ? 0 : Math.max(0, request.positionSeconds()));
-    row.setCompleted(Boolean.TRUE.equals(request.completed()));
+    if (request.positionSeconds() != null) {
+      row.setPositionSeconds(Math.max(0, request.positionSeconds()));
+    }
+    row.setCompleted(row.isCompleted() || Boolean.TRUE.equals(request.completed()));
     row.setUpdatedAt(Instant.now());
     progress.save(row);
     return lessonView(lesson, true, row);
@@ -600,6 +751,12 @@ public class CatalogService {
           .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Chapter not found"));
       if (!chapter.getCourseId().equals(courseId)) {
         throw new ApiException(HttpStatus.BAD_REQUEST, "That chapter is not in this course");
+      }
+      if (chapter.getSubjectId() != null) {
+        Subject subject = courseSubjects.findById(chapter.getSubjectId()).orElse(null);
+        if (subject != null) {
+          requireActiveSubject(subject);
+        }
       }
     }
     String source = request.sourceType() == null || request.sourceType().isBlank()
@@ -715,9 +872,12 @@ public class CatalogService {
     List<CourseLesson> lessonRows = lessons.findByCourseIdOrderBySequenceNoAsc(course.getId());
     int duration = lessonRows.stream().mapToInt(row -> row.getDurationSeconds() == null ? 0 : row.getDurationSeconds()).sum();
     boolean entitled = entitled(user, course);
-    int lectureCount = user.role() == Role.STUDENT && !entitled
-        ? (int) lessonRows.stream().filter(row -> row.isPreview() && "PUBLISHED".equals(row.getStatus())).count()
+    int lectureCount = user.role() == Role.STUDENT
+        ? (int) lessonRows.stream()
+            .filter(row -> "PUBLISHED".equals(row.getStatus()) && (entitled || row.isPreview()))
+            .count()
         : lessonRows.size();
+    int completedVideos = completedPublishedCount(user, course, lessonRows);
     return new CatalogCourseCard(
         course.getId(),
         course.getCatalogSubjectId(),
@@ -736,15 +896,33 @@ public class CatalogService {
         state == AccessState.ACTIVE || state == AccessState.NOT_STARTED || state == AccessState.ENDED,
         course.isFree(),
         state.name(),
-        progressPercent(user, course, lessonRows.size()));
+        progressPercent(completedVideos, lectureCount, user),
+        completedVideos);
   }
 
-  private int progressPercent(AuthenticatedUser user, Course course, int lessonCount) {
-    if (user.role() != Role.STUDENT || lessonCount <= 0) {
+  private int completedPublishedCount(AuthenticatedUser user, Course course, List<CourseLesson> lessonRows) {
+    if (user.role() != Role.STUDENT) {
       return 0;
     }
-    long done = progress.countByCourseIdAndStudentIdAndCompletedTrue(course.getId(), user.id());
-    return (int) Math.min(100, Math.round((done * 100.0) / lessonCount));
+    var publishedIds = lessonRows.stream()
+        .filter(row -> "PUBLISHED".equals(row.getStatus()))
+        .map(CourseLesson::getId)
+        .collect(Collectors.toSet());
+    if (publishedIds.isEmpty()) {
+      return 0;
+    }
+    return (int) progress.findByCourseIdAndStudentId(course.getId(), user.id()).stream()
+        .filter(LessonProgress::isCompleted)
+        .map(LessonProgress::getLessonId)
+        .filter(publishedIds::contains)
+        .count();
+  }
+
+  private int progressPercent(int completedVideos, int lectureCount, AuthenticatedUser user) {
+    if (user.role() != Role.STUDENT || lectureCount <= 0) {
+      return 0;
+    }
+    return (int) Math.min(100, Math.round((completedVideos * 100.0) / lectureCount));
   }
 
   private String storeLessonThumbnail(UUID courseId, MultipartFile image) {
@@ -831,6 +1009,132 @@ public class CatalogService {
     }
     int slash = url.lastIndexOf('/');
     return slash < 0 ? null : url.substring(slash + 1);
+  }
+
+  private List<CourseSubjectView> courseSubjectViews(AuthenticatedUser user, UUID courseId, List<ChapterView> chapterViews) {
+    Map<UUID, List<ChapterView>> bySubject = new LinkedHashMap<>();
+    for (ChapterView chapter : chapterViews) {
+      if (chapter.subjectId() == null) {
+        continue;
+      }
+      bySubject.computeIfAbsent(chapter.subjectId(), ignored -> new ArrayList<>()).add(chapter);
+    }
+    List<CourseSubjectView> rows = new ArrayList<>();
+    for (Subject subject : courseSubjects.findByCourseIdOrderBySortOrderAsc(courseId)) {
+      if (user.role() == Role.STUDENT && !subject.isActive()) {
+        continue;
+      }
+      if (user.role() == Role.TEACHER && !teacherCanViewSubject(user.id(), subject)) {
+        continue;
+      }
+      List<ChapterView> items = bySubject.getOrDefault(subject.getId(), List.of());
+      if (chapterViews.isEmpty()) {
+        items = chapters.findBySubjectIdOrderBySortOrderAsc(subject.getId()).stream()
+            .filter(chapter -> user.role() != Role.STUDENT || chapter.isActive())
+            .map(chapter -> chapterView(chapter, List.of()))
+            .toList();
+      }
+      rows.add(courseSubjectView(subject, items));
+    }
+    return rows;
+  }
+
+  private CourseSubjectView courseSubjectView(Subject subject, List<ChapterView> chapters) {
+    return new CourseSubjectView(
+        subject.getId(),
+        subject.getCourseId(),
+        subject.getTitle(),
+        subject.getDescription(),
+        resolveThumbnailUrl(subject.getImageUrl()),
+        subject.getSortOrder(),
+        subject.isActive(),
+        chapters,
+        subject.getCode());
+  }
+
+  private ChapterView chapterView(CourseChapter chapter, List<LessonView> items) {
+    int videoCount = items.isEmpty()
+        ? (int) lessons.findByChapterIdOrderBySequenceNoAsc(chapter.getId()).size()
+        : items.size();
+    return new ChapterView(
+        chapter.getId(),
+        chapter.getCourseId(),
+        chapter.getTitle(),
+        chapter.getDescription(),
+        chapter.getSortOrder(),
+        videoCount,
+        items,
+        chapter.getSubjectId(),
+        chapter.isActive());
+  }
+
+  private SubjectManagementView subjectManagementView(Course course, Subject subject) {
+    return new SubjectManagementView(
+        subject.getId(),
+        course.getId(),
+        course.getTitle(),
+        subject.getTitle(),
+        subject.getCode(),
+        subject.getDescription(),
+        resolveThumbnailUrl(subject.getImageUrl()),
+        subject.getSortOrder(),
+        subject.isActive(),
+        chapters.findBySubjectIdOrderBySortOrderAsc(subject.getId()).size());
+  }
+
+  private void requireUniqueSubjectTitle(UUID courseId, String title, UUID currentId) {
+    boolean taken = currentId == null
+        ? courseSubjects.existsByCourseIdAndTitleIgnoreCase(courseId, title)
+        : courseSubjects.existsByCourseIdAndTitleIgnoreCaseAndIdNot(courseId, title, currentId);
+    if (taken) {
+      throw new ApiException(HttpStatus.CONFLICT, "A subject with this name already exists in the selected course");
+    }
+  }
+
+  private void requireActiveSubject(Subject subject) {
+    if (!subject.isActive()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "This subject is inactive and cannot receive new content");
+    }
+  }
+
+  private boolean teacherCanViewSubject(UUID teacherId, Subject subject) {
+    for (CourseTeacher link : teachers.findByCourseId(subject.getCourseId())) {
+      if (!teacherId.equals(link.getTeacherId())) {
+        continue;
+      }
+      if (link.getSubjectId() == null || link.getSubjectId().equals(subject.getId())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private Subject resolveCourseSubject(UUID courseId, UUID subjectId) {
+    if (subjectId != null) {
+      Subject subject = courseSubjects.findById(subjectId)
+          .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Subject not found"));
+      if (!courseId.equals(subject.getCourseId())) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "That subject does not belong to the selected course");
+      }
+      return subject;
+    }
+    return courseSubjects.findByCourseIdOrderBySortOrderAsc(courseId).stream()
+        .findFirst()
+        .orElseGet(() -> ensureDefaultSubject(access.requireCourse(courseId), "General", null));
+  }
+
+  private Subject ensureDefaultSubject(Course course, String title, String description) {
+    return courseSubjects.findByCourseIdOrderBySortOrderAsc(course.getId()).stream()
+        .findFirst()
+        .orElseGet(() -> {
+          Subject row = new Subject();
+          row.setCourseId(course.getId());
+          row.setTitle(title == null || title.isBlank() ? "General" : title.trim());
+          row.setDescription(blankToNull(description));
+          row.setSortOrder(0);
+          row.setActive(true);
+          return courseSubjects.save(row);
+        });
   }
 
   private static String blankToNull(String value) {

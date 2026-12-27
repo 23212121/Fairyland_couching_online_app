@@ -129,14 +129,17 @@ public class AuthService {
     users.saveAndFlush(user);
     insertStudentRecord(user, studentCode, mobile);
     events.publish("user.created", new UserCreatedEvent(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name()));
-    return new StudentRegisterResponse("Student account created. Sign in with your mobile number and password.", mobile);
+    return new StudentRegisterResponse("Student account created. Sign in with your mobile number, email ID, and password.", mobile);
   }
 
   @Transactional
   public AuthResponse loginStudent(StudentLoginRequest request) {
-    String mobile = normalizeMobile(request.mobile());
-    UserAccount user = findByMobile(mobile)
-        .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Mobile number or password is incorrect"));
+    String loginId = request.loginId();
+    if (loginId.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter your mobile number or email ID");
+    }
+    UserAccount user = findStudentLogin(loginId)
+        .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Mobile number, email ID, or password is incorrect"));
     if (user.getRole() != Role.STUDENT) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This login is for students. Admin and Teacher accounts use staff login.");
     }
@@ -144,7 +147,7 @@ public class AuthService {
       throw new ApiException(HttpStatus.FORBIDDEN, "This account is for school. Open the school app to sign in.");
     }
     if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-      throw new ApiException(HttpStatus.UNAUTHORIZED, "Mobile number or password is incorrect");
+      throw new ApiException(HttpStatus.UNAUTHORIZED, "Mobile number, email ID, or password is incorrect");
     }
     if (!user.isActive()) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This account is disabled");
@@ -305,6 +308,17 @@ public class AuthService {
         .setParameter("mobile", mobile)
         .getSingleResult();
     return count.longValue() > 0;
+  }
+
+  private java.util.Optional<UserAccount> findStudentLogin(String loginId) {
+    if (loginId.contains("@")) {
+      String email = normalize(loginId);
+      if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid email ID");
+      }
+      return users.findByEmail(email);
+    }
+    return findByMobile(normalizeMobile(loginId));
   }
 
   private java.util.Optional<UserAccount> findByMobile(String mobile) {

@@ -9,6 +9,7 @@ import '../../theme/student_coach_theme.dart';
 import '../../widgets.dart';
 import 'catalog_format.dart';
 import 'student_course_cards.dart';
+import 'student_course_status_tiles.dart';
 
 class MyLearningPage extends ConsumerStatefulWidget {
   const MyLearningPage({super.key, this.embedded = false});
@@ -23,13 +24,33 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
   List<Map<String, dynamic>> courses = [];
   List<Map<String, dynamic>> assignments = [];
   Map<String, dynamic>? highlight;
+  int liveNowCount = 0;
+  int liveClassesToday = 0;
+  int assignmentsPending = 0;
+  int testsUpcoming = 0;
+  String testAverageLabel = '—';
   bool loading = true;
   String? error;
+  bool routeWasCurrent = true;
 
   @override
   void initState() {
     super.initState();
     load();
+  }
+
+  void _reloadWhenVisible() {
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!isCurrent) {
+      routeWasCurrent = false;
+      return;
+    }
+    if (!routeWasCurrent) {
+      routeWasCurrent = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) load();
+      });
+    }
   }
 
   Future<void> load() async {
@@ -53,11 +74,58 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
           firstDetail = await ref.read(apiProvider).catalogCourse(rows.first['id'].toString());
         } catch (_) {}
       }
+      var liveNow = 0;
+      var liveToday = 0;
+      try {
+        final hub = await api.liveClassHub();
+        final liveRows = (hub['live'] as List? ?? []).whereType<Map>().toList();
+        final upcomingRows = (hub['upcoming'] as List? ?? []).whereType<Map>().toList();
+        liveNow = liveRows.length;
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        liveToday = [...liveRows, ...upcomingRows].where((item) {
+          final start = DateTime.tryParse(item['startAt']?.toString() ?? '')?.toLocal();
+          if (start == null) return false;
+          return DateTime(start.year, start.month, start.day) == today;
+        }).length;
+      } catch (_) {}
+      var pending = assigned.length;
+      try {
+        final assignmentHome = await api.coachingAssignmentHome();
+        pending = (assignmentHome['summary'] is Map)
+            ? ((assignmentHome['summary'] as Map)['pending'] as num?)?.toInt() ?? pending
+            : pending;
+      } catch (_) {}
+      var upcomingTests = 0;
+      var scored = 0;
+      var scoreSum = 0.0;
+      try {
+        for (final test in await api.tests()) {
+          final status = test['status']?.toString();
+          if (status != 'PUBLISHED' && status != 'OPEN') continue;
+          final myStatus = test['myStatus']?.toString();
+          final end = DateTime.tryParse(test['endAt']?.toString() ?? '')?.toLocal();
+          if (myStatus != 'SUBMITTED' && myStatus != 'EVALUATED' && (end == null || end.isAfter(DateTime.now()))) {
+            upcomingTests++;
+          }
+          final total = (test['totalMarks'] as num?)?.toDouble() ?? (test['total'] as num?)?.toDouble() ?? 0;
+          final score = (test['myScore'] as num?)?.toDouble() ?? (test['score'] as num?)?.toDouble();
+          if ((myStatus == 'SUBMITTED' || myStatus == 'EVALUATED') && score != null && total > 0) {
+            scored++;
+            scoreSum += (score / total) * 100;
+          }
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         assignments = assigned;
         courses = rows;
         highlight = firstDetail;
+        liveNowCount = liveNow;
+        liveClassesToday = liveToday;
+        assignmentsPending = pending;
+        testsUpcoming = upcomingTests;
+        testAverageLabel = scored == 0 ? '—' : '${(scoreSum / scored).round()}%';
         loading = false;
       });
     } catch (err) {
@@ -71,6 +139,7 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
 
   @override
   Widget build(BuildContext context) {
+    _reloadWhenVisible();
     final body = ColoredBox(
       color: StudentCoachColors.pageBg,
       child: loading
@@ -87,6 +156,18 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                       const SizedBox(height: 4),
                       const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
                       const SizedBox(height: 12),
+                      StudentCourseStatusTiles(
+                        liveClassValue: liveNowCount > 0 ? 'Live' : '$liveClassesToday',
+                        liveClassLabel: liveNowCount > 0 ? 'Live class now' : 'Live Classes',
+                        assignmentValue: '$assignmentsPending',
+                        testValue: testsUpcoming > 0 ? '$testsUpcoming' : testAverageLabel,
+                        coursePercent: averageCoursePercent(courses),
+                        onLiveClasses: () => context.go('/home?tab=classes'),
+                        onAssignments: () => context.push('/coaching/assignments'),
+                        onTests: () => context.push('/tests'),
+                        onCoursePercent: () {},
+                      ),
+                      const SizedBox(height: 16),
                       if (courses.isNotEmpty)
                         CourseGrid(
                           children: [
@@ -143,7 +224,10 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                                     leading: const CircleAvatar(child: Icon(Icons.play_arrow)),
                                     title: Text(highlight!['continueLessonTitle']?.toString() ?? 'Resume'),
                                     subtitle: TextButton(
-                                      onPressed: () => context.push('/content/lesson/${highlight!['continueLessonId']}', extra: highlight!['continueLessonTitle']),
+                                      onPressed: () async {
+                                        await context.push('/content/lesson/${highlight!['continueLessonId']}', extra: highlight!['continueLessonTitle']);
+                                        if (mounted) await load();
+                                      },
                                       child: const Text('Resume'),
                                     ),
                                   )
@@ -151,7 +235,10 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                                     leading: const CircleAvatar(child: Icon(Icons.play_arrow)),
                                     title: Text(highlight!['continueLessonTitle']?.toString() ?? 'Resume'),
                                     trailing: FilledButton.tonal(
-                                      onPressed: () => context.push('/content/lesson/${highlight!['continueLessonId']}', extra: highlight!['continueLessonTitle']),
+                                      onPressed: () async {
+                                        await context.push('/content/lesson/${highlight!['continueLessonId']}', extra: highlight!['continueLessonTitle']);
+                                        if (mounted) await load();
+                                      },
                                       child: const Text('Resume'),
                                     ),
                                   ),
@@ -169,7 +256,10 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                                 title: Text(chapter['title']?.toString() ?? 'Chapter'),
                                 subtitle: Text('${chapter['videoCount'] ?? 0} videos'),
                                 trailing: Text(_chapterProgress(chapter)),
-                                onTap: () => context.push('/content/course/${catalogCard(highlight!)['id']}'),
+                                onTap: () async {
+                                  await context.push('/content/course/${catalogCard(highlight!)['id']}');
+                                  if (mounted) await load();
+                                },
                               ),
                             ),
                         ],

@@ -77,6 +77,8 @@ class PurchasedCourseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final banner = course['bannerUrl']?.toString();
     final progress = (course['progressPercent'] as num?)?.toInt() ?? 0;
+    final watched = (course['completedVideos'] as num?)?.toInt();
+    final totalVideos = (course['videoCount'] as num?)?.toInt();
     final access = course['access']?.toString();
     final canLearn = access == null || access == 'ACTIVE';
     final dense = compact || CoachLayout.courseColumns(context) > 1;
@@ -122,7 +124,12 @@ class PurchasedCourseCard extends StatelessWidget {
                     backgroundColor: const Color(0xFFE2E8F0),
                   ),
                   const SizedBox(height: 4),
-                  Text('$progress% complete', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                  Text(
+                    watched != null && totalVideos != null
+                        ? '$progress% complete · $watched of $totalVideos videos'
+                        : '$progress% complete',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,

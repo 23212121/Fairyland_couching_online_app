@@ -209,6 +209,8 @@ class _CoachingAssignmentDetailPageState extends ConsumerState<CoachingAssignmen
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: coachingAppBarLeading(context),
         title: Text(staff ? 'Check Submission' : 'View & Submit Assignment'),
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF0F172A),
@@ -229,8 +231,8 @@ class _CoachingAssignmentDetailPageState extends ConsumerState<CoachingAssignmen
                     const SizedBox(height: 8),
                     Text(
                       [
+                        row['courseTitle'],
                         row['subjectName'],
-                        row['batchName'],
                         row['teacherName'],
                       ].where((item) => item != null && item.toString().isNotEmpty).join(' · '),
                       style: const TextStyle(color: Color(0xFF64748B)),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 Widget buildNetworkVideoView({
   required String url,
   required ValueChanged<String?> onError,
+  VoidCallback? onEnded,
   Key? viewKey,
 }) {
   return const SizedBox.shrink();

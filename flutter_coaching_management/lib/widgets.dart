@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 export 'widgets/app_text_field.dart';
+export 'widgets/teacher_multi_select.dart';
 export 'widgets/fairyland_app_bar.dart';
 export 'widgets/fairyland_logo.dart';
 export 'widgets/notification_center.dart';

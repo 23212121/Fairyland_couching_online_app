@@ -102,18 +102,8 @@ class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with 
     return Scaffold(
       backgroundColor: SchoolTheme.pageBg,
       appBar: AppBar(
-        leading: widget.coachingContext
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go('/home');
-                  }
-                },
-              )
-            : null,
+        automaticallyImplyLeading: false,
+        leading: widget.coachingContext ? coachingAppBarLeading(context) : null,
         title: Text(widget.coachingContext ? 'Batch management' : 'Batch management'),
         actions: [
           if (catalogAdmin)

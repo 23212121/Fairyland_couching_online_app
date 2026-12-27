@@ -38,7 +38,8 @@ public final class AcademicDtos {
       Integer lectureCount,
       String durationLabel,
       String teacherDisplayName,
-      UUID catalogSectionId) {}
+      UUID catalogSectionId,
+      List<UUID> assignedTeacherIds) {}
 
   public record PricingPlanRequest(
       String name,

@@ -27,8 +27,20 @@ public final class IdentityDtos {
       @NotBlank @Size(min = 8, max = 80) String password) {}
 
   public record StudentLoginRequest(
-      @NotBlank String mobile,
-      @NotBlank String password) {}
+      String mobile,
+      String email,
+      String identifier,
+      @NotBlank String password) {
+    public String loginId() {
+      if (identifier != null && !identifier.isBlank()) {
+        return identifier.trim();
+      }
+      if (email != null && !email.isBlank()) {
+        return email.trim();
+      }
+      return mobile == null ? "" : mobile.trim();
+    }
+  }
 
   public record StudentRegisterResponse(String message, String mobile) {}
 

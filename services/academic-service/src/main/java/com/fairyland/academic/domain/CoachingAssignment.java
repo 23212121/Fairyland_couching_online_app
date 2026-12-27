@@ -25,12 +25,17 @@ public class CoachingAssignment {
   @Column(length = 4000)
   private String instructions;
 
-  @Column(nullable = false)
   private UUID classId;
 
   private UUID sectionId;
 
   private UUID subjectId;
+
+  private UUID courseId;
+
+  private UUID catalogSubjectId;
+
+  private UUID chapterId;
 
   @Column(nullable = false)
   private UUID teacherId;

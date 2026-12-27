@@ -112,7 +112,7 @@ open -a Simulator
 flutter run -d ios
 ```
 
-On the login screen, set Server address to `http://10.10.21.228:9080` when the backend is running on the Windows PC. Use `http://localhost:9080` only when Docker is running on that same Mac.
+Student login uses the saved API address, which defaults to `http://localhost:9080`. When the backend is on the Windows PC, open **Admin or Teacher login**, set Server address to `http://10.10.21.228:9080`, then return to student login. After sign-in, the same address can also be changed in Settings.
 
 ### Android emulator keyboard (laptop typing)
 

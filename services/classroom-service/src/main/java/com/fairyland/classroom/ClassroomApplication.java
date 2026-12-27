@@ -2,6 +2,7 @@ package com.fairyland.classroom;
 
 import com.fairyland.common.FairylandProperties;
 import com.fairyland.common.client.ServiceClients.AcademicClient;
+import com.fairyland.common.client.ServiceClients.IdentityClient;
 import com.fairyland.common.messaging.FairylandRabbitConfig;
 import com.fairyland.common.storage.FairylandObjectStorage;
 import com.fairyland.common.storage.ObjectStorage;
@@ -28,6 +29,11 @@ public class ClassroomApplication {
   @Bean
   AcademicClient academicClient(FairylandProperties properties) {
     return new AcademicClient(properties);
+  }
+
+  @Bean
+  IdentityClient identityClient(FairylandProperties properties) {
+    return new IdentityClient(properties);
   }
 
   @Bean

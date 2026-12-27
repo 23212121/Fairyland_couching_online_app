@@ -169,6 +169,12 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
           return Scaffold(appBar: fairylandAppBar(context, title: 'Course'), body: snapshot.hasError ? EmptyView(title: errorText(snapshot.error!)) : const Center(child: CircularProgressIndicator()));
         }
         final course = snapshot.data!;
+        if (role == 'STUDENT') {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) context.go('/content/course/${course['id']}');
+          });
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
         final catalogSectionId = course['catalogSectionId']?.toString();
         if (catalogSectionId != null && catalogSectionId.isNotEmpty && catalogSectionId != 'null') {
           WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -18,26 +18,20 @@ class CoachingAdminMenuEntry {
 const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
   CoachingAdminMenuEntry(
     title: 'Dashboard',
-    subtitle: 'Batch, student, teacher and course statistics',
+    subtitle: 'Student, teacher and course statistics',
     route: '/home',
     icon: Icons.dashboard_outlined,
   ),
   CoachingAdminMenuEntry(
-    title: 'Batch Management',
-    subtitle: 'Create batches and manage all batch activities',
-    route: '/coaching/batches',
-    icon: Icons.layers_outlined,
-  ),
-  CoachingAdminMenuEntry(
     title: 'Subject Management',
-    subtitle: 'Create and manage subjects and topics (chapters)',
-    route: '/coaching/subjects',
+    subtitle: 'Add subjects and chapters under each course',
+    route: '/coaching/manage-subjects',
     icon: Icons.menu_book_outlined,
   ),
   CoachingAdminMenuEntry(
     title: 'Content Library',
-    subtitle: 'Centralized video, PDF and study material by batch',
-    route: '/coaching/content-library',
+    subtitle: 'Videos, PDFs and study material by course',
+    route: '/content',
     icon: Icons.video_library_outlined,
   ),
   CoachingAdminMenuEntry(
@@ -54,7 +48,7 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
   ),
   CoachingAdminMenuEntry(
     title: 'Student Management',
-    subtitle: 'Student profiles and batch enrollment',
+    subtitle: 'Student profiles and course access',
     route: '/coaching/students',
     icon: Icons.school_outlined,
   ),
@@ -71,12 +65,6 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     icon: Icons.fact_check_outlined,
   ),
   CoachingAdminMenuEntry(
-    title: 'Batch Assignments',
-    subtitle: 'Manage teachers, students and subjects together',
-    route: '/coaching/batches',
-    icon: Icons.assignment_ind_outlined,
-  ),
-  CoachingAdminMenuEntry(
     title: 'Live Classes',
     subtitle: 'Schedule and manage online classes',
     route: '/admin/schedule-class',
@@ -90,7 +78,7 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
   ),
   CoachingAdminMenuEntry(
     title: 'Create Assignment',
-    subtitle: 'Create and assign to batch, subject and teacher',
+    subtitle: 'Create and assign to course, subject and teacher',
     route: '/coaching/assignments/new',
     icon: Icons.note_add_outlined,
   ),
@@ -108,7 +96,7 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
   ),
   CoachingAdminMenuEntry(
     title: 'Tests & Assignments',
-    subtitle: 'Create tests and assign to batches or subjects',
+    subtitle: 'Create tests and assign to courses or subjects',
     route: '/tests',
     icon: Icons.fact_check_outlined,
   ),

@@ -27,9 +27,11 @@ public class CoachingAssignmentSchemaMigrator implements ApplicationRunner {
           id uuid PRIMARY KEY,
           title varchar(200) NOT NULL,
           instructions varchar(4000),
-          class_id uuid NOT NULL,
+          class_id uuid,
           section_id uuid,
           subject_id uuid,
+          course_id uuid,
+          catalog_subject_id uuid,
           teacher_id uuid NOT NULL,
           max_marks integer NOT NULL DEFAULT 50,
           pass_marks integer NOT NULL DEFAULT 20,
@@ -57,8 +59,13 @@ public class CoachingAssignmentSchemaMigrator implements ApplicationRunner {
           CONSTRAINT coaching_assignment_submissions_uk UNIQUE (assignment_id, student_user_id)
         )
         """);
+    jdbc.execute("ALTER TABLE coaching_assignments ADD COLUMN IF NOT EXISTS course_id uuid");
+    jdbc.execute("ALTER TABLE coaching_assignments ADD COLUMN IF NOT EXISTS catalog_subject_id uuid");
+    jdbc.execute("ALTER TABLE coaching_assignments ALTER COLUMN class_id DROP NOT NULL");
     jdbc.execute(
         "CREATE INDEX IF NOT EXISTS coaching_assignments_section_idx ON coaching_assignments (section_id, status)");
+    jdbc.execute(
+        "CREATE INDEX IF NOT EXISTS coaching_assignments_course_idx ON coaching_assignments (course_id, status)");
     jdbc.execute(
         "CREATE INDEX IF NOT EXISTS coaching_assignments_teacher_idx ON coaching_assignments (teacher_id, created_at DESC)");
     jdbc.execute(

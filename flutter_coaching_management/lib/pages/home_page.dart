@@ -18,8 +18,9 @@ import 'school/coaching_admin_dashboard.dart';
 import 'student_home_dashboard.dart';
 import 'teacher_home_dashboard.dart';
 import 'tests_page.dart';
+import '../route_history.dart';
 import '../widgets/coaching_app_header.dart';
-import '../widgets/sidebar_toggle_button.dart';
+import '../widgets/fairyland_app_bar.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
@@ -44,6 +45,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final role = ref.read(sessionProvider).role;
     final next = switch (tab) {
       'classes' => isAdmin(role) ? 2 : 1,
+      'tests' => isAdmin(role) ? null : 3,
       'inbox' => isAdmin(role) ? 6 : 4,
       _ => null,
     };
@@ -55,6 +57,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final homeRoute = ModalRoute.of(context);
+    if (GoRouter.maybeOf(context) != null && (homeRoute == null || homeRoute.isCurrent)) {
+      CoachingRouteHistory.record(GoRouterState.of(context).uri.toString());
+    }
     final session = ref.watch(sessionProvider);
     final role = session.role;
     final isStudent = role == 'STUDENT';
@@ -133,7 +139,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ? const Color(0xFFF5F7FB)
               : null,
       drawer: pinSideMenu ? null : const SideMenu(),
-      body: Column(
+      body: CoachingHeaderScope(
+        showBack: false,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Builder(
@@ -145,13 +153,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 final inboxIndex = tabs.indexWhere((tab) => tab.label == 'Notifications');
                 setState(() => index = inboxIndex < 0 ? 0 : inboxIndex);
               },
-              trailing: pinSideMenu
-                  ? SidebarToggleButton(
-                      expanded: sideMenuOpen,
-                      light: isStudent,
-                      onPressed: () => setState(() => sideMenuOpen = !sideMenuOpen),
-                    )
-                  : null,
             ),
           ),
           const GlobalUploadProgressBar(),
@@ -163,9 +164,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               adminHome: adminHome,
               index: index,
               tab: tabs[index].page,
+              onToggleSideMenu: () => setState(() => sideMenuOpen = !sideMenuOpen),
             ),
           ),
         ],
+      ),
       ),
       bottomNavigationBar: pinSideMenu
           ? null
@@ -227,6 +230,7 @@ Widget _homeBody({
   required bool adminHome,
   required int index,
   required Widget tab,
+  required VoidCallback onToggleSideMenu,
 }) {
   Widget content = isStudent
       ? ColoredBox(color: StudentCoachColors.pageBg, child: tab)
@@ -249,7 +253,11 @@ Widget _homeBody({
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           width: sideMenuOpen ? SidebarLayout.expandedWidth : SidebarLayout.collapsedWidth,
-          child: SideMenu(pinnedRail: true, collapsed: !sideMenuOpen),
+          child: SideMenu(
+            pinnedRail: true,
+            collapsed: !sideMenuOpen,
+            onToggleCollapsed: onToggleSideMenu,
+          ),
         ),
       ),
       Expanded(

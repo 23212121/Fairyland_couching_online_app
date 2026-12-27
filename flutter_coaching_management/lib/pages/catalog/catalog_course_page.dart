@@ -79,6 +79,51 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
     ];
   }
 
+  List<Map<String, dynamic>> _visibleChaptersFor(String? subjectId) {
+    return [
+      for (final chapter in _visibleChapters())
+        if (subjectId == null || chapter['subjectId']?.toString() == subjectId) chapter,
+    ];
+  }
+
+  Widget _chapterBlock(Map<String, dynamic> chapter, bool manage) {
+    return _ChapterBlock(
+      chapter: chapter,
+      manage: manage,
+      onPlay: playLesson,
+      onAddVideo: manage
+          ? () async {
+              if (await showAddLessonDialog(
+                context,
+                ref,
+                courseId: widget.courseId,
+                chapterId: chapter['id']?.toString(),
+                chapters: catalogChapters(detail!),
+              )) {
+                await load();
+              }
+            }
+          : null,
+      onBulk: manage
+          ? () async {
+              if (await showBulkLessonsDialog(context, ref, courseId: widget.courseId, chapterId: chapter['id']?.toString())) {
+                await load();
+              }
+            }
+          : null,
+      onDeleteLesson: manage
+          ? (id) async {
+              try {
+                await ref.read(apiProvider).deleteCatalogLesson(id);
+                await load();
+              } catch (err) {
+                if (mounted) showMessage(context, errorText(err));
+              }
+            }
+          : null,
+    );
+  }
+
   List<Map<String, dynamic>> _visibleLooseLessons() => _studentLessons(catalogLooseLessons(detail ?? {}));
 
   int _visibleVideoCount() {
@@ -107,12 +152,18 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
     }
   }
 
-  void playLesson(Map<String, dynamic> lesson) {
+  Future<void> playLesson(Map<String, dynamic> lesson) async {
     if (lesson['locked'] == true) {
       showMessage(context, 'Buy this course to watch the lecture');
       return;
     }
-    context.push('/content/lesson/${lesson['id']}', extra: lesson['title']?.toString());
+    await context.push('/content/lesson/${lesson['id']}', extra: lesson['title']?.toString());
+    if (mounted) await load();
+  }
+
+  Future<void> openLesson(String lessonId, String? title) async {
+    await context.push('/content/lesson/$lessonId', extra: title);
+    if (mounted) await load();
   }
 
   @override
@@ -149,17 +200,17 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
                         manage: manage,
                         visibleVideoCount: _visibleVideoCount(),
                         onBuy: buy,
-                        onContinue: () {
+                        onContinue: () async {
                           final lessonId = detail?['continueLessonId']?.toString();
                           if (lessonId != null && lessonId.isNotEmpty) {
-                            context.push('/content/lesson/$lessonId', extra: detail?['continueLessonTitle']);
+                            await openLesson(lessonId, detail?['continueLessonTitle']?.toString());
                             return;
                           }
                           final chapters = catalogChapters(detail ?? {});
                           for (final chapter in chapters) {
                             final lessons = catalogLessonsOf(chapter);
                             if (lessons.isNotEmpty) {
-                              playLesson(lessons.first);
+                              await playLesson(lessons.first);
                               return;
                             }
                           }
@@ -180,16 +231,35 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
                       if (entitled && detail?['continueLessonId'] != null)
                         _ContinueCard(
                           title: detail?['continueLessonTitle']?.toString() ?? 'Continue',
-                          onResume: () => context.push('/content/lesson/${detail!['continueLessonId']}', extra: detail?['continueLessonTitle']),
+                          onResume: () => openLesson(detail!['continueLessonId'].toString(), detail?['continueLessonTitle']?.toString()),
                         ),
                       if (manage) ...[
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            if (isAdmin(role))
+                              FilledButton.tonalIcon(
+                                onPressed: () async {
+                                  await context.push('/coaching/manage-subjects/new?courseId=${widget.courseId}');
+                                  if (mounted) await load();
+                                },
+                                icon: const Icon(Icons.menu_book_outlined),
+                                label: const Text('Add subject'),
+                              ),
                             FilledButton.tonalIcon(
                               onPressed: () async {
-                                if (await showAddChapterDialog(context, ref, widget.courseId)) await load();
+                                if (await showAddChapterDialog(
+                                  context,
+                                  ref,
+                                  widget.courseId,
+                                  subjects: [
+                                    for (final subject in catalogCourseSubjects(detail ?? {}))
+                                      if (subject['active'] != false) subject,
+                                  ],
+                                )) {
+                                  await load();
+                                }
                               },
                               icon: const Icon(Icons.create_new_folder_outlined),
                               label: const Text('Add chapter'),
@@ -222,42 +292,21 @@ class _CatalogCoursePageState extends ConsumerState<CatalogCoursePage> {
                             style: TextStyle(color: Color(0xFF64748B)),
                           ),
                         ),
-                      for (final chapter in _visibleChapters())
-                        _ChapterBlock(
-                          chapter: chapter,
-                          manage: manage,
-                          onPlay: playLesson,
-                          onAddVideo: manage
-                              ? () async {
-                                  if (await showAddLessonDialog(
-                                    context,
-                                    ref,
-                                    courseId: widget.courseId,
-                                    chapterId: chapter['id']?.toString(),
-                                    chapters: catalogChapters(detail!),
-                                  )) {
-                                    await load();
-                                  }
-                                }
-                              : null,
-                          onBulk: manage
-                              ? () async {
-                                  if (await showBulkLessonsDialog(context, ref, courseId: widget.courseId, chapterId: chapter['id']?.toString())) {
-                                    await load();
-                                  }
-                                }
-                              : null,
-                          onDeleteLesson: manage
-                              ? (id) async {
-                                  try {
-                                    await ref.read(apiProvider).deleteCatalogLesson(id);
-                                    await load();
-                                  } catch (err) {
-                                    if (mounted) showMessage(context, errorText(err));
-                                  }
-                                }
-                              : null,
-                        ),
+                      if (catalogCourseSubjects(detail ?? {}).isNotEmpty)
+                        for (final subject in catalogCourseSubjects(detail ?? {})) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8, bottom: 8),
+                            child: Text(
+                              subject['title']?.toString() ?? 'Subject',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                            ),
+                          ),
+                          for (final chapter in _visibleChaptersFor(subject['id']?.toString()))
+                            _chapterBlock(chapter, manage),
+                        ]
+                      else
+                        for (final chapter in _visibleChapters())
+                          _chapterBlock(chapter, manage),
                       if (_visibleLooseLessons().isNotEmpty)
                         _ChapterBlock(
                           chapter: {'title': 'Course videos', 'lessons': _visibleLooseLessons(), 'videoCount': _visibleLooseLessons().length},
@@ -360,6 +409,18 @@ class _Header extends StatelessWidget {
                 child: const Text('Purchased', style: TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.w700, fontSize: 12)),
               ),
               const SizedBox(height: 12),
+              LinearProgressIndicator(
+                value: (((card['progressPercent'] as num?)?.toInt() ?? 0) / 100).clamp(0, 1),
+                minHeight: 8,
+                borderRadius: BorderRadius.circular(8),
+                backgroundColor: const Color(0xFFE2E8F0),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${card['progressPercent'] ?? 0}% complete · ${card['completedVideos'] ?? 0} of ${card['videoCount'] ?? 0} videos',
+                style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+              ),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 46,
@@ -451,6 +512,7 @@ class _ChapterBlock extends StatelessWidget {
                 title: Text(lesson['title']?.toString() ?? 'Video'),
                 subtitle: Text([
                   catalogDuration(lesson['durationSeconds']),
+                  if (lesson['sourceType']?.toString() == 'LINK') 'Link',
                   if (lesson['preview'] == true) 'Preview',
                   lesson['status']?.toString() ?? '',
                 ].where((part) => part.isNotEmpty).join(' · ')),

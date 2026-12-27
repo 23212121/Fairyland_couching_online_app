@@ -31,6 +31,7 @@ fairyland:
     secret: ${JWT_SECRET:dev-jwt-secret-key-must-be-32-bytes-min!!}
   internal-token: ${INTERNAL_TOKEN:dev-internal-token}
   academic-url: ${ACADEMIC_URL:http://localhost:8082}
+  identity-url: ${IDENTITY_URL:http://localhost:8081}
   livekit-api-key: ${LIVEKIT_API_KEY:devkey}
   livekit-api-secret: ${LIVEKIT_API_SECRET:devsecret-devsecret-devsecret-devsecret}
   livekit-public-url: ${LIVEKIT_PUBLIC_URL:ws://10.0.2.2:7880}

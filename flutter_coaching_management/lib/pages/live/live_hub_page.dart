@@ -7,7 +7,7 @@ import '../../format.dart';
 import '../../session.dart';
 import '../../theme/student_coach_theme.dart';
 import '../../widgets.dart';
-import '../../widgets/web_text_sync.dart';
+import 'live_class_schedule_form.dart';
 
 class LiveHubPage extends ConsumerStatefulWidget {
   const LiveHubPage({super.key});
@@ -124,6 +124,8 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
     return isAdmin(role) || isTeacher(role);
   }
 
+  int get _total => live.length + upcoming.length + completed.length + cancelled.length;
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
@@ -132,6 +134,38 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
       color: StudentCoachColors.pageBg,
       child: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Live Classes', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
+                ),
+                if (staff)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isAdmin(session.role) ? 'Admin' : 'Teacher',
+                      style: const TextStyle(color: Color(0xFF2563EB), fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                _StatTile(value: '$_total', label: 'Total'),
+                _StatTile(value: '${upcoming.length}', label: 'Upcoming', color: const Color(0xFF16A34A)),
+                _StatTile(value: '${completed.length}', label: 'Completed'),
+              ],
+            ),
+          ),
           TabBar(
             controller: tabs,
             isScrollable: true,
@@ -154,7 +188,7 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
                     controller: tabs,
                     children: [
                       _list(live, empty: 'No live class is running for you right now.'),
-                      _list(upcoming, empty: 'No upcoming live classes.'),
+                      _list(upcoming, empty: staff ? 'No upcoming live classes.' : 'No upcoming live classes for your purchased courses.'),
                       _list(completed, empty: 'No completed live classes yet.'),
                       staff
                           ? _list(cancelled, empty: 'No cancelled classes.')
@@ -172,7 +206,7 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
                   child: FilledButton.icon(
                     onPressed: () => _create(),
                     icon: const Icon(Icons.add),
-                    label: const Text('Create live class'),
+                    label: const Text('Schedule live class'),
                   ),
                 ),
               ),
@@ -184,7 +218,7 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
 
   Widget _coursesTab() {
     if (courses.isEmpty) {
-      return const EmptyView(title: 'No enrolled courses', detail: 'Buy or get assigned a subject to attend live classes.');
+      return const EmptyView(title: 'No enrolled courses', detail: 'Buy a course to attend its live classes.');
     }
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -221,9 +255,11 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
         itemBuilder: (_, i) => _LiveCard(
           item: rows[i],
           staff: _staff,
+          currentUserId: ref.read(sessionProvider).userId,
           onJoin: () => _join(rows[i]),
           onStart: () => _action(() => ref.read(apiProvider).startLiveClass(rows[i]['id'].toString())),
           onCancel: () => _action(() => ref.read(apiProvider).cancelLiveClass(rows[i]['id'].toString())),
+          onEdit: () => _edit(rows[i]),
         ),
       ),
     );
@@ -243,13 +279,34 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
   }
 
   Future<void> _create() async {
-    final created = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const _CreateLiveClassSheet(),
-    );
+    final created = await showLiveClassScheduleSheet(context);
     if (created == true) await load();
+  }
+
+  Future<void> _edit(Map<String, dynamic> item) async {
+    final saved = await showLiveClassScheduleSheet(context, existing: item);
+    if (saved == true) await load();
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.value, required this.label, this.color});
+
+  final String value;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 28, color: color ?? const Color(0xFF0F172A))),
+          Text(label, style: const TextStyle(color: Color(0xFF64748B))),
+        ],
+      ),
+    );
   }
 }
 
@@ -257,25 +314,33 @@ class _LiveCard extends StatelessWidget {
   const _LiveCard({
     required this.item,
     required this.staff,
+    required this.currentUserId,
     required this.onJoin,
     required this.onStart,
     required this.onCancel,
+    required this.onEdit,
   });
 
   final Map<String, dynamic> item;
   final bool staff;
+  final String? currentUserId;
   final VoidCallback onJoin;
   final VoidCallback onStart;
   final VoidCallback onCancel;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
     final status = (item['status']?.toString() ?? 'SCHEDULED').toUpperCase();
     final live = status == 'LIVE' || status == 'PAUSED';
     final title = item['title']?.toString() ?? 'Live class';
+    final demo = (item['accessType']?.toString() ?? '').toUpperCase() == 'FREE';
+    final course = item['courseTitle']?.toString() ?? '';
     final subject = item['subjectName']?.toString() ?? item['subjectTitle']?.toString() ?? '';
-    final topic = item['topic']?.toString() ?? '';
-    final cls = [item['className'], item['sectionName']].where((v) => v != null && v.toString().isNotEmpty).join(' · ');
+    final teacher = item['teacherName']?.toString() ?? '';
+    final batch = '';
+    final assignedTeacher = currentUserId != null && currentUserId == item['teacherId']?.toString();
+    final courseLine = [course, subject].where((v) => v.isNotEmpty).join(' / ');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -284,21 +349,65 @@ class _LiveCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (live)
+                Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                if (demo) ...[
                   Container(
                     margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: const Color(0xFFEF4444), borderRadius: BorderRadius.circular(8)),
-                    child: const Text('LIVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2FE),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text('Demo', style: TextStyle(color: Color(0xFF0369A1), fontWeight: FontWeight.w700, fontSize: 12)),
                   ),
-                Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                ],
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: live ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    live ? 'Live' : status == 'ENDED' ? 'Completed' : status == 'CANCELLED' ? 'Cancelled' : 'Upcoming',
+                    style: TextStyle(
+                      color: live ? const Color(0xFFB91C1C) : const Color(0xFF15803D),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text([subject, topic, cls].where((v) => v.isNotEmpty).join(' · '), style: const TextStyle(color: Color(0xFF64748B))),
+            if (courseLine.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(courseLine, style: const TextStyle(color: Color(0xFF64748B))),
+            ],
+            if (teacher.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                const Icon(Icons.person_outline, size: 16, color: Color(0xFF64748B)),
+                const SizedBox(width: 6),
+                Text(teacher),
+              ]),
+            ],
+            if (batch.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(children: [
+                const Icon(Icons.groups_outlined, size: 16, color: Color(0xFF64748B)),
+                const SizedBox(width: 6),
+                Text(batch),
+              ]),
+            ],
             const SizedBox(height: 4),
-            Text(formatWhen(item['startAt']), style: const TextStyle(fontWeight: FontWeight.w600, color: StudentCoachColors.link)),
-            if (staff) Text('${item['eligibleCount'] ?? 0} eligible students', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+            Row(children: [
+              const Icon(Icons.calendar_today_outlined, size: 16, color: Color(0xFF64748B)),
+              const SizedBox(width: 6),
+              Text(formatWhen(item['startAt']), style: const TextStyle(fontWeight: FontWeight.w600)),
+            ]),
+            if (staff) ...[
+              const SizedBox(height: 4),
+              Text('${item['eligibleCount'] ?? 0} eligible students', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -306,250 +415,19 @@ class _LiveCard extends StatelessWidget {
               children: [
                 if (live && item['joinable'] != false)
                   FilledButton(onPressed: onJoin, child: Text(staff ? 'Enter classroom' : 'Join live class')),
-                if (staff && status == 'SCHEDULED') FilledButton(onPressed: onStart, child: const Text('Start live class')),
-                if (staff && status == 'SCHEDULED') OutlinedButton(onPressed: onCancel, child: const Text('Cancel')),
+                if (assignedTeacher && status == 'SCHEDULED') FilledButton(onPressed: onStart, child: const Text('Start live class')),
+                if (staff && status == 'SCHEDULED') OutlinedButton(onPressed: onEdit, child: const Text('Edit')),
+                if (staff && status == 'SCHEDULED')
+                  OutlinedButton(
+                    onPressed: onCancel,
+                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
+                    child: const Text('Cancel'),
+                  ),
               ],
             ),
           ],
         ),
       ),
     );
-  }
-}
-
-class _CreateLiveClassSheet extends ConsumerStatefulWidget {
-  const _CreateLiveClassSheet();
-
-  @override
-  ConsumerState<_CreateLiveClassSheet> createState() => _CreateLiveClassSheetState();
-}
-
-class _CreateLiveClassSheetState extends ConsumerState<_CreateLiveClassSheet> {
-  final title = TextEditingController();
-  final topic = TextEditingController();
-  final description = TextEditingController();
-  final className = TextEditingController();
-  final sectionName = TextEditingController();
-  String? subjectId;
-  String accessType = 'PAID';
-  String selection = 'ALL';
-  bool recording = false;
-  DateTime start = DateTime.now().add(const Duration(minutes: 15));
-  DateTime end = DateTime.now().add(const Duration(minutes: 75));
-  List<Map<String, dynamic>> subjects = [];
-  List<Map<String, dynamic>> teachers = [];
-  String? teacherId;
-  bool loading = true;
-  String? error;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSubjects();
-  }
-
-  @override
-  void dispose() {
-    title.dispose();
-    topic.dispose();
-    description.dispose();
-    className.dispose();
-    sectionName.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadSubjects() async {
-    final rows = <Map<String, dynamic>>[];
-    String? loadError;
-    try {
-      final catalog = await ref.read(apiProvider).classCatalogAllSubjects();
-      for (final subject in catalog) {
-        final name = subject['subjectName']?.toString() ?? subject['title']?.toString() ?? 'Subject';
-        final batch = subject['className']?.toString() ?? '';
-        rows.add({
-          'id': subject['id'],
-          'title': batch.isEmpty ? name : '$batch · $name',
-        });
-      }
-    } catch (err) {
-      loadError = errorText(err);
-    }
-    if (rows.isEmpty) {
-      try {
-        final courses = await ref.read(apiProvider).courses();
-        final details = await Future.wait(courses.map((course) => ref.read(apiProvider).course(course['id'].toString())));
-        for (final course in details) {
-          for (final item in course['subjects'] as List? ?? []) {
-            final subject = Map<String, dynamic>.from(item as Map);
-            rows.add({
-              'id': subject['id'],
-              'title': '${course['title']} · ${subject['title']}',
-            });
-          }
-        }
-        if (rows.isNotEmpty) loadError = null;
-      } catch (_) {}
-    }
-    if (isAdmin(ref.read(sessionProvider).role)) {
-      try {
-        teachers = await ref.read(apiProvider).users(role: 'TEACHER');
-        teacherId = teachers.isEmpty ? null : teachers.first['id']?.toString();
-      } catch (err) {
-        loadError ??= errorText(err);
-        teachers = [];
-        teacherId = null;
-      }
-    }
-    if (!mounted) return;
-    setState(() {
-      subjects = rows;
-      subjectId = rows.isEmpty ? null : rows.first['id']?.toString();
-      error = rows.isEmpty ? loadError : null;
-      loading = false;
-    });
-  }
-
-  Future<void> _save() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    if (!mounted) return;
-    title.text = WebTextSync.valueFor(label: 'Class title', isRequired: true) ?? title.text;
-    className.text = WebTextSync.valueFor(label: 'Class (e.g. Class 10)') ?? className.text;
-    sectionName.text = WebTextSync.valueFor(label: 'Section') ?? sectionName.text;
-    topic.text = WebTextSync.valueFor(label: 'Topic') ?? topic.text;
-    description.text = WebTextSync.valueFor(label: 'Description') ?? description.text;
-    if (subjectId == null || title.text.trim().isEmpty) {
-      setState(() => error = 'Enter a title and choose a subject.');
-      return;
-    }
-    if (selection == 'SELECTED') {
-      setState(() => error = 'Choose All eligible students, or assign specific students after scheduling.');
-      return;
-    }
-    final admin = isAdmin(ref.read(sessionProvider).role);
-    if (admin && (teacherId == null || teacherId!.isEmpty)) {
-      setState(() => error = teachers.isEmpty ? 'Create a teacher account first.' : 'Choose the teacher who will host this class.');
-      return;
-    }
-    try {
-      await ref.read(apiProvider).scheduleClass({
-        'subjectId': subjectId,
-        'title': title.text.trim(),
-        'topic': topic.text.trim(),
-        'description': description.text.trim(),
-        'className': className.text.trim(),
-        'sectionName': sectionName.text.trim(),
-        'accessType': accessType,
-        'studentSelection': selection,
-        'recordingEnabled': recording,
-        'startAt': start.toUtc().toIso8601String(),
-        'endAt': end.toUtc().toIso8601String(),
-        if (admin && teacherId != null) 'teacherId': teacherId,
-      });
-      if (mounted) Navigator.pop(context, true);
-    } catch (err) {
-      setState(() => error = errorText(err));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(left: 20, right: 20, top: 8, bottom: 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Create live class', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            if (loading) const LinearProgressIndicator(),
-            if (error != null) Text(error!, style: const TextStyle(color: AppColors.error)),
-            AppTextField(label: 'Class title', controller: title, isRequired: true),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: subjectId,
-              decoration: const InputDecoration(labelText: 'Subject'),
-              items: [
-                for (final row in subjects)
-                  DropdownMenuItem(value: row['id'].toString(), child: Text(row['title']?.toString() ?? 'Subject')),
-              ],
-              onChanged: subjects.isEmpty ? null : (value) => setState(() => subjectId = value),
-            ),
-            if (isAdmin(ref.watch(sessionProvider).role)) ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: teacherId,
-                decoration: const InputDecoration(labelText: 'Teacher'),
-                items: [
-                  for (final teacher in teachers)
-                    DropdownMenuItem(
-                      value: teacher['id']?.toString(),
-                      child: Text(teacher['fullName']?.toString() ?? teacher['email']?.toString() ?? 'Teacher'),
-                    ),
-                ],
-                onChanged: teachers.isEmpty ? null : (value) => setState(() => teacherId = value),
-              ),
-            ],
-            AppTextField(label: 'Class (e.g. Class 10)', controller: className),
-            AppTextField(label: 'Section', controller: sectionName),
-            AppTextField(label: 'Topic', controller: topic),
-            AppTextField(label: 'Description', controller: description, maxLines: 2),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: accessType,
-              decoration: const InputDecoration(labelText: 'Access type'),
-              items: const [
-                DropdownMenuItem(value: 'PAID', child: Text('Paid / enrolled')),
-                DropdownMenuItem(value: 'FREE', child: Text('Free course')),
-                DropdownMenuItem(value: 'SCHOOL', child: Text('School enrolled')),
-              ],
-              onChanged: (value) => setState(() => accessType = value ?? 'PAID'),
-            ),
-            DropdownButtonFormField<String>(
-              value: selection,
-              decoration: const InputDecoration(labelText: 'Students'),
-              items: const [
-                DropdownMenuItem(value: 'ALL', child: Text('All eligible students')),
-                DropdownMenuItem(value: 'SELECTED', child: Text('Selected students only')),
-              ],
-              onChanged: (value) => setState(() => selection = value ?? 'ALL'),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Enable recording'),
-              value: recording,
-              onChanged: (value) => setState(() => recording = value),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Start'),
-              subtitle: Text(formatWhen(start.toIso8601String())),
-              onTap: () async {
-                final next = await _pickDateTime(start);
-                if (next != null) setState(() => start = next);
-              },
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('End'),
-              subtitle: Text(formatWhen(end.toIso8601String())),
-              onTap: () async {
-                final next = await _pickDateTime(end);
-                if (next != null) setState(() => end = next);
-              },
-            ),
-            FilledButton(onPressed: _save, child: const Text('Schedule live class')),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<DateTime?> _pickDateTime(DateTime initial) async {
-    final date = await showDatePicker(context: context, initialDate: initial, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 365)));
-    if (date == null || !mounted) return null;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null) return null;
-    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
 }

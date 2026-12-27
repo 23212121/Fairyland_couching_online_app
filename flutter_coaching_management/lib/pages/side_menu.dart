@@ -11,6 +11,8 @@ import '../theme/coach_layout.dart';
 import '../theme/sidebar_colors.dart';
 import '../widgets/sidebar_brand_header.dart';
 import '../widgets/sidebar_nav_tile.dart';
+import '../widgets/sidebar_toggle_button.dart';
+
 /// Coaching app sidebar (no school-management UI).
 class SideMenu extends ConsumerStatefulWidget {
   const SideMenu({
@@ -18,6 +20,7 @@ class SideMenu extends ConsumerStatefulWidget {
     this.schoolSection = SideMenuSchoolSection.full,
     this.pinnedRail = false,
     this.collapsed = false,
+    this.onToggleCollapsed,
   });
 
   /// When true, menu is a fixed left column (not a drawer); skip closing drawer on navigate.
@@ -25,6 +28,9 @@ class SideMenu extends ConsumerStatefulWidget {
 
   /// Icon rail with compact logo (desktop collapse).
   final bool collapsed;
+
+  /// Collapses or expands the pinned left menu.
+  final VoidCallback? onToggleCollapsed;
 
   final SideMenuSchoolSection schoolSection;
 
@@ -237,6 +243,13 @@ class _SideMenuState extends ConsumerState<SideMenu> {
             SidebarBrandHeader(
               collapsed: collapsed,
               onTap: () => _go(context, '/home'),
+              trailing: widget.pinnedRail && widget.onToggleCollapsed != null
+                  ? SidebarToggleButton(
+                      expanded: !collapsed,
+                      light: true,
+                      onPressed: widget.onToggleCollapsed!,
+                    )
+                  : null,
             ),
             Expanded(
               child: ListView(
@@ -274,6 +287,17 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                   iconOnly: collapsed,
                   selected: location.startsWith('/coaching/courses'),
                   onTap: () => _go(context, '/coaching/courses'),
+                ),
+              ),
+            if (isAdmin(session.role) || session.role == 'TEACHER')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: SidebarNavTile(
+                  icon: Icons.menu_book_outlined,
+                  label: 'Subjects',
+                  iconOnly: collapsed,
+                  selected: location.startsWith('/coaching/manage-subjects'),
+                  onTap: () => _go(context, '/coaching/manage-subjects'),
                 ),
               ),
             if (showHrmStaff)
@@ -689,9 +713,10 @@ class _CoachingMenu extends ConsumerWidget {
               label: 'Coaching management',
               dense: true,
               nested: true,
-              selected: currentPath.startsWith('/coaching/manage') ||
+                  selected: currentPath.startsWith('/coaching/manage') ||
                   currentPath.startsWith('/coaching/batch') ||
                   currentPath.startsWith('/coaching/subjects') ||
+                  currentPath.startsWith('/coaching/manage-subjects') ||
                   currentPath.startsWith('/coaching/content-library') ||
                   currentPath.startsWith('/admin/user-access'),
               onTap: () => _go(context, '/coaching/manage'),
@@ -733,18 +758,6 @@ class _CoachingMenu extends ConsumerWidget {
               onTap: () => _go(context, '/coaching/courses'),
             ),
           ),
-        if (showBatchManagement)
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.groups_3_outlined,
-              label: 'Batches',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/coaching/batches'),
-              onTap: () => _go(context, '/coaching/batches'),
-            ),
-          ),
         if (showBatchManagement && !isAdmin(ref.watch(sessionProvider).role))
           Padding(
             padding: const EdgeInsets.only(left: 22, right: 6),
@@ -753,8 +766,8 @@ class _CoachingMenu extends ConsumerWidget {
               label: 'Subjects',
               dense: true,
               nested: true,
-              selected: currentPath.startsWith('/coaching/subjects'),
-              onTap: () => _go(context, '/coaching/subjects'),
+              selected: currentPath.startsWith('/coaching/courses') || currentPath.startsWith('/content'),
+              onTap: () => _go(context, '/coaching/courses'),
             ),
           ),
         if (showBatchManagement) ..._assignmentMenuTiles(context, ref, currentPath),
