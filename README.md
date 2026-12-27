@@ -85,28 +85,34 @@ For video on a phone, set `rtc.node_ip` in `infra/livekit/livekit.yaml` to that 
 
 Leave `MAIL_HOST` empty to log welcome, payment, announcement, class, and quiz messages instead of sending them. To send real mail, set `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM`.
 
-## Flutter app
+## Flutter coaching app
 
-Flutter 3.47.6 is installed on this PC at `C:\Users\akhan\flutter` and is on your user PATH. On another machine, install Flutter 3.24 or newer, then:
+The coaching app is `flutter_coaching_management`. Do not run `flutter run` from the repository root, and do not use `flutter_app` for coaching. `flutter_app` is the combined app; `flutter_school_management` is the school app.
+
+Install Flutter 3.38 or newer (this project was built with 3.47), Xcode on a Mac, and CocoaPods. The API gateway is `http://localhost:9080` when Docker is running on the same computer. A phone or another laptop must use this PC's address, currently `http://10.10.21.228:9080`. Both computers must be on the same Wi-Fi.
+
+Web:
 
 ```bash
-cd flutter_app
-flutter create . --org com.fairyland --project-name fairyland_app
+cd flutter_coaching_management
 flutter pub get
+flutter run -d web-server --web-hostname localhost --web-port 7360
 ```
 
-`flutter create .` adds the Android and iOS runners and keeps `lib/`.
-
-In `android/app/src/main/AndroidManifest.xml`:
-
-- Set `android:usesCleartextTraffic="true"` on `<application>` so the emulator can call `http://10.0.2.2:8080`.
-- Add `INTERNET`, `CAMERA`, `RECORD_AUDIO`, and `MODIFY_AUDIO_SETTINGS`.
-
-In `android/app/build.gradle`, set `minSdk` to at least 24 for LiveKit.
+iOS Simulator on a Mac:
 
 ```bash
-flutter run
+cd flutter_coaching_management
+flutter clean
+flutter pub get
+cd ios
+pod install
+cd ..
+open -a Simulator
+flutter run -d ios
 ```
+
+On the login screen, set Server address to `http://10.10.21.228:9080` when the backend is running on the Windows PC. Use `http://localhost:9080` only when Docker is running on that same Mac.
 
 ### Android emulator keyboard (laptop typing)
 

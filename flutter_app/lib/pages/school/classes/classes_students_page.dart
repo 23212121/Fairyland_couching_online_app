@@ -599,7 +599,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
         child: Scrollbar(
           controller: _pageScroll,
-          thumbVisibility: true,
+          thumbVisibility: appUseDesktopScrollbar(context),
           child: ListView(
             controller: _pageScroll,
             primary: false,

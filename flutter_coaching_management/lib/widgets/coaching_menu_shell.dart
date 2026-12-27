@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../pages/side_menu.dart';
 import '../router_utils.dart';
+import '../theme/app_theme.dart';
 import '../theme/coach_layout.dart';
 import 'coaching_app_header.dart';
 import 'global_upload_progress_bar.dart';
@@ -68,7 +69,12 @@ class _CoachingMenuShellState extends State<CoachingMenuShell> {
           onOpenMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
         ),
         const GlobalUploadProgressBar(),
-        Expanded(child: widget.child),
+        Expanded(
+          child: ScrollConfiguration(
+            behavior: const AppScrollBehavior(),
+            child: widget.child,
+          ),
+        ),
       ],
     );
     return Scaffold(

@@ -136,5 +136,7 @@ public final class CatalogDtos {
       String fileName,
       String contentType,
       Instant createdAt,
-      String status) {}
+      String status,
+      boolean preview,
+      boolean entitled) {}
 }

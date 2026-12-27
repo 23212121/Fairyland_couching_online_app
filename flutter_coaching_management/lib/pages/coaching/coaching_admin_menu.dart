@@ -59,6 +59,18 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     icon: Icons.school_outlined,
   ),
   CoachingAdminMenuEntry(
+    title: 'Account access',
+    subtitle: 'Activate or deactivate student and teacher accounts',
+    route: '/admin/user-access',
+    icon: Icons.toggle_on_outlined,
+  ),
+  CoachingAdminMenuEntry(
+    title: 'Check User status',
+    subtitle: 'See active and inactive teachers and students',
+    route: '/admin/user-status',
+    icon: Icons.fact_check_outlined,
+  ),
+  CoachingAdminMenuEntry(
     title: 'Batch Assignments',
     subtitle: 'Manage teachers, students and subjects together',
     route: '/coaching/batches',

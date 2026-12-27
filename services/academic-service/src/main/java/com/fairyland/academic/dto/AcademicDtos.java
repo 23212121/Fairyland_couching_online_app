@@ -136,7 +136,9 @@ public final class AcademicDtos {
       String sectionName,
       String subjectName,
       String visibility,
-      String status) {}
+      String status,
+      boolean preview,
+      boolean entitled) {}
 
   public record PortalUploadMenuResponse(UUID menuId, String menuName) {}
 

@@ -657,7 +657,7 @@ public class CourseService {
   private CourseDetail detail(AuthenticatedUser user, Course course) {
     CourseSummary card = summary(user, course);
     boolean studentLocked = user.role() == Role.STUDENT && !card.enrolled() && !course.isFree();
-    boolean hideFolders = user.role() == Role.STUDENT && !card.enrolled() && !course.isPublished() && !course.isFree();
+    boolean hideFolders = studentLocked;
     List<SubjectResponse> folder = hideFolders
         ? List.of()
         : subjects.findByCourseIdOrderBySortOrderAsc(course.getId()).stream()

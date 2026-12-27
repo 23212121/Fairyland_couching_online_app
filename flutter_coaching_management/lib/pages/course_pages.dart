@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import '../api.dart';
 import '../format.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'catalog/razorpay_checkout.dart';
 
 class CoursesPage extends ConsumerStatefulWidget {
   const CoursesPage({super.key});
@@ -121,7 +121,6 @@ class CourseDetailPage extends ConsumerStatefulWidget {
 
 class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
   late Future<Map<String, dynamic>> future;
-  Razorpay? razorpay;
 
   @override
   void initState() {
@@ -129,40 +128,32 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
     future = ref.read(apiProvider).course(widget.id);
   }
 
-  @override
-  void dispose() {
-    razorpay?.clear();
-    super.dispose();
-  }
-
-  Future<void> buy(Map<String, dynamic> course) async {
+  Future<void> buy(Map<String, dynamic> course, {String? planId}) async {
     try {
-      final order = await ref.read(apiProvider).createOrder(widget.id);
-      razorpay ??= Razorpay();
-      razorpay!
-        ..on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse response) async {
+      final order = await ref.read(apiProvider).createOrder(widget.id, planId: planId);
+      if (!mounted) return;
+      await openRazorpayCheckout(
+        key: order['keyId']?.toString() ?? '',
+        orderId: order['orderId']?.toString() ?? '',
+        amountPaise: (order['amountPaise'] as num?)?.toInt() ?? 0,
+        name: 'Fairyland Group Of Education',
+        description: course['title']?.toString() ?? 'Subject',
+        email: ref.read(sessionProvider).email ?? '',
+        onSuccess: (orderId, paymentId, signature) async {
           try {
-            await ref.read(apiProvider).verifyPayment(response.orderId ?? '', response.paymentId ?? '', response.signature ?? '');
+            await ref.read(apiProvider).verifyPayment(orderId, paymentId, signature);
             if (mounted) {
-              showMessage(context, 'Payment received. The course opens at its start time.');
+              showMessage(context, 'Payment received. The subject is now unlocked.');
               setState(() => future = ref.read(apiProvider).course(widget.id));
             }
           } catch (error) {
             if (mounted) showMessage(context, errorText(error));
           }
-        })
-        ..on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse response) {
-          if (mounted) showMessage(context, response.message ?? 'Payment was not completed');
-        });
-      razorpay!.open({
-        'key': order['keyId'],
-        'amount': order['amountPaise'],
-        'order_id': order['orderId'],
-        'name': 'FAIRYLAND',
-        'description': course['title'],
-        'currency': 'INR',
-        'prefill': {'email': ref.read(sessionProvider).email ?? ''},
-      });
+        },
+        onError: (message) {
+          if (mounted) showMessage(context, message);
+        },
+      );
     } catch (error) {
       if (mounted) showMessage(context, errorText(error));
     }
@@ -178,8 +169,16 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
           return Scaffold(appBar: fairylandAppBar(context, title: 'Course'), body: snapshot.hasError ? EmptyView(title: errorText(snapshot.error!)) : const Center(child: CircularProgressIndicator()));
         }
         final course = snapshot.data!;
+        final catalogSectionId = course['catalogSectionId']?.toString();
+        if (catalogSectionId != null && catalogSectionId.isNotEmpty && catalogSectionId != 'null') {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) context.go('/content/course/${course['id']}');
+          });
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
         final subjects = (course['subjects'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
         final enrolled = course['enrolled'] == true;
+        final canOpenContent = enrolled || course['free'] == true || isAdmin(role) || role == 'TEACHER';
         return Scaffold(
           appBar: fairylandAppBar(
             context,
@@ -212,14 +211,19 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
               if (role == 'STUDENT' && course['free'] != true && (course['access'] == 'NOT_ENROLLED' || course['access'] == 'ENDED'))
                 FilledButton(
                   onPressed: () async {
-                    final proceed = await showSubjectPurchaseSheet(context, course);
-                    if (proceed == true && mounted) await buy(course);
+                    final planId = await showSubjectPurchaseSheet(context, course);
+                    if (planId != null && mounted) await buy(course, planId: planId.isEmpty ? null : planId);
                   },
                   child: Text(course['access'] == 'ENDED' ? 'Renew subject' : 'Buy subject'),
                 ),
               if (enrolled || isAdmin(role) || role == 'TEACHER')
                 OutlinedButton(onPressed: () => context.push('/chat/${course['id']}', extra: course['title']), child: const Text('Course chat')),
-              const SectionLabel('Subject folders'),
+              if (!canOpenContent)
+                const Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: Text('Buy this course to open its videos, folders, live classes, and quizzes.'),
+                ),
+              if (canOpenContent) const SectionLabel('Subject folders'),
               if (isAdmin(role) || role == 'TEACHER')
                 Align(
                   alignment: Alignment.centerLeft,
@@ -234,15 +238,16 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(onPressed: () => _assign(course, subjects), icon: const Icon(Icons.person_add_alt), label: const Text('Assign teacher')),
                 ),
-              for (final subject in subjects)
-                Card(
-                  child: ListTile(
-                    title: Text(subject['title']?.toString() ?? 'Subject'),
-                    subtitle: Text(subject['description']?.toString() ?? ''),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/subject/${subject['id']}'),
+              if (canOpenContent)
+                for (final subject in subjects)
+                  Card(
+                    child: ListTile(
+                      title: Text(subject['title']?.toString() ?? 'Subject'),
+                      subtitle: Text(subject['description']?.toString() ?? ''),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => context.push('/subject/${subject['id']}'),
+                    ),
                   ),
-                ),
             ],
           ),
         );
@@ -408,12 +413,12 @@ class _CourseFormPageState extends ConsumerState<CourseFormPage> {
   }
 }
 
-Future<bool?> showSubjectPurchaseSheet(BuildContext context, Map<String, dynamic> course) {
+Future<String?> showSubjectPurchaseSheet(BuildContext context, Map<String, dynamic> course) {
   final plans = (course['plans'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
   Map<String, dynamic>? selected = plans.isEmpty
       ? null
       : plans.firstWhere((item) => item['recommended'] == true, orElse: () => plans.last);
-  return showModalBottomSheet<bool>(
+  return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
@@ -506,7 +511,7 @@ Future<bool?> showSubjectPurchaseSheet(BuildContext context, Map<String, dynamic
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
+                    onPressed: () => Navigator.pop(context, selected?['id']?.toString() ?? ''),
                     style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), backgroundColor: const Color(0xFF2563EB)),
                     child: const Text('Proceed to Payment'),
                   ),

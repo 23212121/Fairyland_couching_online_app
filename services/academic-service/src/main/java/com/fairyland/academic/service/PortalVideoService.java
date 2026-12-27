@@ -109,7 +109,9 @@ public class PortalVideoService {
                 group.folderName(),
                 group.subjectTitle(),
                 "all_students",
-                "published"));
+                "published",
+                false,
+                true));
       }
     }
     for (PortalLessonRow lesson : catalogCourses.portalLessons(user)) {
@@ -128,7 +130,9 @@ public class PortalVideoService {
               lesson.sectionName(),
               lesson.subjectTitle(),
               "all_students",
-              lesson.status()));
+              lesson.status(),
+              lesson.preview(),
+              lesson.entitled()));
     }
     rows.sort(
         Comparator.comparing(PortalVideoResponse::subjectName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
@@ -206,7 +210,9 @@ public class PortalVideoService {
         meta.sectionName(),
         subject,
         meta.visibility(),
-        meta.draft() ? "draft" : "published");
+        meta.draft() ? "draft" : "published",
+        false,
+        true);
   }
 
   private boolean visible(

@@ -114,10 +114,26 @@ class CoachingGuestMenu extends StatelessWidget {
             const Divider(),
             ListTile(
               leading: const Icon(Icons.login),
-              title: const Text('Login'),
+              title: const Text('Student login'),
               onTap: () {
                 Navigator.of(context).maybePop();
                 context.go('/login');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_add_alt_1_outlined),
+              title: const Text('Student registration'),
+              onTap: () {
+                Navigator.of(context).maybePop();
+                context.go('/register');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.badge_outlined),
+              title: const Text('Admin or Teacher login'),
+              onTap: () {
+                Navigator.of(context).maybePop();
+                context.go('/staff/login');
               },
             ),
           ],

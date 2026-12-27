@@ -3,7 +3,12 @@ package com.fairyland.identity.service;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fairyland.common.FairylandProperties;
+import com.fairyland.common.Role;
+import com.fairyland.common.StudentType;
 import com.fairyland.common.api.ApiException;
+import com.fairyland.common.events.DomainEvents.UserCreatedEvent;
+import com.fairyland.common.ids.PublicIdGenerator;
+import com.fairyland.common.messaging.EventPublisher;
 import com.fairyland.common.security.JwtService;
 import com.fairyland.identity.domain.LoginOtp;
 import com.fairyland.identity.domain.RefreshToken;
@@ -14,13 +19,21 @@ import com.fairyland.identity.dto.IdentityDtos.ResetPasswordOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.ResetPasswordRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpRequest;
 import com.fairyland.identity.dto.IdentityDtos.SendOtpResponse;
+import com.fairyland.identity.dto.IdentityDtos.StudentLoginRequest;
+import com.fairyland.identity.dto.IdentityDtos.StudentRegisterRequest;
+import com.fairyland.identity.dto.IdentityDtos.StudentRegisterResponse;
 import com.fairyland.identity.dto.IdentityDtos.VerifyOtpRequest;
 import com.fairyland.identity.repo.LoginOtpRepository;
 import com.fairyland.identity.repo.RefreshTokenRepository;
 import com.fairyland.identity.repo.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -40,6 +53,10 @@ public class AuthService {
   private final FairylandProperties properties;
   private final UserService userService;
   private final OtpDeliveryService otpDelivery;
+  private final EventPublisher events;
+
+  @PersistenceContext
+  private EntityManager entityManager;
 
   @Autowired
   public AuthService(
@@ -50,7 +67,8 @@ public class AuthService {
       JwtService jwtService,
       FairylandProperties properties,
       UserService userService,
-      OtpDeliveryService otpDelivery) {
+      OtpDeliveryService otpDelivery,
+      EventPublisher events) {
     this.users = users;
     this.refreshTokens = refreshTokens;
     this.otps = otps;
@@ -59,6 +77,7 @@ public class AuthService {
     this.properties = properties;
     this.userService = userService;
     this.otpDelivery = otpDelivery;
+    this.events = events;
   }
 
   @Transactional
@@ -71,6 +90,61 @@ public class AuthService {
         .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Phone, email, or password is incorrect"));
     if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, "Phone, email, or password is incorrect");
+    }
+    if (!user.isActive()) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This account is disabled");
+    }
+    user = userService.ensurePublicId(user);
+    return issue(user);
+  }
+
+  @Transactional
+  public StudentRegisterResponse registerStudent(StudentRegisterRequest request) {
+    String fullName = request.fullName() == null ? "" : request.fullName().trim();
+    if (fullName.length() < 2 || fullName.length() > 160) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter your full name");
+    }
+    String mobile = normalizeMobile(request.mobile());
+    String password = request.password() == null ? "" : request.password();
+    if (password.length() < 8 || password.length() > 80) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Use a password of 8 to 80 characters");
+    }
+    if (mobileTaken(mobile)) {
+      throw new ApiException(HttpStatus.CONFLICT, "This mobile number is already registered");
+    }
+    String email = mobile + "@student.fairyland.local";
+    if (users.existsByEmail(email)) {
+      throw new ApiException(HttpStatus.CONFLICT, "This mobile number is already registered");
+    }
+    UserAccount user = new UserAccount();
+    user.setEmail(email);
+    user.setFullName(fullName);
+    user.setPhone(mobile);
+    user.setRole(Role.STUDENT);
+    user.setStudentType(StudentType.COACHING);
+    user.setPasswordHash(passwordEncoder.encode(password));
+    user.setActive(true);
+    String studentCode = PublicIdGenerator.next(entityManager, "student_code_seq", "STU-");
+    user.setPublicId(studentCode);
+    users.saveAndFlush(user);
+    insertStudentRecord(user, studentCode, mobile);
+    events.publish("user.created", new UserCreatedEvent(user.getId(), user.getEmail(), user.getFullName(), user.getRole().name()));
+    return new StudentRegisterResponse("Student account created. Sign in with your mobile number and password.", mobile);
+  }
+
+  @Transactional
+  public AuthResponse loginStudent(StudentLoginRequest request) {
+    String mobile = normalizeMobile(request.mobile());
+    UserAccount user = findByMobile(mobile)
+        .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Mobile number or password is incorrect"));
+    if (user.getRole() != Role.STUDENT) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This login is for students. Admin and Teacher accounts use staff login.");
+    }
+    if (user.getStudentType() == StudentType.SCHOOL) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "This account is for school. Open the school app to sign in.");
+    }
+    if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+      throw new ApiException(HttpStatus.UNAUTHORIZED, "Mobile number or password is incorrect");
     }
     if (!user.isActive()) {
       throw new ApiException(HttpStatus.FORBIDDEN, "This account is disabled");
@@ -208,6 +282,91 @@ public class AuthService {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This account has no registered mobile number. Use Email ID.");
     }
     return phone;
+  }
+
+  private String normalizeMobile(String raw) {
+    String mobile = digits(raw);
+    if (mobile.length() == 12 && mobile.startsWith("91")) {
+      mobile = mobile.substring(2);
+    }
+    if (!mobile.matches("[6-9]\\d{9}")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Enter a valid 10-digit mobile number");
+    }
+    return mobile;
+  }
+
+  private boolean mobileTaken(String mobile) {
+    if (users.existsByPhone(mobile) || findByMobile(mobile).isPresent()) {
+      return true;
+    }
+    Number count = (Number) entityManager
+        .createNativeQuery(
+            "select count(*) from students where regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') = :mobile")
+        .setParameter("mobile", mobile)
+        .getSingleResult();
+    return count.longValue() > 0;
+  }
+
+  private java.util.Optional<UserAccount> findByMobile(String mobile) {
+    List<UserAccount> exact = users.findAllByPhone(mobile);
+    if (!exact.isEmpty()) {
+      return exact.stream().filter(user -> user.getRole() == Role.STUDENT).findFirst()
+          .or(() -> java.util.Optional.of(exact.get(0)));
+    }
+    return users.findByPhoneIsNotNull().stream()
+        .filter(user -> mobile.equals(digits(user.getPhone()))
+            || mobile.equals(normalizeStoredMobile(user.getPhone())))
+        .sorted((left, right) -> Boolean.compare(right.getRole() == Role.STUDENT, left.getRole() == Role.STUDENT))
+        .findFirst();
+  }
+
+  private static String normalizeStoredMobile(String raw) {
+    String mobile = digits(raw);
+    if (mobile.length() == 12 && mobile.startsWith("91")) {
+      return mobile.substring(2);
+    }
+    return mobile;
+  }
+
+  private void insertStudentRecord(UserAccount user, String studentCode, String mobile) {
+    String username = uniqueUsername(mobile);
+    entityManager
+        .createNativeQuery(
+            """
+            insert into students (
+              id, student_code, user_id, username, full_name, date_of_birth, email, phone, account_status, created_at
+            ) values (
+              :id, :studentCode, :userId, :username, :fullName, :dateOfBirth, :email, :phone, 'ACTIVE', now()
+            )
+            """)
+        .setParameter("id", UUID.randomUUID())
+        .setParameter("studentCode", studentCode)
+        .setParameter("userId", user.getId())
+        .setParameter("username", username)
+        .setParameter("fullName", user.getFullName())
+        .setParameter("dateOfBirth", LocalDate.of(2000, 1, 1))
+        .setParameter("email", user.getEmail())
+        .setParameter("phone", mobile)
+        .executeUpdate();
+  }
+
+  private String uniqueUsername(String mobile) {
+    if (!usernameTaken(mobile)) {
+      return mobile;
+    }
+    String fallback = "s" + mobile;
+    if (!usernameTaken(fallback)) {
+      return fallback;
+    }
+    return "s" + mobile + UUID.randomUUID().toString().substring(0, 4);
+  }
+
+  private boolean usernameTaken(String username) {
+    Number count = (Number) entityManager
+        .createNativeQuery("select count(*) from students where username = :username")
+        .setParameter("username", username)
+        .getSingleResult();
+    return count.longValue() > 0;
   }
 
   private java.util.Optional<UserAccount> findRegistered(String identifier) {

@@ -234,7 +234,12 @@ Widget _homeBody({
           ? ColoredBox(color: const Color(0xFFF5F7FB), child: tab)
           : tab;
 
-  if (!pinSideMenu) return content;
+  if (!pinSideMenu) {
+    return ScrollConfiguration(
+      behavior: const AppScrollBehavior(),
+      child: content,
+    );
+  }
 
   return Row(
     crossAxisAlignment: CrossAxisAlignment.stretch,

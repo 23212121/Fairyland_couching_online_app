@@ -203,7 +203,10 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       setState(() {
         myBatches = batchRows;
         courses = enrolled;
-        catalogPurchased = catalogMine;
+        catalogPurchased = [
+          for (final course in catalogMine)
+            if (course['enrolled'] == true || course['access'] == 'ACTIVE' || course['access'] == 'NOT_STARTED' || course['free'] == true) course,
+        ];
         catalogExplore = catalogShop;
         purchased = purchasedRows;
         freeSubjects = freeRows;
@@ -211,14 +214,17 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         expired = expiredRows;
         subjects = assignedSubjects;
         classLabel = place.isEmpty ? null : place;
-        subjectVideos = videos;
+        subjectVideos = [
+          for (final video in videos)
+            if (video['preview'] != true || video['entitled'] == true) video,
+        ];
         highlightClass = featured;
-        continueVideo = videos.isEmpty ? null : videos.first;
+        continueVideo = subjectVideos.isEmpty ? null : subjectVideos.first;
         openQuizzes = openQuiz.take(3).toList();
         liveClassesToday = todayCount;
         assignmentsPending = pending;
         testsUpcoming = upcomingTests;
-        lessonsCompleted = videos.length;
+        lessonsCompleted = subjectVideos.length;
         testAverageLabel = scored == 0 ? '—' : '${(scoreSum / scored).round()}%';
         loading = false;
       });
@@ -340,6 +346,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       color: StudentCoachColors.header,
       onRefresh: load,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: CoachLayout.pagePadding(context),
         children: [
           if (error != null)
@@ -360,11 +367,11 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
               onAction: () => context.push('/content/explore'),
             )
           else
-            for (final course in catalogPurchased)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: PurchasedCourseCard(course: course),
-              ),
+            CourseGrid(
+              children: [
+                for (final course in catalogPurchased) PurchasedCourseCard(course: course),
+              ],
+            ),
           const SizedBox(height: 8),
           Text('Explore Other Courses', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
@@ -385,12 +392,12 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
           if (_exploreVisible.isEmpty)
             const Text('No more courses to buy right now.', style: TextStyle(color: Color(0xFF64748B)))
           else
-            for (final course in _exploreVisible.take(6))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: ExploreCourseCard(course: course),
-              ),
-          if (_exploreVisible.length > 6)
+            CourseGrid(
+              children: [
+                for (final course in _exploreVisible) ExploreCourseCard(course: course),
+              ],
+            ),
+          if (_exploreVisible.length > CoachLayout.courseColumns(context) * 2)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(

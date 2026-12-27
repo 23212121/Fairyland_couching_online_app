@@ -53,6 +53,17 @@
 	<string>Fairyland uses your location to verify you are at school when clocking in.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Fairyland uses your location to verify you are at school when clocking in.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Fairyland uses the camera for live classes and profile photos.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Fairyland uses the microphone for live classes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Fairyland uses the photo library to upload class files and profile photos.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

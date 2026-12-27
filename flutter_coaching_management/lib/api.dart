@@ -130,6 +130,26 @@ class Api {
     await session.applyAuth(asMap(response.data));
   }
 
+  Future<void> loginStudent(String mobile, String password) async {
+    final response = await dio.post('/api/auth/student/login', data: {
+      'mobile': mobile,
+      'password': password,
+    });
+    await session.applyAuth(asMap(response.data));
+  }
+
+  Future<void> registerCoachingStudent({
+    required String fullName,
+    required String mobile,
+    required String password,
+  }) async {
+    await dio.post('/api/auth/student/register', data: {
+      'fullName': fullName,
+      'mobile': mobile,
+      'password': password,
+    });
+  }
+
   Future<Map<String, dynamic>> sendLoginOtp(String identifier, {String? channel}) async {
     return asMap((await dio.post('/api/auth/send-otp', data: {
       'identifier': identifier,

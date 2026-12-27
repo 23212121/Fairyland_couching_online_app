@@ -18,6 +18,8 @@ import 'pages/payments_page.dart';
 import 'pages/library_page.dart';
 import 'pages/live_page.dart';
 import 'pages/login_page.dart';
+import 'pages/student_login_page.dart';
+import 'pages/student_register_page.dart';
 import 'pages/menu_pages.dart';
 import 'pages/study_menus_page.dart';
 import 'pages/syllabus_page.dart';
@@ -25,6 +27,8 @@ import 'pages/quiz_page.dart';
 import 'pages/quizzes_hub_page.dart';
 import 'pages/admin/admin_broadcast_page.dart';
 import 'pages/admin/admin_schedule_class_page.dart';
+import 'pages/admin/user_access_page.dart';
+import 'pages/admin/user_status_page.dart';
 import 'pages/coaching/batch_hub_page.dart';
 import 'pages/courses/course_management_detail_page.dart';
 import 'pages/courses/course_management_list_page.dart';
@@ -118,12 +122,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!session.ready) return location == '/splash' ? null : '/splash';
       if (!session.signedIn) {
         if (location == '/splash') return '/login';
-        if (location == '/login') return null;
+        if (location == '/login' || location == '/register' || location == '/staff/login') return null;
         final next = state.uri.toString();
         return '/login?next=${Uri.encodeComponent(next)}';
       }
       ensureCoachingPortal(session);
-      if (location == '/splash' || location == '/login') {
+      if (location == '/splash' || location == '/login' || location == '/register' || location == '/staff/login') {
         return _coachingHome(session.role, session.studentType);
       }
       if (location.startsWith('/school')) {
@@ -134,7 +138,9 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/splash', builder: (_, __) => const SplashPage()),
-      GoRoute(path: '/login', builder: (_, __) => const LoginPage(portal: _coachingPortal)),
+      GoRoute(path: '/login', builder: (_, __) => const StudentLoginPage()),
+      GoRoute(path: '/register', builder: (_, __) => const StudentRegisterPage()),
+      GoRoute(path: '/staff/login', builder: (_, __) => const LoginPage(portal: _coachingPortal)),
       GoRoute(path: '/home', builder: (_, __) => const HomeShell()),
       ShellRoute(
         builder: (_, __, child) => CoachingMenuShell(key: const ValueKey('coaching-shell-main'), child: child),
@@ -278,6 +284,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/menu/settings', builder: (_, __) => const SettingsPage()),
           GoRoute(path: '/admin/schedule-class', builder: (_, __) => const AdminScheduleClassPage()),
           GoRoute(path: '/admin/broadcast', builder: (_, __) => const AdminBroadcastPage()),
+          GoRoute(path: '/admin/user-access', builder: (_, __) => const UserAccessPage()),
+          GoRoute(path: '/admin/user-status', builder: (_, __) => const UserStatusPage()),
           GoRoute(
             path: '/hrm/clock-in',
             builder: (_, __) => const FairylandPageScaffold(

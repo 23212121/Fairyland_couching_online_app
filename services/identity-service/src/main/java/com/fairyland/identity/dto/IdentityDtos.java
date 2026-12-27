@@ -21,6 +21,17 @@ public final class IdentityDtos {
     }
   }
 
+  public record StudentRegisterRequest(
+      @NotBlank String fullName,
+      @NotBlank String mobile,
+      @NotBlank @Size(min = 8, max = 80) String password) {}
+
+  public record StudentLoginRequest(
+      @NotBlank String mobile,
+      @NotBlank String password) {}
+
+  public record StudentRegisterResponse(String message, String mobile) {}
+
   public record SendOtpRequest(@NotBlank String identifier, String channel) {}
 
   public record VerifyOtpRequest(@NotBlank String identifier, @NotBlank String otp, String channel) {}

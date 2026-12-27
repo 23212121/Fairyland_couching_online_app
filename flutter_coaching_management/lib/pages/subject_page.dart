@@ -40,12 +40,15 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
     try {
       final api = ref.read(apiProvider);
       final loaded = await api.subject(widget.id);
+      final locked = loaded['locked'] == true;
       final subjectId = loaded['id'].toString();
-      final results = await Future.wait([
-        api.classes(subjectId),
-        api.recordings(subjectId),
-        api.quizzes(subjectId),
-      ]);
+      final results = locked
+          ? <List<Map<String, dynamic>>>[[], [], []]
+          : await Future.wait([
+              api.classes(subjectId),
+              api.recordings(subjectId),
+              api.quizzes(subjectId),
+            ]);
       if (!mounted) return;
       setState(() {
         subject = loaded;
@@ -223,7 +226,12 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(subject?['description']?.toString() ?? ''),
-            if (locked) const Padding(padding: EdgeInsets.only(top: 12), child: Text('Files, live class, and quizzes open between the course start and end.')),
+            if (locked)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Buy this course to open files, videos, live classes, and quizzes.'),
+              )
+            else ...[
             const SectionLabel('Files and videos'),
             TextButton.icon(
               onPressed: () => context.push('/subject/${widget.id}/files'),
@@ -271,6 +279,7 @@ class _SubjectPageState extends ConsumerState<SubjectPage> {
                   await load();
                 },
               ),
+            ],
           ],
         ),
       ),

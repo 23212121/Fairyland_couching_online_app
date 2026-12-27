@@ -187,7 +187,9 @@ public class CatalogService {
             lessonFileName(lesson),
             "UPLOAD".equalsIgnoreCase(lesson.getSourceType()) ? "video/mp4" : "text/uri-list",
             lesson.getCreatedAt(),
-            lesson.getStatus() == null ? "published" : lesson.getStatus().toLowerCase(Locale.ROOT)));
+            lesson.getStatus() == null ? "published" : lesson.getStatus().toLowerCase(Locale.ROOT),
+            lesson.isPreview(),
+            entitled));
       }
     }
     return rows;
@@ -712,6 +714,10 @@ public class CatalogService {
     int chapterCount = (int) chapters.countByCourseId(course.getId());
     List<CourseLesson> lessonRows = lessons.findByCourseIdOrderBySequenceNoAsc(course.getId());
     int duration = lessonRows.stream().mapToInt(row -> row.getDurationSeconds() == null ? 0 : row.getDurationSeconds()).sum();
+    boolean entitled = entitled(user, course);
+    int lectureCount = user.role() == Role.STUDENT && !entitled
+        ? (int) lessonRows.stream().filter(row -> row.isPreview() && "PUBLISHED".equals(row.getStatus())).count()
+        : lessonRows.size();
     return new CatalogCourseCard(
         course.getId(),
         course.getCatalogSubjectId(),
@@ -723,7 +729,7 @@ public class CatalogService {
         course.getPriceInr(),
         course.getValidityDays(),
         chapterCount,
-        lessonRows.size(),
+        lectureCount,
         duration,
         course.isPublished(),
         course.getApprovalStatus() == null ? "APPROVED" : course.getApprovalStatus(),

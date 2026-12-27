@@ -178,7 +178,7 @@ class _PortalVideosPageState extends ConsumerState<PortalVideosPage> {
                           ),
                           title: Text(row['title']?.toString() ?? 'Video'),
                           subtitle: Text(
-                            '${row['subtitle'] ?? ''}\n${videoQualityLabel(
+                            '${row['preview'] == true && row['entitled'] != true ? 'Free preview · ' : ''}${row['subtitle'] ?? ''}\n${videoQualityLabel(
                               fileName: row['fileName']?.toString(),
                               contentType: row['contentType']?.toString(),
                               sizeBytes: row['sizeBytes'] as num?,

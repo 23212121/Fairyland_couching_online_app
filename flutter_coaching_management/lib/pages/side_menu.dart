@@ -213,6 +213,8 @@ class _SideMenuState extends ConsumerState<SideMenu> {
               if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Give test', Icons.fact_check_outlined, '/tests/give'),
               if (isAdmin(session.role) || session.role == 'TEACHER') const _MenuItem('Schedule class', Icons.event_outlined, '/admin/schedule-class'),
               if (isAdmin(session.role)) const _MenuItem('Send message', Icons.send_outlined, '/admin/broadcast'),
+              if (isAdmin(session.role)) const _MenuItem('Account access', Icons.toggle_on_outlined, '/admin/user-access'),
+              if (isAdmin(session.role)) const _MenuItem('Check User status', Icons.fact_check_outlined, '/admin/user-status'),
               ...SideMenu.items.skip(quizAt + 1),
             ])
               if (menuAllowed(item)) item,
@@ -690,8 +692,33 @@ class _CoachingMenu extends ConsumerWidget {
               selected: currentPath.startsWith('/coaching/manage') ||
                   currentPath.startsWith('/coaching/batch') ||
                   currentPath.startsWith('/coaching/subjects') ||
-                  currentPath.startsWith('/coaching/content-library'),
+                  currentPath.startsWith('/coaching/content-library') ||
+                  currentPath.startsWith('/admin/user-access'),
               onTap: () => _go(context, '/coaching/manage'),
+            ),
+          ),
+        if (showBatchManagement && isAdmin(ref.watch(sessionProvider).role))
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.toggle_on_outlined,
+              label: 'Account access',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/admin/user-access'),
+              onTap: () => _go(context, '/admin/user-access'),
+            ),
+          ),
+        if (showBatchManagement && isAdmin(ref.watch(sessionProvider).role))
+          Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: SidebarNavTile(
+              icon: Icons.fact_check_outlined,
+              label: 'Check User status',
+              dense: true,
+              nested: true,
+              selected: currentPath.startsWith('/admin/user-status'),
+              onTap: () => _go(context, '/admin/user-status'),
             ),
           ),
         if (showBatchManagement)

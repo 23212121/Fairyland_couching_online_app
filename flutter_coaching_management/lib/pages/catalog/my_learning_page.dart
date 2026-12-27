@@ -80,6 +80,7 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
               : RefreshIndicator(
                   onRefresh: load,
                   child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: CoachLayout.pagePadding(context),
                     children: [
                       Text('My Courses', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -87,11 +88,11 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                       const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
                       const SizedBox(height: 12),
                       if (courses.isNotEmpty)
-                        for (final course in courses)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: PurchasedCourseCard(course: course),
-                          ),
+                        CourseGrid(
+                          children: [
+                            for (final course in courses) PurchasedCourseCard(course: course),
+                          ],
+                        ),
                       if (assignments.isNotEmpty) ...[
                         Text('Assigned learning', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 8),

@@ -28,6 +28,7 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   final email = TextEditingController();
   final password = TextEditingController();
+  final server = TextEditingController();
   late String _portal;
   bool busy = false;
   bool otpMode = false;
@@ -39,12 +40,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   void initState() {
     super.initState();
     _portal = widget.portal;
+    server.text = ref.read(sessionProvider).apiBase;
   }
 
   @override
   void dispose() {
     email.dispose();
     password.dispose();
+    server.dispose();
     super.dispose();
   }
 
@@ -80,6 +83,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       inlineError = null;
     });
     try {
+      final apiBase = readLoginField(server, 'Server address').trim();
+      if (apiBase.isNotEmpty) {
+        await ref.read(sessionProvider).setApiBase(apiBase);
+      }
       await ref.read(apiProvider).login(mail, pass);
       if (!mounted) return;
       await _finishSignIn();
@@ -198,16 +205,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                 children: [
                                   Center(child: FairylandLogo(height: CoachLayout.isPhone(context) ? 56 : 72)),
                                   const SizedBox(height: 8),
-                                  const Text(
-                                    'Welcome Back!',
+                                  Text(
+                                    _portal == AppPortal.school ? 'Welcome Back!' : 'Staff Login',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: AppColors.ink),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: AppColors.ink),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
                                     _portal == AppPortal.school
                                         ? 'School ERP — classes, attendance, fees, and campus operations.'
-                                        : 'Login to continue learning',
+                                        : 'Admin and Teacher sign in with phone or email',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(color: AppColors.ink.withValues(alpha: 0.78), fontSize: 15, height: 1.4),
                                   ),
@@ -269,12 +276,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     label: 'Password',
                                     controller: password,
                                     obscureText: true,
-                                    textInputAction: TextInputAction.done,
-                                    onSubmitted: busy ? null : (_) => submit(),
+                                    textInputAction: TextInputAction.next,
                                     prefixIconData: Icons.lock_outline_rounded,
                                     autofillHints: const [AutofillHints.password],
                                     fillColor: AppColors.fieldFill,
                                     isRequired: true,
+                                  ),
+                                  const AppFormFieldGap(height: 14),
+                                  AppTextField(
+                                    label: 'Server address',
+                                    controller: server,
+                                    keyboardType: TextInputType.url,
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: busy ? null : (_) => submit(),
+                                    prefixIconData: Icons.dns_outlined,
+                                    helperText: 'Use http://10.10.21.228:9080 when the API is on the Windows PC',
+                                    fillColor: AppColors.fieldFill,
                                   ),
                                   const SizedBox(height: 8),
                                   Align(
@@ -315,15 +332,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   ),
                                   const SizedBox(height: 8),
                                   Text(
-                                    'Secure login for students and teachers',
+                                    'Secure login for Admin and Teacher accounts',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(color: AppColors.ink.withValues(alpha: 0.65), fontSize: 12),
                                   ),
                                   TextButton(
-                                    onPressed: busy
-                                        ? null
-                                        : () => _message('Ask your institute to register your phone or email. Unregistered accounts cannot sign in.'),
-                                    child: const Text('Need an account? Contact your institute'),
+                                    onPressed: busy ? null : () => context.go('/login'),
+                                    child: const Text('Student login or registration'),
                                   ),
                                   const SizedBox(height: 8),
                                   TextButton(
