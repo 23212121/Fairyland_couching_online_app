@@ -1010,11 +1010,7 @@ void _routeFor(BuildContext context, NoticeItem item, {VoidCallback? onOpenVideo
       context.go('/tests');
       return;
     case 'CHAT':
-      if (item.referenceId.isNotEmpty) {
-        context.push('/teacher-chat/thread', extra: {'userId': item.referenceId, 'name': 'Chat'});
-      } else {
-        context.go('/teacher-chat');
-      }
+      context.go('/home?tab=classes');
       return;
     default:
       return;

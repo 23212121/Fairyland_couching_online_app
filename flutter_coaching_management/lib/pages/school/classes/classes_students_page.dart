@@ -57,9 +57,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     final knownClass = nextClass != null &&
         nextClass.isNotEmpty &&
         catalogClasses.any((c) => c['id']?.toString() == nextClass);
-    classId = knownClass
-        ? nextClass
-        : (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    classId = knownClass ? nextClass : null;
     final nextSection = qp['sectionId'];
     sectionId = (nextSection != null && nextSection.isNotEmpty) ? nextSection : null;
   }
@@ -439,17 +437,6 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     }
   }
 
-  void _resetFilters() {
-    setState(() {
-      searchCtrl.clear();
-      classId = null;
-      sectionId = null;
-      statusFilter = null;
-      page = 0;
-    });
-    reloadSections();
-  }
-
   void _viewProfile(Map<String, dynamic> row) {
     final userId = row['studentUserId']?.toString() ?? row['userId']?.toString();
     final recordId = row['sectionId'] == null ? row['id']?.toString() : null;
@@ -637,6 +624,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
           else
             CoachRecordTable(
               rows: enrollments,
+              showSearch: false,
               minWidth: 1100,
               empty: 'No students match these filters',
               valueFor: (row, field) {
@@ -770,128 +758,11 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
   }
 
   Widget _filters(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text('Search and filters', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-        const SizedBox(height: 12),
-        AppTextField(
-          controller: searchCtrl,
-          hintText: 'Search by student name, ID, admission no. or parent…',
-          prefixIconData: Icons.search,
-          onSubmitted: (_) => loadEnrollments(resetPage: true),
-        ),
-        const SizedBox(height: 12),
-        LayoutBuilder(
-          builder: (context, c) {
-            final stacked = c.maxWidth < 640;
-            const allValue = '__all__';
-            final classIds = {for (final item in catalogClasses) item['id']?.toString()};
-            final classValue = classIds.contains(classId) ? classId! : allValue;
-            final classField = AppDropdownField<String>(
-              value: classValue,
-              hint: const Text('All Classes'),
-              items: [
-                const DropdownMenuItem(value: allValue, child: Text('All Classes')),
-                for (final item in catalogClasses)
-                  if (item['id'] != null)
-                    DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? 'Class')),
-              ],
-              onChanged: (v) {
-                setState(() {
-                  classId = (v == null || v == allValue) ? null : v;
-                  sectionId = null;
-                });
-                reloadSections();
-              },
-            );
-            final classSections = classId == null
-                ? sections
-                : sections.where((s) => s['classId']?.toString() == classId).toList();
-            final sectionIds = {for (final s in classSections) s['id']?.toString()};
-            final sectionValue = sectionIds.contains(sectionId) ? sectionId! : allValue;
-            final sectionField = AppDropdownField<String>(
-              value: sectionValue,
-              hint: const Text('All Sections'),
-              items: [
-                const DropdownMenuItem(value: allValue, child: Text('All Sections')),
-                for (final s in classSections)
-                  if (s['id'] != null)
-                    DropdownMenuItem(
-                      value: s['id'].toString(),
-                      child: Text('Section ${s['name']}'),
-                    ),
-              ],
-              onChanged: (v) {
-                setState(() => sectionId = (v == null || v == allValue) ? null : v);
-                loadEnrollments(resetPage: true);
-              },
-            );
-            final statusField = AppDropdownField<String>(
-              value: statusFilter ?? allValue,
-              hint: const Text('All Statuses'),
-              items: const [
-                DropdownMenuItem(value: allValue, child: Text('All Statuses')),
-                DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
-                DropdownMenuItem(value: 'TRANSFERRED', child: Text('Transferred')),
-                DropdownMenuItem(value: 'GRADUATED', child: Text('Graduated')),
-              ],
-              onChanged: (v) {
-                setState(() => statusFilter = (v == null || v == allValue) ? null : v);
-                loadEnrollments(resetPage: true);
-              },
-            );
-            final reset = SizedBox(
-              height: 56,
-              child: OutlinedButton(
-                onPressed: _resetFilters,
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                child: const Text('Reset Filters'),
-              ),
-            );
-            if (stacked) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  classField,
-                  const SizedBox(height: 10),
-                  sectionField,
-                  const SizedBox(height: 10),
-                  statusField,
-                  const SizedBox(height: 10),
-                  reset,
-                ],
-              );
-            }
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: classField),
-                    const SizedBox(width: 12),
-                    Expanded(child: sectionField),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: statusField),
-                    const SizedBox(width: 12),
-                    Expanded(child: reset),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
-      ],
+    return AppTextField(
+      controller: searchCtrl,
+      hintText: 'Search by student name, ID, admission no. or parent…',
+      prefixIconData: Icons.search,
+      onSubmitted: (_) => loadEnrollments(resetPage: true),
     );
   }
 

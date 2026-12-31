@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import 'network_video_view.dart';
+import 'session_activity.dart';
 import 'web_auth_video_fetch.dart';
 import 'web_video_url.dart';
 import 'widgets/fairyland_app_bar.dart';
@@ -104,6 +105,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
       );
       await player.initialize();
       player.addListener(() {
+        VideoPlayback.setPlaying(this, player.value.isPlaying);
         if (!mounted) return;
         final duration = player.value.duration;
         final position = player.value.position;
@@ -152,6 +154,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     controller?.dispose();
     if (webBlobUrl != null) revokeAuthorizedVideoBlobUrl(webBlobUrl!);
     super.dispose();
@@ -192,6 +195,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
       return buildNetworkVideoView(
         url: webPlayUrl ?? widget.playUrl,
         onEnded: _markCompleted,
+        onPlayingChanged: (playing) => VideoPlayback.setPlaying(this, playing),
         onError: (message) {
           if (!mounted) return;
           if (widget.authFileUrl != null && webBlobUrl == null) {
@@ -365,6 +369,7 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
         return;
       }
       await player.initialize();
+      player.addListener(() => VideoPlayback.setPlaying(this, player.value.isPlaying));
       await player.play();
       if (!mounted) {
         await player.dispose();
@@ -378,6 +383,7 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     controller?.dispose();
     if (blobUrl != null) revokeWebVideoObjectUrl(blobUrl!);
     super.dispose();
@@ -406,6 +412,7 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
                 ? FairylandVideoFrame(
                     builder: (_) => buildNetworkVideoView(
                       url: blobUrl!,
+                      onPlayingChanged: (playing) => VideoPlayback.setPlaying(this, playing),
                       onError: (message) {
                         if (mounted) setState(() => error = message ?? 'Could not play preview');
                       },

@@ -258,8 +258,31 @@ String videoQualityLabel({String? fileName, String? contentType, num? sizeBytes}
 
 const _systemMenuClassTags = {'VIDEO_LIBRARY', 'SCHOOL_NAV'};
 
-/// Study menus / sidebar admin tree — hide video-library class folders and school nav roots.
-List<Map<String, dynamic>> menusForStudyPicker(List<Map<String, dynamic>> all) {
+String normalizeStudyMenuName(dynamic value) => value?.toString().trim().toLowerCase() ?? '';
+
+const _removedStudyMenuNames = {
+  'portal videos',
+  'portal vedios',
+  'testing purpose',
+  'testing porpuse',
+};
+
+bool isRemovedStudyMenuName(dynamic name) => _removedStudyMenuNames.contains(normalizeStudyMenuName(name));
+
+bool isReservedStudyMenuName(dynamic name, Set<String> reserved) {
+  final normalized = normalizeStudyMenuName(name);
+  if (normalized.isEmpty) return false;
+  if (isRemovedStudyMenuName(name)) return true;
+  if (reserved.contains(normalized)) return true;
+  return RegExp(r'^class\s*([1-9]|1[0-2])$').hasMatch(normalized);
+}
+
+/// Study menus / sidebar admin tree — hide video-library class folders, school nav roots,
+/// and folders named after a course, batch, class, or subject.
+List<Map<String, dynamic>> menusForStudyPicker(
+  List<Map<String, dynamic>> all, {
+  Set<String> reservedNames = const {},
+}) {
   final byId = <String, Map<String, dynamic>>{for (final m in all) m['id'].toString(): m};
   bool excluded(String id) {
     var cur = id;
@@ -268,6 +291,7 @@ List<Map<String, dynamic>> menusForStudyPicker(List<Map<String, dynamic>> all) {
       if (row == null) return false;
       final tag = row['className']?.toString().toUpperCase() ?? '';
       if (_systemMenuClassTags.contains(tag)) return true;
+      if (isReservedStudyMenuName(row['name'], reservedNames)) return true;
       final parent = row['parentId']?.toString();
       if (parent == null || parent.isEmpty) return false;
       cur = parent;

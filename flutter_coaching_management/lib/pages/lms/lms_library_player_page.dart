@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../api.dart';
 import '../../format.dart';
+import '../../session_activity.dart';
 import '../../widgets/fairyland_app_bar.dart';
 import '../../widgets/fairyland_video_frame.dart';
 
@@ -35,11 +36,18 @@ class _LmsLibraryPlayerPageState extends ConsumerState<LmsLibraryPlayerPage> {
       final c = VideoPlayerController.networkUrl(Uri.parse(url));
       await c.initialize();
       c.addListener(_onTick);
+      c.addListener(_syncPlayback);
       setState(() => controller = c);
       await c.play();
+      _syncPlayback();
     } catch (err) {
       setState(() => error = errorText(err));
     }
+  }
+
+  void _syncPlayback() {
+    final c = controller;
+    VideoPlayback.setPlaying(this, c != null && c.value.isPlaying);
   }
 
   void _onTick() {
@@ -59,7 +67,9 @@ class _LmsLibraryPlayerPageState extends ConsumerState<LmsLibraryPlayerPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     controller?.removeListener(_onTick);
+    controller?.removeListener(_syncPlayback);
     controller?.dispose();
     super.dispose();
   }

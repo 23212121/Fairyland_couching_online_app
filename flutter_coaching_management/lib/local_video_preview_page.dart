@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'network_video_view.dart';
+import 'session_activity.dart';
 import 'web_video_url.dart';
 import 'widgets/fairyland_app_bar.dart';
 import 'widgets/fairyland_video_frame.dart';
@@ -46,6 +47,7 @@ class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     if (blobUrl != null) revokeWebVideoObjectUrl(blobUrl!);
     super.dispose();
   }
@@ -72,6 +74,7 @@ class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
                 ? FairylandVideoFrame(
                     builder: (_) => buildNetworkVideoView(
                       url: blobUrl!,
+                      onPlayingChanged: (playing) => VideoPlayback.setPlaying(this, playing),
                       onError: (message) => setState(() => error = message ?? 'Could not play preview'),
                     ),
                   )

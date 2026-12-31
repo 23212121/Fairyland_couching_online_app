@@ -365,15 +365,26 @@ class _HrmLeavePaneState extends ConsumerState<HrmLeavePane> {
               if (slice.isEmpty)
                 const Padding(padding: EdgeInsets.all(24), child: Text('No leave recorded yet.'))
               else
-                AppTableScroll(
-                  minWidth: 1080,
-                  child: Column(
-                    children: [
-                      const _HistoryHeader(),
-                      const Divider(height: 1),
-                      for (final row in slice) _HistoryRow(row: row, onRefresh: widget.onRefresh),
-                    ],
-                  ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 1080) {
+                      return Column(
+                        children: [
+                          for (final row in slice) _HistoryCard(row: row, onRefresh: widget.onRefresh),
+                        ],
+                      );
+                    }
+                    return AppTableScroll(
+                      minWidth: 1080,
+                      child: Column(
+                        children: [
+                          const _HistoryHeader(),
+                          const Divider(height: 1),
+                          for (final row in slice) _HistoryRow(row: row, onRefresh: widget.onRefresh),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               const SizedBox(height: 12),
               Row(
@@ -899,6 +910,59 @@ class _HistoryRow extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HistoryCard extends ConsumerWidget {
+  const _HistoryCard({required this.row, required this.onRefresh});
+
+  final Map<String, dynamic> row;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = row['status']?.toString() ?? '';
+    final statusLabel = status == 'PartiallyApproved' ? 'Partially Approved' : status;
+    final canCancel = status == 'Pending' || status == 'Approved' || status == 'PartiallyApproved';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(formatLeaveRange(row['fromDate'], row['toDate']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                PopupMenuButton<String>(
+                  onSelected: (value) async {
+                    if (value == 'cancel' && canCancel) {
+                      try {
+                        await ref.read(apiProvider).cancelLeave(row['id'].toString());
+                        await onRefresh();
+                      } catch (err) {
+                        if (context.mounted) showMessage(context, errorText(err));
+                      }
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    if (canCancel) const PopupMenuItem(value: 'cancel', child: Text('Cancel')),
+                    PopupMenuItem(value: 'note', child: Text(row['reason']?.toString().isNotEmpty == true ? row['reason'].toString() : 'No leave note')),
+                  ],
+                ),
+              ],
+            ),
+            Text(leaveTypeLabel(row['leaveType']?.toString()), style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Text('Status: $statusLabel'),
+            Text('Requested by: ${row['personName'] ?? '—'}'),
+            Text('Requested on: ${formatLeaveLongDate(row['createdAt'])}'),
+            if ((row['reason']?.toString() ?? '').isNotEmpty) Text('Note: ${row['reason']}'),
+            if (status == 'Rejected' || status == 'Cancelled') Text('Reason: ${row['approverRemarks'] ?? ''}'),
+          ],
+        ),
       ),
     );
   }

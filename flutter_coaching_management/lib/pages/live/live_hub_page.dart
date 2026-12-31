@@ -333,6 +333,7 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
             actions: (row) {
               final status = (row['status']?.toString() ?? 'SCHEDULED').toUpperCase();
               final live = liveClassIsLiveNow(row) || status == 'PAUSED' || status == 'LIVE';
+              final completedClass = liveClassIsCompleted(row) || status == 'ENDED';
               final assignedTeacher = userId != null && userId == row['teacherId']?.toString();
               return Wrap(
                 spacing: 6,
@@ -340,6 +341,8 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
                 children: [
                   if (live && row['joinable'] != false)
                     TextButton(onPressed: () => _join(row), child: Text(staff ? 'Enter' : 'Join')),
+                  if (completedClass)
+                    TextButton(onPressed: () => _openChat(row), child: const Text('View chat')),
                   if (assignedTeacher && status == 'SCHEDULED')
                     TextButton(
                       onPressed: () => _action(() => ref.read(apiProvider).startLiveClass(row['id'].toString())),
@@ -371,6 +374,10 @@ class _LiveHubPageState extends ConsumerState<LiveHubPage> with SingleTickerProv
 
   void _join(Map<String, dynamic> item) {
     context.push('/live/${item['id']}', extra: item['title']?.toString() ?? 'Live class');
+  }
+
+  void _openChat(Map<String, dynamic> item) {
+    context.push('/live/${item['id']}/chat', extra: item['title']?.toString() ?? 'Live class');
   }
 
   Future<void> _create() async {

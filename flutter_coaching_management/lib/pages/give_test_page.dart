@@ -90,7 +90,7 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
     try {
       final api = ref.read(apiProvider);
       final loaded = await api.tests();
-      final menus = menuTree(await api.menuOptions());
+      final menus = menuTree(await api.coachingStudyMenus());
       final opened = <String, Map<String, dynamic>>{};
       await Future.wait(loaded.map((row) async {
         final id = row['id'].toString();

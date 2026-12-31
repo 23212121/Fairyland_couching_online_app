@@ -375,6 +375,12 @@ class LiveClassScheduleFormState extends ConsumerState<LiveClassScheduleForm> {
 
   @override
   Widget build(BuildContext context) {
+    final role = ref.watch(sessionProvider).role;
+    if (!isAdmin(role) && !isTeacher(role)) {
+      return const EmptyView(
+        title: 'Only a teacher or administrator can schedule a class',
+      );
+    }
     final phone = CoachLayout.isPhone(context);
     return LayoutBuilder(
       builder: (context, constraints) {

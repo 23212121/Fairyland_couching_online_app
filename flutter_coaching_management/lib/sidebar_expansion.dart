@@ -13,7 +13,8 @@ class SidebarExpansion extends ChangeNotifier {
   static const coachingManage = 'coaching_manage';
   static const schoolStudentPortal = 'school_student_portal';
 
-  static String adminMenu(String id) => 'admin_menu_$id';
+  static const adminMenuPrefix = 'admin_menu_';
+  static String adminMenu(String id) => '$adminMenuPrefix$id';
   static String studentClass(String id) => 'student_class_$id';
 
   final Set<String> _open = {};
@@ -40,6 +41,30 @@ class SidebarExpansion extends ChangeNotifier {
     final removed = _closed.remove(id);
     final added = _open.add(id);
     if (removed || added) notifyListeners();
+  }
+
+  /// Opens [keep] and closes every other open menu in the same group.
+  void openOnly(Set<String> keep, {required String prefix}) {
+    final others = _open.where((key) => key.startsWith(prefix) && !keep.contains(key)).toList();
+    for (final key in others) {
+      _open.remove(key);
+      _closed.add(key);
+    }
+    for (final id in keep) {
+      _closed.remove(id);
+      _open.add(id);
+    }
+    notifyListeners();
+  }
+
+  void closeGroup(String prefix) {
+    final open = _open.where((key) => key.startsWith(prefix)).toList();
+    if (open.isEmpty) return;
+    for (final key in open) {
+      _open.remove(key);
+      _closed.add(key);
+    }
+    notifyListeners();
   }
 }
 

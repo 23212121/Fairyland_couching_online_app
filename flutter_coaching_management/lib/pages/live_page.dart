@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../format.dart';
 import '../session.dart';
+import '../session_activity.dart';
 import '../widgets.dart';
 
 class LivePage extends ConsumerStatefulWidget {
@@ -76,6 +77,7 @@ class _LivePageState extends ConsumerState<LivePage> {
         room = next;
         joining = false;
       });
+      VideoPlayback.setPlaying(this, true);
       if (canPublish) {
         await _loadCameras();
       }
@@ -249,6 +251,7 @@ class _LivePageState extends ConsumerState<LivePage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     poll?.cancel();
     chatCtrl.dispose();
     cameraTrack?.stop();

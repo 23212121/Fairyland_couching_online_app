@@ -9,6 +9,7 @@ import 'portal.dart';
 import 'session.dart';
 import 'widgets.dart';
 import 'widgets/coaching_menu_shell.dart';
+import 'widgets/session_idle_guard.dart';
 import 'pages/chat_page.dart';
 import 'pages/course_pages.dart';
 import 'pages/course_wizard_page.dart';
@@ -16,6 +17,7 @@ import 'pages/give_test_page.dart';
 import 'pages/home_page.dart';
 import 'pages/payments_page.dart';
 import 'pages/library_page.dart';
+import 'pages/live/live_class_chat_page.dart';
 import 'pages/live_page.dart';
 import 'pages/login_page.dart';
 import 'pages/student_login_page.dart';
@@ -149,6 +151,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (location.startsWith('/school')) {
         final mapped = _mapLegacySchoolRoute(location, state.uri);
         return mapped ?? _coachingHome(session.role, session.studentType);
+      }
+      if (session.role == 'STUDENT' && location.startsWith('/admin/schedule-class')) {
+        return '/home';
       }
       return null;
     },
@@ -357,6 +362,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: '/live/:id/chat',
+            builder: (_, state) => LiveClassChatPage(
+              classId: state.pathParameters['id']!,
+              title: state.extra as String? ?? 'Live class',
+            ),
+          ),
+          GoRoute(
             path: '/live/:id',
             builder: (_, state) => LivePage(
               classId: state.pathParameters['id']!,
@@ -400,6 +412,7 @@ class FairylandCoachingApp extends ConsumerWidget {
       theme: buildAppTheme(),
       scrollBehavior: const AppScrollBehavior(),
       routerConfig: ref.watch(routerProvider),
+      builder: (context, child) => SessionIdleGuard(child: child ?? const SizedBox.shrink()),
     );
   }
 }

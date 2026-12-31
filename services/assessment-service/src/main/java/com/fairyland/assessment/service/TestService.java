@@ -575,23 +575,22 @@ public class TestService {
     }
     List<String> values = new ArrayList<>();
     List<Boolean> flags = new ArrayList<>();
-    Set<String> seen = new HashSet<>();
+    boolean flagged = false;
     for (OptionInput option : item.options() == null ? List.<OptionInput>of() : item.options()) {
       String value = option.value() == null ? "" : option.value().trim();
       if (value.isEmpty()) {
         continue;
       }
-      String key = value.toLowerCase(Locale.ROOT);
-      if (!seen.add(key)) {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "Each option must be different");
-      }
       values.add(value);
-      flags.add(false);
+      flags.add(option.correct());
+      if (option.correct()) {
+        flagged = true;
+      }
     }
     if (values.size() < 2) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Add at least two options");
     }
-    if (right != null) {
+    if (!flagged && right != null) {
       Set<String> expected = new HashSet<>();
       for (String part : right.split("[,\n]")) {
         String value = part.trim().toLowerCase(Locale.ROOT);

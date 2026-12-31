@@ -19,7 +19,6 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
   List<Map<String, dynamic>> items = [];
   bool loading = true;
   String? error;
-  String statusFilter = '';
 
   @override
   void initState() {
@@ -33,7 +32,7 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
       error = null;
     });
     try {
-      final rows = await ref.read(apiProvider).lmsContentLibrary(status: statusFilter.isEmpty ? null : statusFilter);
+      final rows = await ref.read(apiProvider).lmsContentLibrary();
       if (!mounted) return;
       setState(() {
         items = rows;
@@ -80,36 +79,6 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
                   child: ListView(
                     padding: CoachLayout.pagePadding(context),
                     children: [
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('All'),
-                            selected: statusFilter.isEmpty,
-                            onSelected: (_) => setState(() {
-                              statusFilter = '';
-                              load();
-                            }),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Draft'),
-                            selected: statusFilter == 'DRAFT',
-                            onSelected: (_) => setState(() {
-                              statusFilter = 'DRAFT';
-                              load();
-                            }),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Approved'),
-                            selected: statusFilter == 'APPROVED',
-                            onSelected: (_) => setState(() {
-                              statusFilter = 'APPROVED';
-                              load();
-                            }),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
                       if (items.isEmpty)
                         const Padding(
                           padding: EdgeInsets.only(top: 48),

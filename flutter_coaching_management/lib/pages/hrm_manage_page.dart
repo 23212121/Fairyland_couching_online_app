@@ -457,34 +457,65 @@ class _DailyPane extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        _WhiteCard(
-          child: AppTableScroll(
-            minWidth: 920,
-            child: DataTable(
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
-              columns: const [
-                DataColumn(label: Text('Employee')),
-                DataColumn(label: Text('Department')),
-                DataColumn(label: Text('Check-in')),
-                DataColumn(label: Text('Check-out')),
-                DataColumn(label: Text('Hours')),
-                DataColumn(label: Text('Status')),
-              ],
-              rows: [
-                for (final row in rows)
-                  DataRow(
-                    cells: [
-                      DataCell(Text('${row['name'] ?? ''}\n${row['publicId'] ?? row['designation'] ?? ''}')),
-                      DataCell(Text(row['department']?.toString() ?? '')),
-                      DataCell(Text(_time(row['inTime']))),
-                      DataCell(Text(_time(row['outTime']))),
-                      DataCell(Text(_hours(row['workedMinutes']))),
-                      DataCell(_StatusChip(row['status']?.toString() ?? '')),
-                    ],
-                  ),
-              ],
-            ),
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 920) {
+              return Column(
+                children: [
+                  for (final row in rows)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(row['name']?.toString() ?? 'Employee', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                            Text('${row['publicId'] ?? row['designation'] ?? ''}', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+                            const SizedBox(height: 8),
+                            Text('Department: ${row['department'] ?? '—'}'),
+                            Text('Check-in: ${_time(row['inTime'])}'),
+                            Text('Check-out: ${_time(row['outTime'])}'),
+                            Text('Hours: ${_hours(row['workedMinutes'])}'),
+                            const SizedBox(height: 8),
+                            _StatusChip(row['status']?.toString() ?? ''),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            }
+            return _WhiteCard(
+              child: AppTableScroll(
+                minWidth: 920,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+                  columns: const [
+                    DataColumn(label: Text('Employee')),
+                    DataColumn(label: Text('Department')),
+                    DataColumn(label: Text('Check-in')),
+                    DataColumn(label: Text('Check-out')),
+                    DataColumn(label: Text('Hours')),
+                    DataColumn(label: Text('Status')),
+                  ],
+                  rows: [
+                    for (final row in rows)
+                      DataRow(
+                        cells: [
+                          DataCell(Text('${row['name'] ?? ''}\n${row['publicId'] ?? row['designation'] ?? ''}')),
+                          DataCell(Text(row['department']?.toString() ?? '')),
+                          DataCell(Text(_time(row['inTime']))),
+                          DataCell(Text(_time(row['outTime']))),
+                          DataCell(Text(_hours(row['workedMinutes']))),
+                          DataCell(_StatusChip(row['status']?.toString() ?? '')),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ],
     );

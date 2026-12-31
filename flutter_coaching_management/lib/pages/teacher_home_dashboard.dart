@@ -11,7 +11,6 @@ import '../session.dart';
 import '../theme/student_coach_theme.dart';
 import '../widgets.dart';
 import '../widgets/live_now_dot.dart';
-import 'teacher_student_chat_page.dart';
 
 class TeacherHomeDashboard extends ConsumerStatefulWidget {
   const TeacherHomeDashboard({
@@ -35,43 +34,23 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
   List<Map<String, dynamic>> tests = [];
   List<Map<String, dynamic>> todaySessions = [];
   List<Map<String, dynamic>> liveNowSessions = [];
-  List<Map<String, dynamic>> chatPeople = [];
-  int chatUnread = 0;
   bool loading = true;
   String? error;
   Timer? _clock;
-  Timer? _chatClock;
 
   @override
   void initState() {
     super.initState();
     load();
-    loadChat();
     _clock = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) load();
-    });
-    _chatClock = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) loadChat();
     });
   }
 
   @override
   void dispose() {
     _clock?.cancel();
-    _chatClock?.cancel();
     super.dispose();
-  }
-
-  Future<void> loadChat() async {
-    try {
-      final unread = await ref.read(apiProvider).teacherChatUnread();
-      if (!mounted) return;
-      final people = (unread['people'] as List? ?? []).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-      setState(() {
-        chatPeople = people;
-        chatUnread = (unread['total'] as num?)?.toInt() ?? 0;
-      });
-    } catch (_) {}
   }
 
   Future<void> load() async {
@@ -213,42 +192,6 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
               OutlinedButton.icon(onPressed: () => context.go('/events'), icon: const Icon(Icons.event_outlined), label: const Text('Events')),
             ],
           ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: Text('Student chat', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              ),
-              if (chatUnread > 0)
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: const Color(0xFFDC2626), borderRadius: BorderRadius.circular(999)),
-                  child: Text('$chatUnread new', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                ),
-              TextButton(onPressed: () => context.go('/teacher-chat'), child: const Text('Open chat')),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (chatPeople.isEmpty)
-            const Card(
-              color: Colors.white,
-              child: ListTile(
-                title: Text('No students in your assigned classes yet'),
-                subtitle: Text('Enrolled students appear here so you can chat with them.'),
-              ),
-            )
-          else
-            TeacherChatPeopleGrid(
-              people: chatPeople,
-              onOpen: (row) async {
-                await context.push('/teacher-chat/thread', extra: {
-                  'userId': row['userId']?.toString(),
-                  'name': row['fullName']?.toString() ?? 'Student',
-                });
-                await loadChat();
-              },
-            ),
           const SizedBox(height: 24),
           if (liveNowSessions.isNotEmpty) ...[
             Text('Live now', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),

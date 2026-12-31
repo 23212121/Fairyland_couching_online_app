@@ -19,6 +19,8 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
   String? error;
   String? actingId;
   final Map<String, String> columnFilters = {};
+  final searchCtrl = TextEditingController();
+  String query = '';
   String sortField = 'date';
   bool sortAsc = false;
 
@@ -30,6 +32,12 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -82,7 +90,21 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
   }
 
   List<Map<String, dynamic>> get _visible {
+    final needle = query.trim().toLowerCase();
     final filtered = rows.where((row) {
+      if (needle.isNotEmpty) {
+        final haystack = [
+          row['studentName'],
+          row['studentEmail'],
+          row['courseTitle'],
+          money(row['amountInr']),
+          row['status'],
+          row['method'],
+          row['referenceCode'],
+          formatWhen(row['createdAt']),
+        ].join(' ').toLowerCase();
+        if (!haystack.contains(needle)) return false;
+      }
       for (final entry in columnFilters.entries) {
         if (entry.value != 'ALL' && _columnValue(row, entry.key) != entry.value) return false;
       }
@@ -234,21 +256,231 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _line),
             ),
-            child: visible.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(28),
-                    child: Text('No payments match these filters', style: TextStyle(color: _muted)),
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final table = _paymentsTable(visible, admin);
-                      if (constraints.maxWidth >= 1080) return table;
-                      return AppTableScroll(minWidth: 1080, child: table);
-                    },
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                  child: TextField(
+                    controller: searchCtrl,
+                    onChanged: (value) => setState(() => query = value),
+                    decoration: InputDecoration(
+                      hintText: 'Search payments',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () {
+                                searchCtrl.clear();
+                                setState(() => query = '');
+                              },
+                              icon: const Icon(Icons.close),
+                            ),
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _line)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _line)),
+                    ),
                   ),
+                ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 1080) return _paymentsBlocks(visible, admin);
+                    return _paymentsTable(visible, admin);
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  static const _paymentColumns = [
+    ('Student', 'student'),
+    ('Course', 'course'),
+    ('Amount', 'amount'),
+    ('Status', 'status'),
+    ('Method', 'method'),
+    ('Reference', 'reference'),
+    ('Date', 'date'),
+  ];
+
+  Widget _paymentsBlocks(List<Map<String, dynamic>> visible, bool admin) {
+    final sortLabel = _paymentColumns.where((column) => column.$2 == sortField).map((column) => column.$1).firstOrNull ?? 'Date';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              PopupMenuButton<String>(
+                tooltip: 'Sort',
+                onSelected: (field) => setState(() {
+                  if (sortField == field) {
+                    sortAsc = !sortAsc;
+                  } else {
+                    sortField = field;
+                    sortAsc = true;
+                  }
+                }),
+                itemBuilder: (context) => [
+                  for (final column in _paymentColumns)
+                    PopupMenuItem(
+                      value: column.$2,
+                      child: Text(column.$2 == sortField ? '${column.$1} · ${sortAsc ? 'A to Z' : 'Z to A'}' : column.$1),
+                    ),
+                ],
+                child: _payChip(sortAsc ? Icons.arrow_upward : Icons.arrow_downward, 'Sort: $sortLabel', true),
+              ),
+              for (final column in _paymentColumns) _payFilter(column.$1, column.$2),
+            ],
+          ),
+        ),
+        if (visible.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(28),
+            child: Text('No payments match these filters', style: TextStyle(color: _muted)),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              children: [
+                for (var i = 0; i < visible.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  _paymentBlock(visible[i], admin),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _payFilter(String label, String field) {
+    final selected = columnFilters[field] ?? 'ALL';
+    final filtered = selected != 'ALL';
+    return PopupMenuButton<String>(
+      tooltip: 'Filter $label',
+      initialValue: selected,
+      onSelected: (value) => setState(() {
+        if (value == 'ALL') {
+          columnFilters.remove(field);
+        } else {
+          columnFilters[field] = value;
+        }
+      }),
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: 'ALL', child: Text('All')),
+        for (final option in _optionsFor(field))
+          PopupMenuItem(
+            value: option,
+            child: Text(field == 'status' || field == 'method' ? _pretty(option) : option, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      child: _payChip(
+        filtered ? Icons.filter_alt : Icons.filter_alt_outlined,
+        filtered ? '$label: ${field == 'status' || field == 'method' ? _pretty(selected) : selected}' : label,
+        filtered,
+      ),
+    );
+  }
+
+  Widget _payChip(IconData icon, String label, bool active) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: active ? _teal.withValues(alpha: 0.10) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: active ? _teal.withValues(alpha: 0.35) : _line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: active ? _teal : _muted),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: active ? _teal : const Color(0xFF334155)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentBlock(Map<String, dynamic> row, bool admin) {
+    final status = row['status']?.toString() ?? '';
+    final pending = status == 'PENDING';
+    final id = row['id']?.toString();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(row['studentName']?.toString() ?? 'Student', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          if ((row['studentEmail']?.toString() ?? '').isNotEmpty)
+            Text(row['studentEmail'].toString(), style: const TextStyle(color: _muted, fontSize: 12)),
+          const SizedBox(height: 10),
+          _payLine('Course', row['courseTitle']?.toString() ?? 'Course'),
+          _payLine('Amount', money(row['amountInr'])),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                const SizedBox(width: 108, child: Text('Status', style: TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w700))),
+                _statusChip(status),
+              ],
+            ),
+          ),
+          _payLine('Method', _pretty(row['method'])),
+          _payLine('Reference', row['referenceCode']?.toString() ?? '—'),
+          _payLine('Date', formatWhen(row['createdAt'])),
+          if (admin) ...[
+            const Divider(height: 16),
+            if (actingId == id)
+              const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+            else if (pending)
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(onPressed: () => _act(row, 'approve'), child: const Text('Approve')),
+                  TextButton(onPressed: () => _act(row, 'reject'), child: const Text('Reject')),
+                ],
+              )
+            else
+              const Text('—', style: TextStyle(color: _muted)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _payLine(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 108, child: Text(label, style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w700))),
+          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600))),
+        ],
+      ),
     );
   }
 
@@ -271,7 +503,13 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
             ],
           ),
         ),
-        for (var i = 0; i < visible.length; i++) _paymentRow(visible[i], admin, i.isOdd),
+        if (visible.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(28),
+            child: Text('No payments match these filters', style: TextStyle(color: _muted)),
+          )
+        else
+          for (var i = 0; i < visible.length; i++) _paymentRow(visible[i], admin, i.isOdd),
       ],
     );
   }
