@@ -120,22 +120,48 @@ class _TestResultsPageState extends ConsumerState<TestResultsPage> {
           Text('Percentage ${result['percentage']}%'),
           Text('Correct ${result['correct']} · Wrong ${result['wrong']} · Unanswered ${result['unanswered']}'),
           const SizedBox(height: 12),
-          AppTableScroll(
-            child: DataTable(
-              columns: const [
-                DataColumn(label: Text('Question')),
-                DataColumn(label: Text('Your answer')),
-                DataColumn(label: Text('Right answer')),
-              ],
-              rows: [
-                for (final question in questions)
-                  DataRow(cells: [
-                    DataCell(SizedBox(width: 220, child: Text(question['text']?.toString() ?? ''))),
-                    DataCell(Text(_yourAnswer(saved, question))),
-                    DataCell(Text(_rightAnswer(question))),
-                  ]),
-              ],
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 720) {
+                return Column(
+                  children: [
+                    for (final question in questions)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(question['text']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 8),
+                              Text('Your answer: ${_yourAnswer(saved, question)}'),
+                              Text('Right answer: ${_rightAnswer(question)}'),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              }
+              return AppTableScroll(
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('Question')),
+                    DataColumn(label: Text('Your answer')),
+                    DataColumn(label: Text('Right answer')),
+                  ],
+                  rows: [
+                    for (final question in questions)
+                      DataRow(cells: [
+                        DataCell(SizedBox(width: 220, child: Text(question['text']?.toString() ?? ''))),
+                        DataCell(Text(_yourAnswer(saved, question))),
+                        DataCell(Text(_rightAnswer(question))),
+                      ]),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),

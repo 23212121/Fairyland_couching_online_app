@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/student_coach_theme.dart';
+import '../../widgets/live_now_dot.dart';
 
 class StudentCourseStatusTiles extends StatelessWidget {
   const StudentCourseStatusTiles({
@@ -14,10 +15,12 @@ class StudentCourseStatusTiles extends StatelessWidget {
     required this.onAssignments,
     required this.onTests,
     required this.onCoursePercent,
+    this.liveNow = false,
   });
 
   final String liveClassValue;
   final String liveClassLabel;
+  final bool liveNow;
   final String assignmentValue;
   final String testValue;
   final int coursePercent;
@@ -42,6 +45,7 @@ class StudentCourseStatusTiles extends StatelessWidget {
           value: liveClassValue,
           label: liveClassLabel,
           onTap: onLiveClasses,
+          liveNow: liveNow,
         ),
         _StatusTile(
           icon: Icons.assignment_outlined,
@@ -78,6 +82,7 @@ class _StatusTile extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.progress,
+    this.liveNow = false,
   });
 
   final IconData icon;
@@ -86,6 +91,7 @@ class _StatusTile extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final double? progress;
+  final bool liveNow;
 
   @override
   Widget build(BuildContext context) {
@@ -105,11 +111,22 @@ class _StatusTile extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: iconBg.withValues(alpha: 0.15), shape: BoxShape.circle),
-                  child: Icon(icon, color: iconBg, size: 22),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: iconBg.withValues(alpha: 0.15), shape: BoxShape.circle),
+                      child: Icon(icon, color: liveNow ? const Color(0xFFDC2626) : iconBg, size: 22),
+                    ),
+                    if (liveNow)
+                      const Positioned(
+                        right: -2,
+                        top: -2,
+                        child: LiveNowDot(size: 10),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 FittedBox(

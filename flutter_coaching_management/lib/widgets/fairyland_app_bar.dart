@@ -19,10 +19,47 @@ class CoachingHeaderScope extends InheritedWidget {
   bool updateShouldNotify(CoachingHeaderScope oldWidget) => showBack != oldWidget.showBack;
 }
 
+/// True when the page sits under the shared coaching header.
+bool coachingHeaderVisible(BuildContext context) {
+  return CoachingHeaderScope.maybeOf(context) != null;
+}
+
+/// Page actions lifted into [CoachingAppHeader] so menu pages keep one header.
+class CoachingHeaderActionStore extends ChangeNotifier {
+  List<Widget> actions = const [];
+  String? activePath;
+
+  void setActivePath(String path) {
+    activePath = path;
+  }
+
+  void setActions(String path, List<Widget> next) {
+    if (path != activePath) return;
+    actions = List<Widget>.unmodifiable(next);
+    notifyListeners();
+  }
+
+  void clear() {
+    if (actions.isEmpty) return;
+    actions = const [];
+    notifyListeners();
+  }
+}
+
+final coachingHeaderActions = CoachingHeaderActionStore();
+
+void _publishHeaderActions(BuildContext context, List<Widget>? actions) {
+  final path = currentRoutePath(context);
+  final next = actions ?? const <Widget>[];
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    coachingHeaderActions.setActions(path, next);
+  });
+}
+
 /// Page AppBar back button. Hidden when the coaching header already shows Back.
 Widget? coachingAppBarLeading(BuildContext context) {
   final path = currentRoutePath(context);
-  if (CoachingHeaderScope.maybeOf(context) != null || (coachingMenuDrawerEnabled(path) && coachingShowsBack(path))) {
+  if (coachingHeaderVisible(context) || (coachingMenuDrawerEnabled(path) && coachingShowsBack(path))) {
     return null;
   }
   final canLeave = coachingShowsBack(path) || (ModalRoute.of(context)?.canPop ?? false);
@@ -50,7 +87,7 @@ void fairylandBack(BuildContext context) {
   context.go('/home');
 }
 
-AppBar fairylandAppBar(
+PreferredSizeWidget? fairylandAppBar(
   BuildContext context, {
   required String title,
   List<Widget>? actions,
@@ -59,11 +96,12 @@ AppBar fairylandAppBar(
   bool? showMenu,
 }) {
   final path = currentRoutePath(context);
-  final headerHasBack = CoachingHeaderScope.maybeOf(context) != null ||
+  final headerVisible = coachingHeaderVisible(context);
+  final headerHasBack = headerVisible ||
       (coachingMenuDrawerEnabled(path) && coachingShowsBack(path));
   final canLeave = coachingShowsBack(path) || (ModalRoute.of(context)?.canPop ?? false);
   final leadingBack = showBack && canLeave && !headerHasBack;
-  return AppBar(
+  final bar = AppBar(
     toolbarHeight: CoachLayout.toolbarHeight(context),
     automaticallyImplyLeading: false,
     leading: leadingBack
@@ -77,6 +115,25 @@ AppBar fairylandAppBar(
     actions: [
       ...?actions,
     ],
+    bottom: bottom,
+  );
+  if (coachingHeaderVisible(context) && (actions == null || actions.isEmpty) && bottom == null) {
+    _publishHeaderActions(context, const []);
+  }
+  return coachingAlignedAppBar(context, bar);
+}
+
+/// Drops a second title bar when the dashboard header is already on screen.
+/// Page actions move into that header. Tabs stay under it.
+PreferredSizeWidget? coachingAlignedAppBar(BuildContext context, PreferredSizeWidget appBar) {
+  if (!coachingHeaderVisible(context)) return appBar;
+  if (appBar is! AppBar) return appBar;
+  _publishHeaderActions(context, appBar.actions);
+  final bottom = appBar.bottom;
+  if (bottom == null) return null;
+  return AppBar(
+    toolbarHeight: 0,
+    automaticallyImplyLeading: false,
     bottom: bottom,
   );
 }

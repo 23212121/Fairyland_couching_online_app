@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../format.dart';
 import '../session.dart';
+import '../session_activity.dart';
 import '../widgets.dart';
 
 class LivePage extends ConsumerStatefulWidget {
@@ -35,8 +37,17 @@ class _LivePageState extends ConsumerState<LivePage> {
   String? selectedCameraId;
   String? cameraWarning;
   List<Map<String, dynamic>> messages = [];
+  Map<String, dynamic>? classCard;
+  String? replyToId;
   final chatCtrl = TextEditingController();
   Timer? poll;
+
+  String _liveKitUrl(String url) {
+    if (kIsWeb && url.contains('10.0.2.2')) {
+      return url.replaceFirst('10.0.2.2', 'localhost');
+    }
+    return url;
+  }
 
   bool get isTeacher {
     final role = ref.read(sessionProvider).role;
@@ -53,7 +64,7 @@ class _LivePageState extends ConsumerState<LivePage> {
     try {
       final join = await ref.read(apiProvider).joinClass(widget.classId);
       final next = Room();
-      await next.connect(join['url'].toString(), join['token'].toString());
+      await next.connect(_liveKitUrl(join['url']?.toString() ?? ''), join['token'].toString());
       next.addListener(refresh);
       teacherId = join['teacherId']?.toString();
       canPublish = join['canPublish'] == true;
@@ -66,9 +77,11 @@ class _LivePageState extends ConsumerState<LivePage> {
         room = next;
         joining = false;
       });
+      VideoPlayback.setPlaying(this, true);
       if (canPublish) {
         await _loadCameras();
       }
+      await _loadCard();
       await _loadMessages();
       poll = Timer.periodic(const Duration(seconds: 3), (_) => _loadMessages());
     } catch (err) {
@@ -84,21 +97,24 @@ class _LivePageState extends ConsumerState<LivePage> {
     try {
       final devices = await Hardware.instance.enumerateDevices(type: 'videoinput');
       final external = devices.where((device) => !_isBuiltInCamera(device.label)).toList();
+      final usable = external.isNotEmpty ? external : devices;
       final prefs = await SharedPreferences.getInstance();
       final remembered = prefs.getString('live.externalCamera');
       String? selected;
-      if (external.any((device) => device.deviceId == remembered)) {
+      if (usable.any((device) => device.deviceId == remembered)) {
         selected = remembered;
-      } else if (external.isNotEmpty) {
-        selected = external.first.deviceId;
+      } else if (usable.isNotEmpty) {
+        selected = usable.first.deviceId;
       }
       if (!mounted) return;
       setState(() {
-        cameras = external;
+        cameras = usable;
         selectedCameraId = selected;
-        cameraWarning = external.isEmpty
-            ? 'Connect an external camera. The laptop webcam is not used for live classes.'
-            : null;
+        cameraWarning = usable.isEmpty
+            ? 'No camera was found. Allow camera permission, then refresh.'
+            : external.isEmpty
+                ? 'No external camera found. The available camera will be used for this class.'
+                : null;
       });
     } catch (err) {
       if (!mounted) return;
@@ -120,7 +136,7 @@ class _LivePageState extends ConsumerState<LivePage> {
   Future<void> _publishCamera() async {
     if (!canPublish) return;
     if (selectedCameraId == null) {
-      setState(() => cameraWarning = 'Select an external camera before going live.');
+      setState(() => cameraWarning = 'Select a camera before going live.');
       return;
     }
     setState(() => publishing = true);
@@ -163,6 +179,14 @@ class _LivePageState extends ConsumerState<LivePage> {
     setState(() => camOn = false);
   }
 
+  Future<void> _loadCard() async {
+    try {
+      final card = await ref.read(apiProvider).liveClassCard(widget.classId);
+      if (!mounted) return;
+      setState(() => classCard = card);
+    } catch (_) {}
+  }
+
   Future<void> _loadMessages() async {
     try {
       final rows = isTeacher
@@ -178,10 +202,15 @@ class _LivePageState extends ConsumerState<LivePage> {
     if (text.isEmpty) return;
     try {
       if (isTeacher) {
-        showMessage(context, 'Tap Reply privately on a student question.');
-        return;
+        if (replyToId == null) {
+          showMessage(context, 'Choose a student question, then send the private reply.');
+          return;
+        }
+        await ref.read(apiProvider).replyLiveClassMessage(widget.classId, replyToId!, text);
+        replyToId = null;
+      } else {
+        await ref.read(apiProvider).sendLiveClassMessage(widget.classId, text);
       }
-      await ref.read(apiProvider).sendLiveClassMessage(widget.classId, text);
       chatCtrl.clear();
       await _loadMessages();
     } catch (err) {
@@ -189,19 +218,8 @@ class _LivePageState extends ConsumerState<LivePage> {
     }
   }
 
-  Future<void> _replyTo(Map<String, dynamic> row) async {
-    final text = chatCtrl.text.trim();
-    if (text.isEmpty) {
-      showMessage(context, 'Type a reply first.');
-      return;
-    }
-    try {
-      await ref.read(apiProvider).replyLiveClassMessage(widget.classId, row['id'].toString(), text);
-      chatCtrl.clear();
-      await _loadMessages();
-    } catch (err) {
-      if (mounted) showMessage(context, errorText(err));
-    }
+  void _replyTo(Map<String, dynamic> row) {
+    setState(() => replyToId = row['id']?.toString());
   }
 
   void refresh() {
@@ -233,6 +251,7 @@ class _LivePageState extends ConsumerState<LivePage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     poll?.cancel();
     chatCtrl.dispose();
     cameraTrack?.stop();
@@ -249,13 +268,14 @@ class _LivePageState extends ConsumerState<LivePage> {
     final tracks = _teacherTracks();
     final wide = MediaQuery.sizeOf(context).width >= 900;
     return Scaffold(
+      backgroundColor: const Color(0xFF0B1220),
       appBar: fairylandAppBar(
         context,
         title: widget.title,
         actions: [
           if (isTeacher)
             IconButton(
-              tooltip: chatEnabled ? 'Chat on' : 'Chat off',
+              tooltip: chatEnabled ? 'Comments on' : 'Comments off',
               onPressed: () async {
                 try {
                   final next = !chatEnabled;
@@ -268,7 +288,7 @@ class _LivePageState extends ConsumerState<LivePage> {
               icon: Icon(chatEnabled ? Icons.chat_bubble_outline : Icons.speaker_notes_off_outlined),
             ),
           IconButton(
-            tooltip: 'Ask teacher',
+            tooltip: 'Class comments',
             onPressed: () => setState(() => chatOpen = !chatOpen),
             icon: const Icon(Icons.forum_outlined),
           ),
@@ -281,34 +301,80 @@ class _LivePageState extends ConsumerState<LivePage> {
               : Row(
                   children: [
                     Expanded(child: _stage(tracks)),
-                    if (chatOpen && wide) SizedBox(width: 340, child: _chatPanel()),
+                    if (chatOpen && wide) SizedBox(width: 380, child: _chatPanel()),
                   ],
                 ),
-      bottomSheet: chatOpen && !wide && !joining && error == null ? SizedBox(height: 280, child: _chatPanel()) : null,
+      bottomSheet: chatOpen && !wide && !joining && error == null ? SizedBox(height: 320, child: _chatPanel()) : null,
     );
   }
 
   Widget _stage(List<VideoTrack> tracks) {
+    final card = classCard ?? const <String, dynamic>{};
+    final course = card['courseTitle']?.toString() ?? '';
+    final subject = card['subjectName']?.toString() ?? '';
+    final teacher = card['teacherName']?.toString() ?? '';
+    final start = formatWhen(card['startAt']);
+    final end = formatWhen(card['endAt']);
     return Column(
       children: [
+        Container(
+          width: double.infinity,
+          color: const Color(0xFF111827),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (course.isNotEmpty) course,
+                  if (subject.isNotEmpty) subject,
+                  if (teacher.isNotEmpty) 'Teacher: $teacher',
+                  if (start.isNotEmpty) 'Starts $start',
+                  if (end.isNotEmpty) 'Ends $end',
+                ].join('  ·  '),
+                style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 13),
+              ),
+            ],
+          ),
+        ),
         if (canPublish) _cameraBar(),
         Expanded(
           child: tracks.isEmpty
-              ? EmptyView(
-                  title: canPublish ? 'Camera preview' : 'Waiting for the teacher',
-                  detail: canPublish
-                      ? (cameraWarning ?? 'Select an external camera, then start broadcasting.')
-                      : 'You will see and hear only your teacher. Other students are not shown.',
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.videocam_outlined, color: Color(0xFF94A3B8), size: 42),
+                        const SizedBox(height: 12),
+                        Text(
+                          canPublish ? 'Camera preview' : 'Waiting for the teacher',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          canPublish
+                              ? (cameraWarning ?? 'Select a camera, then start broadcasting.')
+                              : 'You will see and hear only your teacher. Other students are not shown.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Color(0xFFCBD5E1)),
+                        ),
+                      ],
+                    ),
+                  ),
                 )
-              : ListView(
+              : Padding(
                   padding: const EdgeInsets.all(12),
-                  children: [
-                    for (final track in tracks)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: AspectRatio(aspectRatio: 16 / 9, child: VideoTrackRenderer(track)),
-                      ),
-                  ],
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: VideoTrackRenderer(tracks.first),
+                    ),
+                  ),
                 ),
         ),
         if (canPublish)
@@ -320,7 +386,7 @@ class _LivePageState extends ConsumerState<LivePage> {
                 FilledButton.icon(
                   onPressed: publishing ? null : (camOn ? _stopCamera : _publishCamera),
                   icon: Icon(camOn ? Icons.videocam_off_outlined : Icons.videocam_outlined),
-                  label: Text(camOn ? 'Stop camera' : 'Broadcast external camera'),
+                  label: Text(camOn ? 'Stop camera' : 'Start camera'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _toggleMic,
@@ -353,14 +419,14 @@ class _LivePageState extends ConsumerState<LivePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('External camera', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('Class camera', style: TextStyle(fontWeight: FontWeight.w700)),
             if (cameraWarning != null) Text(cameraWarning!, style: const TextStyle(color: AppColors.error, fontSize: 12)),
             Row(
               children: [
                 Expanded(
                   child: DropdownButton<String>(
                     isExpanded: true,
-                    hint: const Text('Select external camera'),
+                    hint: const Text('Select camera'),
                     value: cameras.any((device) => device.deviceId == selectedCameraId) ? selectedCameraId : null,
                     items: [
                       for (final device in cameras)
@@ -385,42 +451,69 @@ class _LivePageState extends ConsumerState<LivePage> {
             final mine = row['studentUserId']?.toString() == ref.read(sessionProvider).userId;
             return mine || row['senderType'] == 'TEACHER';
           }).toList();
+    final selected = messages.cast<Map<String, dynamic>?>().firstWhere(
+          (row) => row?['id']?.toString() == replyToId,
+          orElse: () => null,
+        );
     return Material(
+      color: Colors.white,
       elevation: 8,
       child: Column(
         children: [
-          ListTile(
-            dense: true,
-            title: Text(isTeacher ? 'Student questions' : 'Ask your teacher'),
-            subtitle: Text(isTeacher ? 'Only you see every student. Replies stay private.' : 'Only you and your teacher see this chat.'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            color: const Color(0xFFF8FAFC),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(isTeacher ? 'Class comments' : 'Ask your teacher', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                const SizedBox(height: 2),
+                Text(
+                  isTeacher ? 'Student comments stay private. Reply to one student at a time.' : 'Only you and your teacher can see these comments.',
+                  style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                ),
+              ],
+            ),
           ),
           const Divider(height: 1),
           Expanded(
             child: visible.isEmpty
-                ? const Center(child: Text('No messages yet'))
+                ? const Center(child: Text('No comments yet', style: TextStyle(color: Color(0xFF64748B))))
                 : ListView.builder(
                     padding: const EdgeInsets.all(12),
                     itemCount: visible.length,
                     itemBuilder: (_, i) {
                       final row = visible[i];
                       final teacher = row['senderType'] == 'TEACHER';
+                      final selectedRow = replyToId != null && replyToId == row['id']?.toString();
                       return Align(
                         alignment: teacher ? Alignment.centerLeft : Alignment.centerRight,
                         child: Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
+                          constraints: const BoxConstraints(maxWidth: 300),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
                           decoration: BoxDecoration(
-                            color: teacher ? const Color(0xFFE0F2FE) : const Color(0xFFEEF2FF),
-                            borderRadius: BorderRadius.circular(12),
+                            color: teacher ? const Color(0xFFE0F2FE) : const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(14),
+                            border: selectedRow ? Border.all(color: const Color(0xFF0E6B56)) : null,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              Text(
+                                teacher ? 'Teacher' : (row['studentName']?.toString() ?? 'You'),
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155)),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(row['body']?.toString() ?? '', style: const TextStyle(height: 1.35)),
+                              const SizedBox(height: 4),
+                              Text(formatWhen(row['createdAt']), style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
                               if (isTeacher && !teacher)
-                                Text(row['studentName']?.toString() ?? 'Student', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                              Text(row['body']?.toString() ?? ''),
-                              if (isTeacher && !teacher)
-                                TextButton(onPressed: () => _replyTo(row), child: const Text('Reply privately')),
+                                TextButton(
+                                  onPressed: () => _replyTo(row),
+                                  child: Text(row['answered'] == true ? 'Reply again' : 'Reply'),
+                                ),
                             ],
                           ),
                         ),
@@ -428,6 +521,21 @@ class _LivePageState extends ConsumerState<LivePage> {
                     },
                   ),
           ),
+          if (isTeacher && selected != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Replying to ${selected['studentName'] ?? 'student'}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0E6B56)),
+                    ),
+                  ),
+                  TextButton(onPressed: () => setState(() => replyToId = null), child: const Text('Cancel')),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: Row(
@@ -436,14 +544,12 @@ class _LivePageState extends ConsumerState<LivePage> {
                   child: AppTextField(
                     controller: chatCtrl,
                     chatStyle: true,
-                    hintText: isTeacher ? 'Private reply…' : 'Ask the teacher…',
+                    hintText: isTeacher ? 'Write a private reply…' : 'Write a comment for the teacher…',
                     enabled: chatEnabled || isTeacher,
-                    onSubmitted: (_) {
-                      if (!isTeacher) _sendChat();
-                    },
+                    onSubmitted: (_) => _sendChat(),
                   ),
                 ),
-                IconButton(onPressed: _sendChat, icon: const Icon(Icons.send)),
+                IconButton(onPressed: chatEnabled || isTeacher ? _sendChat : null, icon: const Icon(Icons.send)),
               ],
             ),
           ),

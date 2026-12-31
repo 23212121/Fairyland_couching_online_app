@@ -57,9 +57,7 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     final knownClass = nextClass != null &&
         nextClass.isNotEmpty &&
         catalogClasses.any((c) => c['id']?.toString() == nextClass);
-    classId = knownClass
-        ? nextClass
-        : (catalogClasses.isNotEmpty ? catalogClasses.first['id']?.toString() : null);
+    classId = knownClass ? nextClass : null;
     final nextSection = qp['sectionId'];
     sectionId = (nextSection != null && nextSection.isNotEmpty) ? nextSection : null;
   }
@@ -439,17 +437,6 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
     }
   }
 
-  void _resetFilters() {
-    setState(() {
-      searchCtrl.clear();
-      classId = null;
-      sectionId = null;
-      statusFilter = null;
-      page = 0;
-    });
-    reloadSections();
-  }
-
   void _viewProfile(Map<String, dynamic> row) {
     final userId = row['studentUserId']?.toString() ?? row['userId']?.toString();
     final recordId = row['sectionId'] == null ? row['id']?.toString() : null;
@@ -635,10 +622,48 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
                       : 'Add a student or pick another class/section.'),
             )
           else
-            for (final row in enrollments) ...[
-              _studentCard(context, row),
-              const SizedBox(height: 12),
-            ],
+            CoachRecordTable(
+              rows: enrollments,
+              showSearch: false,
+              minWidth: 1100,
+              empty: 'No students match these filters',
+              valueFor: (row, field) {
+                switch (field) {
+                  case 'name':
+                    return row['studentName']?.toString() ?? '';
+                  case 'code':
+                    return row['studentCode']?.toString() ?? '';
+                  case 'class':
+                    return _classSectionLabel(row);
+                  case 'roll':
+                    return row['rollNumber']?.toString() ?? '';
+                  case 'fee':
+                    return _titleCase(row['paymentStatus']?.toString());
+                  case 'status':
+                    return _titleCase((row['status']?.toString() ?? 'ACTIVE').toUpperCase());
+                  default:
+                    return '';
+                }
+              },
+              columns: const [
+                CoachTableColumn(label: 'Student', field: 'name', flex: 3),
+                CoachTableColumn(label: 'ID', field: 'code', flex: 2),
+                CoachTableColumn(label: 'Class / Section', field: 'class', flex: 3),
+                CoachTableColumn(label: 'Roll', field: 'roll', flex: 1),
+                CoachTableColumn(label: 'Fee', field: 'fee', flex: 2),
+                CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+              ],
+              actionsFlex: 3,
+              actions: (row) => Wrap(
+                spacing: 4,
+                children: [
+                  TextButton(onPressed: () => _viewProfile(row), child: const Text('Profile')),
+                  if (catalogAdmin) TextButton(onPressed: () => _assignStudentSection(row), child: const Text('Assign')),
+                  if (catalogAdmin && row['sectionId'] != null && (row['status']?.toString() ?? 'ACTIVE').toUpperCase() == 'ACTIVE')
+                    TextButton(onPressed: () => _promoteStudent(row), child: const Text('Promote')),
+                ],
+              ),
+            ),
           if (!loadingRows && totalPages > 1) _pager(),
         ],
           ),
@@ -733,128 +758,11 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
   }
 
   Widget _filters(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text('Search and filters', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-        const SizedBox(height: 12),
-        AppTextField(
-          controller: searchCtrl,
-          hintText: 'Search by student name, ID, admission no. or parent…',
-          prefixIconData: Icons.search,
-          onSubmitted: (_) => loadEnrollments(resetPage: true),
-        ),
-        const SizedBox(height: 12),
-        LayoutBuilder(
-          builder: (context, c) {
-            final stacked = c.maxWidth < 640;
-            const allValue = '__all__';
-            final classIds = {for (final item in catalogClasses) item['id']?.toString()};
-            final classValue = classIds.contains(classId) ? classId! : allValue;
-            final classField = AppDropdownField<String>(
-              value: classValue,
-              hint: const Text('All Classes'),
-              items: [
-                const DropdownMenuItem(value: allValue, child: Text('All Classes')),
-                for (final item in catalogClasses)
-                  if (item['id'] != null)
-                    DropdownMenuItem(value: item['id'].toString(), child: Text(item['name']?.toString() ?? 'Class')),
-              ],
-              onChanged: (v) {
-                setState(() {
-                  classId = (v == null || v == allValue) ? null : v;
-                  sectionId = null;
-                });
-                reloadSections();
-              },
-            );
-            final classSections = classId == null
-                ? sections
-                : sections.where((s) => s['classId']?.toString() == classId).toList();
-            final sectionIds = {for (final s in classSections) s['id']?.toString()};
-            final sectionValue = sectionIds.contains(sectionId) ? sectionId! : allValue;
-            final sectionField = AppDropdownField<String>(
-              value: sectionValue,
-              hint: const Text('All Sections'),
-              items: [
-                const DropdownMenuItem(value: allValue, child: Text('All Sections')),
-                for (final s in classSections)
-                  if (s['id'] != null)
-                    DropdownMenuItem(
-                      value: s['id'].toString(),
-                      child: Text('Section ${s['name']}'),
-                    ),
-              ],
-              onChanged: (v) {
-                setState(() => sectionId = (v == null || v == allValue) ? null : v);
-                loadEnrollments(resetPage: true);
-              },
-            );
-            final statusField = AppDropdownField<String>(
-              value: statusFilter ?? allValue,
-              hint: const Text('All Statuses'),
-              items: const [
-                DropdownMenuItem(value: allValue, child: Text('All Statuses')),
-                DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
-                DropdownMenuItem(value: 'TRANSFERRED', child: Text('Transferred')),
-                DropdownMenuItem(value: 'GRADUATED', child: Text('Graduated')),
-              ],
-              onChanged: (v) {
-                setState(() => statusFilter = (v == null || v == allValue) ? null : v);
-                loadEnrollments(resetPage: true);
-              },
-            );
-            final reset = SizedBox(
-              height: 56,
-              child: OutlinedButton(
-                onPressed: _resetFilters,
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                child: const Text('Reset Filters'),
-              ),
-            );
-            if (stacked) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  classField,
-                  const SizedBox(height: 10),
-                  sectionField,
-                  const SizedBox(height: 10),
-                  statusField,
-                  const SizedBox(height: 10),
-                  reset,
-                ],
-              );
-            }
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: classField),
-                    const SizedBox(width: 12),
-                    Expanded(child: sectionField),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: statusField),
-                    const SizedBox(width: 12),
-                    Expanded(child: reset),
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
-      ],
+    return AppTextField(
+      controller: searchCtrl,
+      hintText: 'Search by student name, ID, admission no. or parent…',
+      prefixIconData: Icons.search,
+      onSubmitted: (_) => loadEnrollments(resetPage: true),
     );
   }
 
@@ -865,140 +773,6 @@ class _ClassesStudentsPageState extends ConsumerState<ClassesStudentsPage> with 
         const Text('Students', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
         const Spacer(),
         Text(count, style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-      ],
-    );
-  }
-
-  Widget _studentCard(BuildContext context, Map<String, dynamic> row) {
-    final status = (row['status']?.toString() ?? 'ACTIVE').toUpperCase();
-    final active = status == 'ACTIVE';
-    final fee = _titleCase(row['paymentStatus']?.toString());
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: const Color(0xFFF1F5F9),
-                child: Icon(Icons.person_outline, color: Colors.grey.shade600),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      row['studentName']?.toString() ?? 'Student',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: Color(0xFF0F172A)),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      row['studentCode']?.toString() ?? '—',
-                      style: TextStyle(color: Colors.grey.shade500, fontSize: 12, letterSpacing: 0.2),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: active ? const Color(0xFFDCFCE7) : Colors.grey.shade200,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  _titleCase(status),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: active ? const Color(0xFF16A34A) : Colors.grey.shade700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, c) {
-              final stacked = c.maxWidth < 420;
-              final classCol = _metaCol('Class / Section', _classSectionLabel(row));
-              final rollCol = _metaCol('Roll Number', row['rollNumber']?.toString() ?? '—');
-              if (stacked) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [classCol, const SizedBox(height: 12), rollCol],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: classCol),
-                  Expanded(child: rollCol),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          _metaCol('Fee Status', fee),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => _viewProfile(row),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: const Text('View Profile'),
-                ),
-              ),
-              if (catalogAdmin) ...[
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => _assignStudentSection(row),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: const Text('Assign section'),
-                ),
-              ),
-              ],
-            ],
-          ),
-          if (catalogAdmin && row['sectionId'] != null && (row['status']?.toString() ?? 'ACTIVE').toUpperCase() == 'ACTIVE') ...[
-            const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: () => _promoteStudent(row),
-              child: const Text('Promote to next class'),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _metaCol(String label, String value) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-        const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: Color(0xFF0F172A))),
       ],
     );
   }

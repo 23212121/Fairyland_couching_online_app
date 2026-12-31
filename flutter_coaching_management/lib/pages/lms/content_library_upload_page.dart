@@ -105,10 +105,13 @@ class _ContentLibraryUploadPageState extends ConsumerState<ContentLibraryUploadP
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: const Text('Upload to content library'),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: const Text('Upload to content library'),
+        ),
       ),
       body: ListView(
         padding: CoachLayout.pagePadding(context),

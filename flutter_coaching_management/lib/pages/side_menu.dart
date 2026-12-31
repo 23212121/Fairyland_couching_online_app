@@ -126,6 +126,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         '/menu/doubt' => 'ask_doubt',
         '/menu/wishlist' => 'wishlist',
         '/menu/omr' => 'omr',
+        '/teacher-chat' => 'helpdesk',
         '/menu/helpdesk' => 'helpdesk',
         '/menu/scan' => 'scan',
         '/menu/settings' => 'settings',
@@ -180,8 +181,13 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       '/menu/upload-advanced',
       '/menu/video-library-setup',
       '/menu/upload',
+      '/menu/videos',
       '/menus',
       '/lms/content-library',
+      '/lms/assignments',
+    };
+    const teacherHiddenPaths = {
+      '/menu/videos',
     };
 
     bool menuAllowed(_MenuItem item) {
@@ -189,6 +195,8 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         return isAdmin(session.role) || session.role == 'TEACHER';
       }
       if (isAdmin(session.role) && adminHiddenPaths.contains(item.path)) return false;
+      if (item.path == '/teacher-chat') return false;
+      if (session.role == 'TEACHER' && teacherHiddenPaths.contains(item.path)) return false;
       final key = keyFor(item.path);
       if (!forRole(key)) return false;
       // Admins see the full FAIRYLAND menu; rights table is for teachers/students.
@@ -277,50 +285,6 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
                 subtitle: Text(roleLabel(session.role), style: drawerSub),
               ),
-            if (isAdmin(session.role) || session.role == 'TEACHER')
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: SidebarNavTile(
-                  icon: Icons.library_books_outlined,
-                  label: isAdmin(session.role) ? 'All courses' : 'My courses',
-                  iconOnly: collapsed,
-                  selected: location.startsWith('/coaching/courses'),
-                  onTap: () => _go(context, '/coaching/courses'),
-                ),
-              ),
-            if (isAdmin(session.role) || session.role == 'TEACHER')
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: SidebarNavTile(
-                  icon: Icons.menu_book_outlined,
-                  label: 'Subjects',
-                  iconOnly: collapsed,
-                  selected: location.startsWith('/coaching/manage-subjects'),
-                  onTap: () => _go(context, '/coaching/manage-subjects'),
-                ),
-              ),
-            if (showHrmStaff)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: SidebarNavTile(
-                  icon: Icons.badge_outlined,
-                  label: 'HRM',
-                  iconOnly: collapsed,
-                  selected: location.startsWith('/hrm') && !location.startsWith('/hrm/manage'),
-                  onTap: () => _go(context, '/hrm/attendance'),
-                ),
-              ),
-            if (showHrmAdmin)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: SidebarNavTile(
-                  icon: Icons.admin_panel_settings_outlined,
-                  label: 'HRM admin',
-                  iconOnly: collapsed,
-                  selected: location.startsWith('/hrm/manage'),
-                  onTap: () => _go(context, '/hrm/manage'),
-                ),
-              ),
             if (visible.isNotEmpty && session.role == 'STUDENT')
               for (final item in visible)
                 Padding(
@@ -403,7 +367,7 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
 
   Future<void> load() async {
     try {
-      final loaded = menuTree(menusForStudyPicker(await ref.read(apiProvider).menuOptions()));
+      final loaded = menuTree(await ref.read(apiProvider).coachingStudyMenus());
       if (!mounted) return;
       setState(() => rows = loaded);
       _expandAncestorsOfCurrent();
@@ -476,19 +440,28 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
                     selected: selected,
                     onTap: () {
                       if (_hasChild(id)) {
-                        final open = expansion.isOpen(SidebarExpansion.adminMenu(id));
+                        final key = SidebarExpansion.adminMenu(id);
+                        final open = expansion.isOpen(key);
                         if (open) {
                           _collapseBranch(expansion, id);
                         } else {
-                          expansion.ensureOpen(SidebarExpansion.adminMenu(id));
+                          final keep = <String>{key};
+                          var parent = _parentOf(id);
+                          while (parent != null && parent.isNotEmpty) {
+                            keep.add(SidebarExpansion.adminMenu(parent));
+                            parent = _parentOf(parent);
+                          }
+                          expansion.openOnly(keep, prefix: SidebarExpansion.adminMenuPrefix);
                         }
                         return;
                       }
+                      final keep = <String>{};
                       var parent = _parentOf(id);
                       while (parent != null && parent.isNotEmpty) {
-                        expansion.ensureOpen(SidebarExpansion.adminMenu(parent));
+                        keep.add(SidebarExpansion.adminMenu(parent));
                         parent = _parentOf(parent);
                       }
+                      expansion.openOnly(keep, prefix: SidebarExpansion.adminMenuPrefix);
                       if (!widget.pinnedRail) Navigator.pop(context);
                       context.go('/menus?menuId=$id');
                     },
@@ -498,123 +471,6 @@ class _AdminMenuTreeState extends ConsumerState<_AdminMenuTree> {
             ),
           ],
       ],
-    );
-  }
-}
-
-class _ExpandableSidebarGroup extends ConsumerWidget {
-  const _ExpandableSidebarGroup({
-    required this.expansionId,
-    required this.title,
-    required this.icon,
-    required this.children,
-    required this.underRoute,
-    this.collapsed = false,
-    this.onHeaderTap,
-  });
-
-  final String expansionId;
-  final String title;
-  final IconData icon;
-  final List<Widget> children;
-  final bool underRoute;
-  final bool collapsed;
-  final VoidCallback? onHeaderTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final expansion = ref.watch(sidebarExpansionProvider);
-    if (collapsed) {
-      return SidebarNavTile(
-        icon: icon,
-        label: title,
-        iconOnly: true,
-        selected: underRoute,
-        onTap: () => onHeaderTap?.call(),
-      );
-    }
-    final expanded = expansion.isOpen(expansionId, underRoute: underRoute);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _ExpandableSidebarHeader(
-          title: title,
-          icon: icon,
-          expanded: expanded,
-          selected: underRoute && !expanded,
-          onToggle: () => expansion.toggle(expansionId, currentlyOpen: expanded),
-          onTitleTap: onHeaderTap,
-        ),
-        if (expanded) ...children,
-      ],
-    );
-  }
-}
-
-class _ExpandableSidebarHeader extends StatelessWidget {
-  const _ExpandableSidebarHeader({
-    required this.title,
-    required this.icon,
-    required this.expanded,
-    required this.selected,
-    required this.onToggle,
-    this.onTitleTap,
-  });
-
-  final String title;
-  final IconData icon;
-  final bool expanded;
-  final bool selected;
-  final VoidCallback onToggle;
-  final VoidCallback? onTitleTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTitleTap ?? onToggle,
-          hoverColor: SidebarColors.hover,
-          borderRadius: BorderRadius.circular(10),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: selected ? SidebarColors.active : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-              child: Row(
-                children: [
-                  Icon(icon, size: 22, color: SidebarColors.text),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(color: SidebarColors.text, fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                    tooltip: expanded ? 'Collapse' : 'Expand',
-                    onPressed: onToggle,
-                    icon: Icon(
-                      expanded ? Icons.expand_less : Icons.expand_more,
-                      color: SidebarColors.textMuted,
-                      size: 22,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -642,21 +498,9 @@ class _CoachingMenu extends ConsumerWidget {
   final bool showHrmStaff;
   final bool showHrmAdmin;
 
-  bool _coachingRoute(String location) {
-    if (location.startsWith('/school/manage') || location.startsWith('/school/student')) return false;
-    if (location.startsWith('/hrm')) return true;
-    if (location.startsWith('/coaching/')) return true;
-    if (location.startsWith('/coaching/batches')) return true;
-    if (location.startsWith('/coaching/assignments')) return true;
-    if (location == '/home') return true;
-    if (location.startsWith('/content') || location.startsWith('/tests') || location.startsWith('/admin')) {
-      return true;
-    }
-    if (location == '/menus' || location.startsWith('/menus')) return true;
-    return items.any((item) => _SideMenuState._routeSelected(item.path, location));
-  }
 
-  void _go(BuildContext context, String path) {
+  void _go(BuildContext context, WidgetRef ref, String path) {
+    ref.read(sidebarExpansionProvider).closeGroup(SidebarExpansion.adminMenuPrefix);
     if (!pinnedRail) {
       final scaffold = Scaffold.maybeOf(context);
       if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
@@ -666,148 +510,111 @@ class _CoachingMenu extends ConsumerWidget {
     context.go(path);
   }
 
+  Widget _main(BuildContext context, WidgetRef ref, {required IconData icon, required String label, required String path, required bool selected}) {
+    return SidebarNavTile(
+      icon: icon,
+      label: label,
+      iconOnly: collapsed,
+      selected: selected,
+      onTap: () => _go(context, ref, path),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final underCoaching = _coachingRoute(currentPath);
-    if (collapsed) {
-      return SidebarNavTile(
-        icon: Icons.cast_for_education_outlined,
-        label: 'Coaching',
-        iconOnly: true,
-        selected: underCoaching,
-        onTap: () {
-          ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.coachingManage);
-          _go(context, showCoachingHome ? '/home' : (items.isNotEmpty ? items.first.path : '/home'));
-        },
-      );
-    }
-    return _ExpandableSidebarGroup(
-      expansionId: SidebarExpansion.coachingManage,
-      title: 'Coaching',
-      icon: Icons.cast_for_education_outlined,
-      collapsed: false,
-      underRoute: underCoaching,
-      onHeaderTap: () {
-        ref.read(sidebarExpansionProvider).ensureOpen(SidebarExpansion.coachingManage);
-        _go(context, showCoachingHome ? '/home' : (items.isNotEmpty ? items.first.path : '/home'));
-      },
+    final role = ref.watch(sessionProvider).role;
+    final admin = isAdmin(role);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showCoachingHome)
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.dashboard_customize_outlined,
-              label: 'Coaching home',
-              dense: true,
-              nested: true,
-              selected: currentPath == '/home',
-              onTap: () => _go(context, '/home'),
-            ),
+          _main(
+            context,
+            ref,
+            icon: Icons.dashboard_customize_outlined,
+            label: 'Coaching home',
+            path: '/home',
+            selected: currentPath == '/home',
           ),
-        if (showBatchManagement && isAdmin(ref.watch(sessionProvider).role))
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.admin_panel_settings_outlined,
-              label: 'Coaching management',
-              dense: true,
-              nested: true,
-                  selected: currentPath.startsWith('/coaching/manage') ||
-                  currentPath.startsWith('/coaching/batch') ||
-                  currentPath.startsWith('/coaching/subjects') ||
-                  currentPath.startsWith('/coaching/manage-subjects') ||
-                  currentPath.startsWith('/coaching/content-library') ||
-                  currentPath.startsWith('/admin/user-access'),
-              onTap: () => _go(context, '/coaching/manage'),
-            ),
+        if (showBatchManagement && admin)
+          _main(
+            context,
+            ref,
+            icon: Icons.admin_panel_settings_outlined,
+            label: 'Coaching management',
+            path: '/coaching/manage',
+            selected: currentPath.startsWith('/coaching/manage') ||
+                currentPath.startsWith('/coaching/batch') ||
+                currentPath.startsWith('/coaching/subjects') ||
+                currentPath.startsWith('/coaching/manage-subjects') ||
+                currentPath.startsWith('/coaching/content-library'),
           ),
-        if (showBatchManagement && isAdmin(ref.watch(sessionProvider).role))
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.toggle_on_outlined,
-              label: 'Account access',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/admin/user-access'),
-              onTap: () => _go(context, '/admin/user-access'),
-            ),
+        if (showBatchManagement && admin)
+          _main(
+            context,
+            ref,
+            icon: Icons.toggle_on_outlined,
+            label: 'Account access',
+            path: '/admin/user-access',
+            selected: currentPath.startsWith('/admin/user-access'),
           ),
-        if (showBatchManagement && isAdmin(ref.watch(sessionProvider).role))
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.fact_check_outlined,
-              label: 'Check User status',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/admin/user-status'),
-              onTap: () => _go(context, '/admin/user-status'),
-            ),
+        if (showBatchManagement && admin)
+          _main(
+            context,
+            ref,
+            icon: Icons.fact_check_outlined,
+            label: 'Check User status',
+            path: '/admin/user-status',
+            selected: currentPath.startsWith('/admin/user-status'),
           ),
         if (showBatchManagement)
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.library_books_outlined,
-              label: isAdmin(ref.watch(sessionProvider).role) ? 'All courses' : 'My courses',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/coaching/courses'),
-              onTap: () => _go(context, '/coaching/courses'),
-            ),
+          _main(
+            context,
+            ref,
+            icon: Icons.library_books_outlined,
+            label: admin ? 'All courses' : 'My courses',
+            path: '/coaching/courses',
+            selected: currentPath.startsWith('/coaching/courses'),
           ),
-        if (showBatchManagement && !isAdmin(ref.watch(sessionProvider).role))
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.menu_book_outlined,
-              label: 'Subjects',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/coaching/courses') || currentPath.startsWith('/content'),
-              onTap: () => _go(context, '/coaching/courses'),
-            ),
+        if (showBatchManagement)
+          _main(
+            context,
+            ref,
+            icon: Icons.menu_book_outlined,
+            label: 'Subjects',
+            path: '/coaching/manage-subjects',
+            selected: currentPath.startsWith('/coaching/manage-subjects'),
           ),
-        if (showBatchManagement) ..._assignmentMenuTiles(context, ref, currentPath),
+        if (showBatchManagement) ..._assignmentMenuTiles(context, ref, currentPath, collapsed: collapsed),
         if (showHrmStaff)
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.badge_outlined,
-              label: 'HRM',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/hrm') && !currentPath.startsWith('/hrm/manage'),
-              onTap: () => _go(context, '/hrm/attendance'),
-            ),
+          _main(
+            context,
+            ref,
+            icon: Icons.badge_outlined,
+            label: 'HRM',
+            path: '/hrm/attendance',
+            selected: currentPath.startsWith('/hrm') && !currentPath.startsWith('/hrm/manage'),
           ),
         if (showHrmAdmin)
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: Icons.admin_panel_settings_outlined,
-              label: 'HRM admin',
-              dense: true,
-              nested: true,
-              selected: currentPath.startsWith('/hrm/manage'),
-              onTap: () => _go(context, '/hrm/manage'),
-            ),
+          _main(
+            context,
+            ref,
+            icon: Icons.admin_panel_settings_outlined,
+            label: 'HRM admin',
+            path: '/hrm/manage',
+            selected: currentPath.startsWith('/hrm/manage'),
           ),
-        if (ref.watch(sessionProvider).role == 'STUDENT') ..._assignmentMenuTiles(context, ref, currentPath),
+        if (role == 'STUDENT') ..._assignmentMenuTiles(context, ref, currentPath, collapsed: collapsed),
         for (final item in items) ...[
-          Padding(
-            padding: const EdgeInsets.only(left: 22, right: 6),
-            child: SidebarNavTile(
-              icon: item.icon,
-              label: item.label,
-              dense: true,
-              nested: true,
-              selected: _SideMenuState._routeSelected(item.path, currentPath),
-              onTap: () => _go(context, item.path),
-            ),
+          _main(
+            context,
+            ref,
+            icon: item.icon,
+            label: item.label,
+            path: item.path,
+            selected: _SideMenuState._routeSelected(item.path, currentPath),
           ),
-          if (item.path == '/menus')
+          if (item.path == '/menus' && !collapsed)
             _AdminMenuTree(currentPath: locationWithQuery, pinnedRail: pinnedRail),
         ],
       ],
@@ -815,17 +622,10 @@ class _CoachingMenu extends ConsumerWidget {
   }
 }
 
-List<Widget> _assignmentMenuTiles(BuildContext context, WidgetRef ref, String currentPath) {
+List<Widget> _assignmentMenuTiles(BuildContext context, WidgetRef ref, String currentPath, {bool collapsed = false}) {
   final role = ref.watch(sessionProvider).role;
   final items = <({String label, IconData icon, String path})>[];
-  if (isAdmin(role)) {
-    items.addAll(const [
-      (label: 'All Assignments', icon: Icons.assignment_outlined, path: '/coaching/assignments'),
-      (label: 'Create Assignment', icon: Icons.note_add_outlined, path: '/coaching/assignments/new'),
-      (label: 'Submissions', icon: Icons.inbox_outlined, path: '/coaching/assignments?view=submissions'),
-      (label: 'Results', icon: Icons.grading_outlined, path: '/coaching/assignments?view=results'),
-    ]);
-  } else if (role == 'TEACHER') {
+  if (role == 'TEACHER') {
     items.add(const (label: 'Create Assignment', icon: Icons.note_add_outlined, path: '/coaching/assignments/new'));
   } else if (role == 'STUDENT') {
     items.addAll(const [
@@ -839,22 +639,19 @@ List<Widget> _assignmentMenuTiles(BuildContext context, WidgetRef ref, String cu
   final location = GoRouter.maybeOf(context) == null ? currentPath : GoRouterState.of(context).uri.toString();
   return [
     for (final item in items)
-      Padding(
-        padding: const EdgeInsets.only(left: 22, right: 6),
-        child: SidebarNavTile(
-          icon: item.icon,
-          label: item.label,
-          dense: true,
-          nested: true,
-          selected: _assignmentRouteSelected(item.path, location, currentPath),
-          onTap: () {
-            final scaffold = Scaffold.maybeOf(context);
-            if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
-              scaffold.closeDrawer();
-            }
-            context.go(item.path);
-          },
-        ),
+      SidebarNavTile(
+        icon: item.icon,
+        label: item.label,
+        iconOnly: collapsed,
+        selected: _assignmentRouteSelected(item.path, location, currentPath),
+        onTap: () {
+          ref.read(sidebarExpansionProvider).closeGroup(SidebarExpansion.adminMenuPrefix);
+          final scaffold = Scaffold.maybeOf(context);
+          if (scaffold != null && scaffold.hasDrawer && scaffold.isDrawerOpen) {
+            scaffold.closeDrawer();
+          }
+          context.go(item.path);
+        },
       ),
   ];
 }

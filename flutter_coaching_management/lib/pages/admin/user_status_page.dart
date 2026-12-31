@@ -15,24 +15,14 @@ class UserStatusPage extends ConsumerStatefulWidget {
 }
 
 class _UserStatusPageState extends ConsumerState<UserStatusPage> {
-  final nameCtrl = TextEditingController();
   List<Map<String, dynamic>> users = [];
   bool loading = true;
   String? error;
-  String statusFilter = 'ALL';
-  String typeFilter = 'ALL';
 
   @override
   void initState() {
     super.initState();
-    nameCtrl.addListener(() => setState(() {}));
     load();
-  }
-
-  @override
-  void dispose() {
-    nameCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> load() async {
@@ -62,37 +52,23 @@ class _UserStatusPageState extends ConsumerState<UserStatusPage> {
     }
   }
 
-  List<Map<String, dynamic>> get _filtered {
-    final name = nameCtrl.text.trim().toLowerCase();
-    return [
-      for (final user in users)
-        if (_matches(user, name)) user,
-    ];
-  }
-
-  bool _matches(Map<String, dynamic> user, String name) {
-    final role = user['role']?.toString() ?? '';
-    final active = user['active'] == true;
-    if (typeFilter == 'TEACHER' && role != 'TEACHER') return false;
-    if (typeFilter == 'STUDENT' && role != 'STUDENT') return false;
-    if (statusFilter == 'ACTIVE' && !active) return false;
-    if (statusFilter == 'INACTIVE' && active) return false;
-    if (name.isEmpty) return true;
-    final hay = [
-      user['fullName'],
-      user['email'],
-      user['phone'],
-      user['publicId'],
-    ].map((v) => v?.toString().toLowerCase() ?? '').join(' ');
-    return hay.contains(name);
-  }
-
-  void _resetFilters() {
-    setState(() {
-      statusFilter = 'ALL';
-      typeFilter = 'ALL';
-      nameCtrl.clear();
-    });
+  String _value(Map<String, dynamic> user, String field) {
+    switch (field) {
+      case 'name':
+        return user['fullName']?.toString() ?? '';
+      case 'type':
+        return user['role']?.toString() == 'TEACHER' ? 'Teacher' : 'Student';
+      case 'id':
+        return user['publicId']?.toString() ?? '';
+      case 'email':
+        return user['email']?.toString() ?? '';
+      case 'phone':
+        return user['phone']?.toString() ?? '';
+      case 'status':
+        return user['active'] == true ? 'Active' : 'Inactive';
+      default:
+        return '';
+    }
   }
 
   @override
@@ -105,9 +81,8 @@ class _UserStatusPageState extends ConsumerState<UserStatusPage> {
       );
     }
 
-    final rows = _filtered;
-    final activeCount = rows.where((user) => user['active'] == true).length;
-    final inactiveCount = rows.length - activeCount;
+    final activeCount = users.where((user) => user['active'] == true).length;
+    final inactiveCount = users.length - activeCount;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FB),
@@ -130,104 +105,53 @@ class _UserStatusPageState extends ConsumerState<UserStatusPage> {
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)),
                     ),
                     const SizedBox(height: 12),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final stacked = constraints.maxWidth < 820;
-                        final nameField = TextField(
-                          controller: nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Name',
-                            hintText: 'Filter by name, email, phone, or ID',
-                            prefixIcon: Icon(Icons.search),
-                          ),
-                        );
-                        final statusField = AppDropdownField<String>(
-                          label: 'Status',
-                          value: statusFilter,
-                          items: const [
-                            DropdownMenuItem(value: 'ALL', child: Text('All statuses')),
-                            DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                            DropdownMenuItem(value: 'INACTIVE', child: Text('Inactive')),
-                          ],
-                          onChanged: (value) => setState(() => statusFilter = value ?? 'ALL'),
-                        );
-                        final typeField = AppDropdownField<String>(
-                          label: 'Type',
-                          value: typeFilter,
-                          items: const [
-                            DropdownMenuItem(value: 'ALL', child: Text('All types')),
-                            DropdownMenuItem(value: 'TEACHER', child: Text('Teacher')),
-                            DropdownMenuItem(value: 'STUDENT', child: Text('Student')),
-                          ],
-                          onChanged: (value) => setState(() => typeFilter = value ?? 'ALL'),
-                        );
-                        final reset = SizedBox(
-                          height: 56,
-                          child: OutlinedButton(
-                            onPressed: _resetFilters,
-                            child: const Text('Reset filters'),
-                          ),
-                        );
-                        if (stacked) {
-                          return Column(
-                            children: [
-                              nameField,
-                              const SizedBox(height: 12),
-                              statusField,
-                              const SizedBox(height: 12),
-                              typeField,
-                              const SizedBox(height: 12),
-                              SizedBox(width: double.infinity, child: reset),
-                            ],
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 2, child: nameField),
-                            const SizedBox(width: 12),
-                            Expanded(child: statusField),
-                            const SizedBox(width: 12),
-                            Expanded(child: typeField),
-                            const SizedBox(width: 12),
-                            reset,
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _CountChip(label: 'Shown', value: '${rows.length}'),
+                        _CountChip(label: 'Shown', value: '${users.length}'),
                         _CountChip(label: 'Active', value: '$activeCount', color: const Color(0xFF0E6B56)),
                         _CountChip(label: 'Inactive', value: '$inactiveCount', color: const Color(0xFFB45309)),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Material(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFE5E7EB)),
-                        ),
-                        child: rows.isEmpty
-                            ? const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Text('No users match these filters', style: TextStyle(color: Color(0xFF64748B))),
-                              )
-                            : Column(
-                                children: [
-                                  for (var i = 0; i < rows.length; i++) ...[
-                                    _UserStatusTile(user: rows[i]),
-                                    if (i < rows.length - 1) const Divider(height: 1),
-                                  ],
-                                ],
+                    CoachRecordTable(
+                      rows: users,
+                      valueFor: _value,
+                      empty: 'No users match these filters',
+                      minWidth: 980,
+                      columns: const [
+                        CoachTableColumn(label: 'Name', field: 'name', flex: 3),
+                        CoachTableColumn(label: 'Type', field: 'type', flex: 2),
+                        CoachTableColumn(label: 'ID', field: 'id', flex: 2),
+                        CoachTableColumn(label: 'Email', field: 'email', flex: 3),
+                        CoachTableColumn(label: 'Phone', field: 'phone', flex: 2),
+                        CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+                      ],
+                      cellFor: (user, field) {
+                        if (field != 'status') {
+                          final text = _value(user, field);
+                          return Text(text.isEmpty ? '—' : text, overflow: TextOverflow.ellipsis);
+                        }
+                        final active = user['active'] == true;
+                        return Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: active ? const Color(0xFFDCFCE7) : const Color(0xFFFFEDD5),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              active ? 'Active' : 'Inactive',
+                              style: TextStyle(
+                                color: active ? const Color(0xFF166534) : const Color(0xFF9A3412),
+                                fontWeight: FontWeight.w700,
                               ),
-                      ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -252,54 +176,6 @@ class _CountChip extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Text('$label: $value', style: TextStyle(color: color, fontWeight: FontWeight.w700)),
-    );
-  }
-}
-
-class _UserStatusTile extends StatelessWidget {
-  const _UserStatusTile({required this.user});
-
-  final Map<String, dynamic> user;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = user['active'] == true;
-    final role = user['role']?.toString() ?? '';
-    final typeLabel = role == 'TEACHER' ? 'Teacher' : 'Student';
-    final name = user['fullName']?.toString() ?? 'Account';
-    final email = user['email']?.toString() ?? '';
-    final publicId = user['publicId']?.toString() ?? '';
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      leading: CircleAvatar(
-        backgroundColor: role == 'TEACHER' ? const Color(0xFFE0F2FE) : const Color(0xFFECFDF5),
-        child: Icon(
-          role == 'TEACHER' ? Icons.groups_outlined : Icons.school_outlined,
-          color: role == 'TEACHER' ? const Color(0xFF0369A1) : const Color(0xFF0E6B56),
-        ),
-      ),
-      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text(
-        [
-          typeLabel,
-          if (publicId.isNotEmpty) publicId,
-          if (email.isNotEmpty) email,
-        ].join(' · '),
-      ),
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? const Color(0xFFDCFCE7) : const Color(0xFFFFEDD5),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          active ? 'Active' : 'Inactive',
-          style: TextStyle(
-            color: active ? const Color(0xFF166534) : const Color(0xFF9A3412),
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
     );
   }
 }

@@ -410,7 +410,7 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
       setState(() {});
       if (!draft) {
         showMessage(context, 'Video uploaded to the selected course chapter.');
-        context.push('/menu/videos');
+        context.push('/content');
       } else {
         showMessage(context, 'Draft saved to the selected chapter.');
       }
@@ -512,7 +512,7 @@ class _UploadVideoPageState extends ConsumerState<UploadVideoPage> {
                   ],
                 ),
               ),
-              TextButton(onPressed: () => context.push('/menu/videos'), child: const Text('Video library')),
+              TextButton(onPressed: () => context.push('/content'), child: const Text('Content & Videos')),
             ],
           ),
         ],

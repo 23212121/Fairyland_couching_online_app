@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'format.dart';
 import 'picked_video_file.dart';
 import 'session.dart';
 
@@ -506,6 +507,37 @@ class Api {
   }
 
   Future<List<Map<String, dynamic>>> menuOptions() async => asList((await dio.get('/api/menus/options')).data);
+
+  Future<Set<String>> reservedStudyMenuNames() async {
+    final names = <String>{};
+    void add(dynamic value) {
+      final name = value?.toString().trim().toLowerCase() ?? '';
+      if (name.isNotEmpty) names.add(name);
+    }
+
+    Future<void> collect(Future<List<Map<String, dynamic>>> Function() load, List<String> keys) async {
+      try {
+        for (final row in await load()) {
+          for (final key in keys) {
+            add(row[key]);
+          }
+        }
+      } catch (_) {}
+    }
+
+    await collect(courses, const ['title', 'name', 'subjectName', 'batchName']);
+    await collect(myCourses, const ['title', 'name', 'subjectName', 'batchName']);
+    await collect(courseManagementList, const ['title', 'name', 'subjectName', 'batchName']);
+    await collect(() => classCatalogClasses(includeArchived: true), const ['name', 'displayName']);
+    await collect(myClassCatalogBatches, const ['name', 'displayName', 'className', 'sectionName']);
+    await collect(classCatalogAllSubjects, const ['subjectName', 'title', 'name']);
+    return names;
+  }
+
+  Future<List<Map<String, dynamic>>> coachingStudyMenus() async {
+    final reserved = await reservedStudyMenuNames();
+    return menusForStudyPicker(await menuOptions(), reservedNames: reserved);
+  }
 
   Future<List<Map<String, dynamic>>> syllabus() async => asList((await dio.get('/api/menus/syllabus')).data);
 
@@ -1125,6 +1157,18 @@ class Api {
 
   Future<List<Map<String, dynamic>>> notifications({String? userId}) async {
     return asList((await dio.get('/api/notifications', queryParameters: {if (userId != null) 'userId': userId})).data);
+  }
+
+  Future<List<Map<String, dynamic>>> teacherChatRoster() async => asList((await dio.get('/api/teacher-chat/roster')).data);
+
+  Future<Map<String, dynamic>> teacherChatUnread() async => asMap((await dio.get('/api/teacher-chat/unread')).data);
+
+  Future<List<Map<String, dynamic>>> teacherChatMessages(String withUserId) async {
+    return asList((await dio.get('/api/teacher-chat/messages', queryParameters: {'withUserId': withUserId})).data);
+  }
+
+  Future<Map<String, dynamic>> sendTeacherChat(String withUserId, String body) async {
+    return asMap((await dio.post('/api/teacher-chat/messages', data: {'withUserId': withUserId, 'body': body})).data);
   }
 
   Future<List<Map<String, dynamic>>> teacherSubjects(String id) async => asList((await dio.get('/api/school/teachers/$id/subjects')).data);

@@ -78,7 +78,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
       final role = ref.read(sessionProvider).role;
       final canManage = isAdmin(role) || role == 'TEACHER';
       final loadedCourses = canManage ? (isAdmin(role) ? await api.courses() : await api.myCourses()) : <Map<String, dynamic>>[];
-      final loadedMenus = canManage ? await api.menuOptions() : <Map<String, dynamic>>[];
+      final loadedMenus = canManage ? await api.coachingStudyMenus() : <Map<String, dynamic>>[];
       final loadedGroups = await api.videos();
       final loadedMenuVideos = await api.menuVideos();
       final loadedStorage = await api.storageStatus();
@@ -176,7 +176,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
   }
 
   Future<void> reloadMenus() async {
-    final loaded = await ref.read(apiProvider).menuOptions();
+    final loaded = await ref.read(apiProvider).coachingStudyMenus();
     if (!mounted) return;
     setState(() => menus = loaded);
     if (menuId != null && loaded.any((menu) => menu['id'].toString() == menuId)) {
@@ -519,7 +519,7 @@ class _UploadVideosPageState extends ConsumerState<UploadVideosPage> {
                 headers: headers,
               ),
             if (inside.isEmpty && current == null)
-              const EmptyView(title: 'No menus yet', detail: 'Create 12 standard, then geography inside it.')
+              const EmptyView(title: 'No menus yet', detail: 'Create a study folder. Course, batch, and subject names cannot be used as menus.')
             else
               for (final menu in inside)
                 MenuFolderCard(

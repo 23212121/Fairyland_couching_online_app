@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'dart:async';
+
 import '../api.dart';
 import '../format.dart';
+import '../live_class_clock.dart';
 import '../session.dart';
 import '../theme/student_coach_theme.dart';
 import '../widgets.dart';
+import '../widgets/live_now_dot.dart';
 
 class TeacherHomeDashboard extends ConsumerStatefulWidget {
   const TeacherHomeDashboard({
@@ -29,13 +33,24 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
   List<Map<String, dynamic>> videos = [];
   List<Map<String, dynamic>> tests = [];
   List<Map<String, dynamic>> todaySessions = [];
+  List<Map<String, dynamic>> liveNowSessions = [];
   bool loading = true;
   String? error;
+  Timer? _clock;
 
   @override
   void initState() {
     super.initState();
     load();
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -57,18 +72,38 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final sessions = (loaded['sessions'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
-      final forToday = sessions.where((row) {
-        final start = DateTime.tryParse(row['startAt']?.toString() ?? '')?.toLocal();
-        if (start == null) return false;
-        return start.year == today.year && start.month == today.month && start.day == today.day;
-      }).toList()
-        ..sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
+      var liveRows = <Map<String, dynamic>>[];
+      try {
+        final hub = await api.liveClassHub();
+        liveRows = [
+          ...(hub['live'] as List? ?? []),
+          ...(hub['upcoming'] as List? ?? []),
+          ...(hub['completed'] as List? ?? []),
+        ].whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      } catch (_) {}
+      final forToday = [
+        ...sessions.where((row) {
+          final start = parseLiveInstant(row['startAt']);
+          if (start == null) return false;
+          return start.year == today.year && start.month == today.month && start.day == today.day;
+        }),
+        ...liveRows.where((row) {
+          final start = parseLiveInstant(row['startAt']);
+          if (start == null) return false;
+          return start.year == today.year && start.month == today.month && start.day == today.day;
+        }),
+      ]..sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
+      final happeningNow = [
+        ...sessions.where(liveClassIsLiveNow),
+        ...liveRows.where(liveClassIsLiveNow),
+      ];
       if (!mounted) return;
       setState(() {
         home = loaded;
         videos = videoRows;
         tests = testRows;
         todaySessions = forToday;
+        liveNowSessions = happeningNow;
         loading = false;
       });
     } catch (err) {
@@ -116,14 +151,15 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
                 value: '${home['studentCount'] ?? 0}',
                 icon: Icons.groups_outlined,
                 color: StudentCoachColors.statAssign,
-                onTap: () => context.go('/school/manage/classes/students'),
+                onTap: () => context.go('/coaching/students'),
               ),
               _Tile(
-                label: 'Classes today',
-                value: '${home['classesToday'] ?? todaySessions.length}',
+                label: liveNowSessions.isNotEmpty ? 'Live class now' : 'Classes today',
+                value: liveNowSessions.isNotEmpty ? 'Live' : '${home['classesToday'] ?? todaySessions.length}',
                 icon: Icons.videocam_outlined,
                 color: StudentCoachColors.statLive,
                 onTap: widget.onLiveClasses,
+                liveNow: liveNowSessions.isNotEmpty,
               ),
               _Tile(
                 label: 'Videos',
@@ -149,15 +185,29 @@ class _TeacherHomeDashboardState extends ConsumerState<TeacherHomeDashboard> {
               FilledButton.icon(onPressed: () => context.push('/menu/upload-video'), icon: const Icon(Icons.cloud_upload_outlined), label: const Text('Upload video')),
               OutlinedButton.icon(onPressed: () => context.go('/coaching/batches'), icon: const Icon(Icons.groups_3_outlined), label: const Text('Batches')),
               OutlinedButton.icon(onPressed: () => context.push('/tests/new'), icon: const Icon(Icons.add), label: const Text('Create test')),
-              OutlinedButton.icon(onPressed: () => context.go('/school/manage/dashboard'), icon: const Icon(Icons.school_outlined), label: const Text('School desk')),
-              OutlinedButton.icon(onPressed: () => context.go('/school/manage/classes/available'), icon: const Icon(Icons.event_available_outlined), label: const Text('Available classes')),
-              OutlinedButton.icon(onPressed: () => context.go('/school/manage/classes/performance'), icon: const Icon(Icons.insights_outlined), label: const Text('Class performance')),
-              OutlinedButton.icon(onPressed: () => context.go('/school/manage/classes/timetable'), icon: const Icon(Icons.calendar_view_week_outlined), label: const Text('My timetable')),
-              OutlinedButton.icon(onPressed: () => context.go('/school/manage/homework'), icon: const Icon(Icons.menu_book_outlined), label: const Text('Homework')),
-              OutlinedButton.icon(onPressed: () => context.go('/school/manage/events'), icon: const Icon(Icons.event_outlined), label: const Text('Events')),
+              OutlinedButton.icon(onPressed: () => context.go('/home?tab=classes'), icon: const Icon(Icons.videocam_outlined), label: const Text('Live classes')),
+              OutlinedButton.icon(onPressed: () => context.go('/admin/schedule-class'), icon: const Icon(Icons.event_outlined), label: const Text('Schedule class')),
+              OutlinedButton.icon(onPressed: () => context.go('/tests'), icon: const Icon(Icons.insights_outlined), label: const Text('Tests')),
+              OutlinedButton.icon(onPressed: () => context.go('/homework'), icon: const Icon(Icons.menu_book_outlined), label: const Text('Homework')),
+              OutlinedButton.icon(onPressed: () => context.go('/events'), icon: const Icon(Icons.event_outlined), label: const Text('Events')),
             ],
           ),
           const SizedBox(height: 24),
+          if (liveNowSessions.isNotEmpty) ...[
+            Text('Live now', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            for (final row in liveNowSessions)
+              Card(
+                color: Colors.white,
+                child: ListTile(
+                  leading: const LiveNowBadge(label: 'Live'),
+                  title: Text(row['subjectName']?.toString() ?? row['title']?.toString() ?? 'Live class'),
+                  subtitle: Text('${formatWhen(row['startAt'])} – ${formatWhen(row['endAt'])}'),
+                  onTap: widget.onLiveClasses,
+                ),
+              ),
+            const SizedBox(height: 20),
+          ],
           Text("Today's classes", style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (todaySessions.isEmpty)
@@ -230,6 +280,7 @@ class _Tile extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    this.liveNow = false,
   });
 
   final String label;
@@ -237,6 +288,7 @@ class _Tile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
+  final bool liveNow;
 
   @override
   Widget build(BuildContext context) {
@@ -252,7 +304,15 @@ class _Tile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: color, size: CoachLayout.isPhone(context) ? 22 : 24),
+              Row(
+                children: [
+                  Icon(icon, color: liveNow ? const Color(0xFFDC2626) : color, size: CoachLayout.isPhone(context) ? 22 : 24),
+                  if (liveNow) ...[
+                    const SizedBox(width: 6),
+                    const LiveNowDot(size: 10),
+                  ],
+                ],
+              ),
               const SizedBox(height: 8),
               FittedBox(
                 child: Text(value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),

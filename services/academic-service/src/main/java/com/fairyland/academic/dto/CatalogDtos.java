@@ -144,7 +144,17 @@ public final class CatalogDtos {
       String continueLessonTitle,
       List<CourseSubjectView> subjects) {}
 
-  public record PlayView(String playUrl, String sourceType, String title, boolean entitled, Integer durationSeconds) {}
+  public record PlayView(
+      String playUrl,
+      String sourceType,
+      String title,
+      boolean entitled,
+      Integer durationSeconds,
+      UUID courseId,
+      UUID chapterId,
+      String description,
+      boolean completed,
+      Integer watchedSeconds) {}
 
   public record CatalogStats(
       long subjects,

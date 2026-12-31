@@ -19,7 +19,6 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
   List<Map<String, dynamic>> items = [];
   bool loading = true;
   String? error;
-  String statusFilter = '';
 
   @override
   void initState() {
@@ -33,7 +32,7 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
       error = null;
     });
     try {
-      final rows = await ref.read(apiProvider).lmsContentLibrary(status: statusFilter.isEmpty ? null : statusFilter);
+      final rows = await ref.read(apiProvider).lmsContentLibrary();
       if (!mounted) return;
       setState(() {
         items = rows;
@@ -56,17 +55,20 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: const Text('Content library'),
-        actions: [
-          AdaptiveToolbarAction(
-            label: 'Upload draft',
-            icon: Icons.cloud_upload_outlined,
-            onPressed: () => context.push('/lms/content-library/upload'),
-          ),
-        ],
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: const Text('Content library'),
+          actions: [
+            AdaptiveToolbarAction(
+              label: 'Upload draft',
+              icon: Icons.cloud_upload_outlined,
+              onPressed: () => context.push('/lms/content-library/upload'),
+            ),
+          ],
+        ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
@@ -77,55 +79,37 @@ class _ContentLibraryPageState extends ConsumerState<ContentLibraryPage> {
                   child: ListView(
                     padding: CoachLayout.pagePadding(context),
                     children: [
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('All'),
-                            selected: statusFilter.isEmpty,
-                            onSelected: (_) => setState(() {
-                              statusFilter = '';
-                              load();
-                            }),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Draft'),
-                            selected: statusFilter == 'DRAFT',
-                            onSelected: (_) => setState(() {
-                              statusFilter = 'DRAFT';
-                              load();
-                            }),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Approved'),
-                            selected: statusFilter == 'APPROVED',
-                            onSelected: (_) => setState(() {
-                              statusFilter = 'APPROVED';
-                              load();
-                            }),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
                       if (items.isEmpty)
                         const Padding(
                           padding: EdgeInsets.only(top: 48),
                           child: Text('No library items yet. Upload stays off student menus until you publish an assignment.'),
                         )
                       else
-                        for (final item in items)
-                          Card(
-                            child: ListTile(
-                              leading: const Icon(Icons.video_library_outlined),
-                              title: Text(item['title']?.toString() ?? 'Video'),
-                              subtitle: Text(
-                                '${item['status']} · ${formatBytes((item['sizeBytes'] as num?)?.toInt() ?? 0)}',
-                              ),
-                              trailing: item['status'] == 'DRAFT'
-                                  ? TextButton(onPressed: () => approve(item['id'].toString()), child: const Text('Approve'))
-                                  : null,
-                            ),
-                          ),
+                        CoachRecordTable(
+                          rows: items,
+                          minWidth: 820,
+                          empty: 'No library items match these filters',
+                          valueFor: (item, field) {
+                            switch (field) {
+                              case 'title':
+                                return item['title']?.toString() ?? '';
+                              case 'status':
+                                return item['status']?.toString() ?? '';
+                              case 'size':
+                                return formatBytes((item['sizeBytes'] as num?)?.toInt() ?? 0);
+                              default:
+                                return '';
+                            }
+                          },
+                          columns: const [
+                            CoachTableColumn(label: 'Title', field: 'title', flex: 4),
+                            CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+                            CoachTableColumn(label: 'Size', field: 'size', flex: 2),
+                          ],
+                          actions: (item) => item['status'] == 'DRAFT'
+                              ? TextButton(onPressed: () => approve(item['id'].toString()), child: const Text('Approve'))
+                              : const SizedBox.shrink(),
+                        ),
                     ],
                   ),
                 ),

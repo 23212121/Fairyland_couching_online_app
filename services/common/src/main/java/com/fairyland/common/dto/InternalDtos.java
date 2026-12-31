@@ -67,6 +67,12 @@ public final class InternalDtos {
 
   public record IdList(List<UUID> ids) {}
 
+  public record ChatPerson(UUID userId, String fullName, boolean hasPhoto) {}
+
+  public record ChatPeople(List<ChatPerson> people) {}
+
+  public record ChatAllowed(boolean allowed) {}
+
   public record BatchInfo(UUID id, String title, String className) {}
 
   public record LiveClassScheduleInfo(

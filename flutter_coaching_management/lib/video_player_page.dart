@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import 'network_video_view.dart';
+import 'session_activity.dart';
 import 'web_auth_video_fetch.dart';
 import 'web_video_url.dart';
 import 'widgets/fairyland_app_bar.dart';
@@ -20,6 +21,7 @@ class S3MediaPlayerPage extends StatefulWidget {
     this.accessToken,
     this.qualityLabel,
     this.onCompleted,
+    this.embedded = false,
   });
 
   final String title;
@@ -28,6 +30,7 @@ class S3MediaPlayerPage extends StatefulWidget {
   final String? accessToken;
   final String? qualityLabel;
   final VoidCallback? onCompleted;
+  final bool embedded;
 
   @override
   State<S3MediaPlayerPage> createState() => _S3MediaPlayerPageState();
@@ -102,6 +105,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
       );
       await player.initialize();
       player.addListener(() {
+        VideoPlayback.setPlaying(this, player.value.isPlaying);
         if (!mounted) return;
         final duration = player.value.duration;
         final position = player.value.position;
@@ -150,6 +154,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     controller?.dispose();
     if (webBlobUrl != null) revokeAuthorizedVideoBlobUrl(webBlobUrl!);
     super.dispose();
@@ -162,20 +167,87 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
     return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 
+  Widget _playerSurface() {
+    final player = controller;
+    if (error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(error!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _openExternal,
+                icon: const Icon(Icons.open_in_new_outlined),
+                label: const Text('Open in browser'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (webPlayer) {
+      if (webAuthLoading) {
+        return const Center(child: CircularProgressIndicator(color: Colors.white));
+      }
+      return buildNetworkVideoView(
+        url: webPlayUrl ?? widget.playUrl,
+        onEnded: _markCompleted,
+        onPlayingChanged: (playing) => VideoPlayback.setPlaying(this, playing),
+        onError: (message) {
+          if (!mounted) return;
+          if (widget.authFileUrl != null && webBlobUrl == null) {
+            _retryWebWithAuth();
+            return;
+          }
+          setState(() => error = message);
+        },
+      );
+    }
+    if (player == null || !player.value.isInitialized) {
+      return const Center(child: CircularProgressIndicator(color: Colors.white));
+    }
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Center(
+          child: AspectRatio(
+            aspectRatio: player.value.aspectRatio == 0 ? FairylandVideoLayout.aspectRatio : player.value.aspectRatio,
+            child: VideoPlayer(player),
+          ),
+        ),
+        if (!player.value.isPlaying)
+          IconButton.filled(
+            iconSize: 56,
+            onPressed: () => player.play(),
+            icon: const Icon(Icons.play_arrow_rounded),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = controller;
     final duration = player?.value.duration ?? Duration.zero;
     final position = player?.value.position ?? Duration.zero;
+    if (widget.embedded) {
+      return ColoredBox(color: Colors.black, child: _playerSurface());
+    }
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-          onPressed: () => fairylandBack(context),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => fairylandBack(context),
+          ),
+          title: Text(widget.title),
         ),
-        title: Text(widget.title),
       ),
       body: ListView(
         padding: EdgeInsets.symmetric(
@@ -188,60 +260,7 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(widget.qualityLabel!, style: Theme.of(context).textTheme.bodyMedium),
             ),
-          FairylandVideoFrame(
-            builder: (_) => error != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(error!, style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                            onPressed: _openExternal,
-                            icon: const Icon(Icons.open_in_new_outlined),
-                            label: const Text('Open in browser'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : webPlayer
-                    ? webAuthLoading
-                        ? const Center(child: CircularProgressIndicator(color: Colors.white))
-                        : buildNetworkVideoView(
-                            url: webPlayUrl ?? widget.playUrl,
-                            onEnded: _markCompleted,
-                            onError: (message) {
-                              if (!mounted) return;
-                              if (widget.authFileUrl != null && webBlobUrl == null) {
-                                _retryWebWithAuth();
-                                return;
-                              }
-                              setState(() => error = message);
-                            },
-                          )
-                    : player == null || !player.value.isInitialized
-                        ? const Center(child: CircularProgressIndicator(color: Colors.white))
-                        : Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Center(
-                                child: AspectRatio(
-                                  aspectRatio: player.value.aspectRatio == 0 ? FairylandVideoLayout.aspectRatio : player.value.aspectRatio,
-                                  child: VideoPlayer(player),
-                                ),
-                              ),
-                              if (!player.value.isPlaying)
-                                IconButton.filled(
-                                  iconSize: 56,
-                                  onPressed: () => player.play(),
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                ),
-                            ],
-                          ),
-          ),
+          FairylandVideoFrame(builder: (_) => _playerSurface()),
           if (kIsWeb && error == null) ...[
             const SizedBox(height: 8),
             Padding(
@@ -261,30 +280,30 @@ class _S3MediaPlayerPageState extends State<S3MediaPlayerPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
-              children: [
-                IconButton(
-                  onPressed: () {
-                    if (player.value.isPlaying) {
-                      player.pause();
-                    } else {
-                      player.play();
-                    }
-                    setState(() {});
-                  },
-                  icon: Icon(player.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                ),
-                Expanded(
-                  child: Slider(
-                    value: position.inMilliseconds.clamp(0, duration.inMilliseconds == 0 ? 1 : duration.inMilliseconds).toDouble(),
-                    max: (duration.inMilliseconds == 0 ? 1 : duration.inMilliseconds).toDouble(),
-                    onChanged: duration.inMilliseconds == 0
-                        ? null
-                        : (value) => player.seekTo(Duration(milliseconds: value.round())),
+                children: [
+                  IconButton(
+                    onPressed: () {
+                      if (player.value.isPlaying) {
+                        player.pause();
+                      } else {
+                        player.play();
+                      }
+                      setState(() {});
+                    },
+                    icon: Icon(player.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
                   ),
-                ),
-                Text('${_timeLabel(position)} / ${_timeLabel(duration)}', style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ),
+                  Expanded(
+                    child: Slider(
+                      value: position.inMilliseconds.clamp(0, duration.inMilliseconds == 0 ? 1 : duration.inMilliseconds).toDouble(),
+                      max: (duration.inMilliseconds == 0 ? 1 : duration.inMilliseconds).toDouble(),
+                      onChanged: duration.inMilliseconds == 0
+                          ? null
+                          : (value) => player.seekTo(Duration(milliseconds: value.round())),
+                    ),
+                  ),
+                  Text('${_timeLabel(position)} / ${_timeLabel(duration)}', style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
             ),
           ],
         ],
@@ -350,6 +369,7 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
         return;
       }
       await player.initialize();
+      player.addListener(() => VideoPlayback.setPlaying(this, player.value.isPlaying));
       await player.play();
       if (!mounted) {
         await player.dispose();
@@ -363,6 +383,7 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     controller?.dispose();
     if (blobUrl != null) revokeWebVideoObjectUrl(blobUrl!);
     super.dispose();
@@ -372,14 +393,17 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
   Widget build(BuildContext context) {
     final player = controller;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-          onPressed: () => fairylandBack(context),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => fairylandBack(context),
+          ),
+          title: Text(widget.title),
         ),
-        title: Text(widget.title),
       ),
       body: Center(
         child: error != null
@@ -388,6 +412,7 @@ class _LocalPickPreviewPageState extends State<LocalPickPreviewPage> {
                 ? FairylandVideoFrame(
                     builder: (_) => buildNetworkVideoView(
                       url: blobUrl!,
+                      onPlayingChanged: (playing) => VideoPlayback.setPlaying(this, playing),
                       onError: (message) {
                         if (mounted) setState(() => error = message ?? 'Could not play preview');
                       },

@@ -115,6 +115,19 @@ class QuestionDraft {
           draft.correctOptionIndices.add(i);
         }
       }
+      if (draft.correctOptionIndex == null && draft.correctOptionIndices.isEmpty) {
+        final expected = draft.model.text
+            .split(RegExp(r'[,\n]'))
+            .map((part) => part.trim().toLowerCase())
+            .where((part) => part.isNotEmpty)
+            .toSet();
+        for (var i = 0; i < draft.optionFields.length; i++) {
+          if (expected.contains(draft.optionFields[i].text.trim().toLowerCase())) {
+            draft.correctOptionIndex ??= i;
+            draft.correctOptionIndices.add(i);
+          }
+        }
+      }
       if (draft.uiType == QuestionUiType.trueFalse) draft._ensureTrueFalseOptions();
     }
     return draft;
@@ -147,17 +160,18 @@ class QuestionDraft {
   }
 
   List<String> optionValues() {
-    final seen = <String>{};
     final values = <String>[];
     for (final c in optionFields) {
       final value = c.text.trim();
       if (value.isEmpty) continue;
-      if (!seen.add(value.toLowerCase())) {
-        throw StateError('Each option must be different');
-      }
       values.add(value);
     }
     return values;
+  }
+
+  bool _optionIsCorrect(int index) {
+    if (uiType == QuestionUiType.checkbox) return correctOptionIndices.contains(index);
+    return correctOptionIndex == index;
   }
 
   String resolvedModelAnswer() {
@@ -185,11 +199,13 @@ class QuestionDraft {
       'evaluationMode': 'AUTO',
       if (resolvedModelAnswer().isNotEmpty) 'modelAnswer': resolvedModelAnswer(),
       'options': [
-        for (final value in type == 'TEXTAREA' ? <String>[] : optionValues())
-          {
-            'value': value,
-            'correct': false,
-          },
+        if (type != 'TEXTAREA')
+          for (var i = 0; i < optionFields.length; i++)
+            if (optionFields[i].text.trim().isNotEmpty)
+              {
+                'value': optionFields[i].text.trim(),
+                'correct': _optionIsCorrect(i),
+              },
       ],
     };
   }

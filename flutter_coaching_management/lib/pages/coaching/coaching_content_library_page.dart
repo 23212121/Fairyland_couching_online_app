@@ -65,16 +65,19 @@ class _CoachingContentLibraryPageState extends ConsumerState<CoachingContentLibr
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: const Text('Content library'),
-        actions: [
-          TextButton(
-            onPressed: () => context.push('/lms/content-library'),
-            child: const Text('All drafts'),
-          ),
-        ],
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: const Text('Content library'),
+          actions: [
+            TextButton(
+              onPressed: () => context.push('/lms/content-library'),
+              child: const Text('All drafts'),
+            ),
+          ],
+        ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())

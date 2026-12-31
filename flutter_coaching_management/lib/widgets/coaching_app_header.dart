@@ -38,7 +38,7 @@ class CoachingAppHeader extends ConsumerWidget {
     final loginPath = path.startsWith('/login')
         ? '/login'
         : '/login?next=${Uri.encodeComponent(path)}';
-    final showBack = coachingShowsBack(uri.path);
+    final showBack = CoachingHeaderScope.maybeOf(context)?.showBack ?? coachingShowsBack(uri.path);
 
     return Material(
       color: bg,
@@ -80,6 +80,19 @@ class CoachingAppHeader extends ConsumerWidget {
                   ),
                 ),
                 if (trailing != null) trailing!,
+                ListenableBuilder(
+                  listenable: coachingHeaderActions,
+                  builder: (context, _) {
+                    if (coachingHeaderActions.actions.isEmpty) return const SizedBox.shrink();
+                    return IconTheme(
+                      data: IconThemeData(color: fg),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: coachingHeaderActions.actions,
+                      ),
+                    );
+                  },
+                ),
                 if (session.signedIn) ...[
                   NotificationBellButton(
                     light: light,

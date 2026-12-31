@@ -57,14 +57,6 @@ class _TestsPageState extends ConsumerState<TestsPage> {
     }
   }
 
-  bool _firstOfClass(List<Map<String, dynamic>> all, Map<String, dynamic> row) {
-    final name = row['className']?.toString() ?? '';
-    for (final item in all) {
-      if ((item['className']?.toString() ?? '') == name) return item['id'] == row['id'];
-    }
-    return false;
-  }
-
   void _openStudent(BuildContext context, Map<String, dynamic> row) {
     final status = row['myStatus']?.toString();
     final id = row['id'].toString();
@@ -109,24 +101,6 @@ class _TestsPageState extends ConsumerState<TestsPage> {
               ? EmptyView(title: error!)
               : Column(
                   children: [
-                    if (staff)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                        child: Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final item in [null, 'DRAFT', 'PUBLISHED', 'CLOSED'])
-                              ChoiceChip(
-                                label: Text(item == null ? 'All' : item[0] + item.substring(1).toLowerCase()),
-                                selected: filter == item,
-                                onSelected: (_) {
-                                  setState(() => filter = item);
-                                  load();
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
                     Expanded(
                       child: rows.isEmpty
                           ? EmptyView(
@@ -134,29 +108,51 @@ class _TestsPageState extends ConsumerState<TestsPage> {
                               detail: staff ? 'Create a test for a class, then publish it. Students open it from Start test.' : 'When a teacher publishes a test for your class, it shows here.',
                             )
                           : ListView(
+                              padding: const EdgeInsets.all(16),
                               children: [
-                                for (final row in rows) ...[
-                                  if (_firstOfClass(rows, row))
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                                      child: Text(row['className']?.toString() ?? 'Class', style: Theme.of(context).textTheme.titleSmall),
-                                    ),
-                                  ListTile(
-                                    title: Text(row['name']?.toString() ?? 'Test'),
-                                    subtitle: Text('${row['className'] ?? row['courseTitle'] ?? ''} · ${row['subjectTitle'] ?? ''}\n${row['questionCount']} questions · ${row['totalMarks']} marks · ${row['status']}'),
-                                    isThreeLine: true,
-                                    onTap: staff ? null : () => _openStudent(context, row),
-                                    trailing: staff ? _StaffMenu(row: row, onRun: run, onReload: load) : _StudentAction(row: row),
-                                  ),
-                                  if (staff && row['status'] != 'CLOSED')
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(left: 8),
-                                        child: TextButton(onPressed: () => give(row), child: const Text('Give test')),
-                                      ),
-                                    ),
-                                ],
+                                CoachRecordTable(
+                                  rows: rows,
+                                  minWidth: 1080,
+                                  empty: 'No tests match these filters',
+                                  onRowTap: staff ? null : (row) => _openStudent(context, row),
+                                  valueFor: (row, field) {
+                                    switch (field) {
+                                      case 'name':
+                                        return row['name']?.toString() ?? '';
+                                      case 'course':
+                                        return row['className']?.toString() ?? row['courseTitle']?.toString() ?? '';
+                                      case 'subject':
+                                        return row['subjectTitle']?.toString() ?? '';
+                                      case 'questions':
+                                        return '${row['questionCount'] ?? 0}';
+                                      case 'marks':
+                                        return '${row['totalMarks'] ?? 0}';
+                                      case 'status':
+                                        return staff ? (row['status']?.toString() ?? '') : (row['myStatus']?.toString() ?? row['status']?.toString() ?? '');
+                                      default:
+                                        return '';
+                                    }
+                                  },
+                                  columns: const [
+                                    CoachTableColumn(label: 'Test', field: 'name', flex: 3),
+                                    CoachTableColumn(label: 'Course', field: 'course', flex: 3),
+                                    CoachTableColumn(label: 'Subject', field: 'subject', flex: 2),
+                                    CoachTableColumn(label: 'Questions', field: 'questions', flex: 1),
+                                    CoachTableColumn(label: 'Marks', field: 'marks', flex: 1),
+                                    CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+                                  ],
+                                  actionsFlex: 3,
+                                  actions: (row) => staff
+                                      ? Wrap(
+                                          spacing: 4,
+                                          children: [
+                                            if (row['status'] != 'CLOSED')
+                                              TextButton(onPressed: () => give(row), child: const Text('Give test')),
+                                            _StaffMenu(row: row, onRun: run, onReload: load),
+                                          ],
+                                        )
+                                      : _StudentAction(row: row),
+                                ),
                               ],
                             ),
                     ),

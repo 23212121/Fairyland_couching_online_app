@@ -47,7 +47,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       'classes' => isAdmin(role) ? 2 : 1,
       'tests' => isAdmin(role) ? null : 3,
       'inbox' => isAdmin(role) ? 6 : 4,
-      _ => null,
+      _ => 0,
     };
     if (next == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {

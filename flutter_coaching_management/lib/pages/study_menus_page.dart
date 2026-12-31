@@ -92,9 +92,10 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
     });
     try {
       final api = ref.read(apiProvider);
+      final reserved = await api.reservedStudyMenuNames();
       final rows = seeAll
-          ? menuTree(menusForStudyPicker(await api.menuOptions()))
-          : await api.menus(parentId: parentId);
+          ? menuTree(menusForStudyPicker(await api.menuOptions(), reservedNames: reserved))
+          : menusForStudyPicker(await api.menus(parentId: parentId), reservedNames: reserved);
       final nextId = seeAll
           ? (selectId ?? (rows.any((row) => row['id'] == selectedId) ? selectedId : null))
           : selectId;
@@ -125,7 +126,23 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
 
   Future<void> loadDetail(String id) async {
     final api = ref.read(apiProvider);
+    final reserved = await api.reservedStudyMenuNames();
     final opened = await api.menu(id);
+    final menu = opened['menu'] is Map ? Map<String, dynamic>.from(opened['menu'] as Map) : opened;
+    if (isReservedStudyMenuName(menu['name'], reserved)) {
+      if (!mounted) return;
+      setState(() {
+        selectedId = null;
+        detail = null;
+        activity = [];
+      });
+      return;
+    }
+    final children = (opened['children'] as List? ?? [])
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .where((item) => !isReservedStudyMenuName(item['name'], reserved))
+        .toList();
+    opened['children'] = children;
     List<Map<String, dynamic>> logs = [];
     if (canManage) {
       try {
@@ -473,7 +490,7 @@ class _StudyMenusPageState extends ConsumerState<StudyMenusPage> {
                           Expanded(
                             flex: 2,
                             child: level.isEmpty
-                                ? const EmptyView(title: 'No menus here', detail: 'Add Class 12, then a subject inside it, then a chapter inside the subject.')
+                                ? const EmptyView(title: 'No menus here', detail: 'Add a study folder, then a chapter inside it. Course, batch, and subject names cannot be used as menus.')
                                 : ListView(
                                     children: [
                                       for (final item in level)
@@ -703,7 +720,7 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
 
   Future<void> load() async {
     try {
-      final rows = await ref.read(apiProvider).menuOptions();
+      final rows = await ref.read(apiProvider).coachingStudyMenus();
       if (!mounted) return;
       setState(() {
         options = rows;
@@ -726,6 +743,12 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
   Future<void> save() async {
     if (name.text.trim().isEmpty) {
       showMessage(context, 'Enter a menu name');
+      return;
+    }
+    final reserved = await ref.read(apiProvider).reservedStudyMenuNames();
+    if (!mounted) return;
+    if (isReservedStudyMenuName(name.text, reserved)) {
+      showMessage(context, 'Course, batch, and subject names cannot be used as menus.');
       return;
     }
     setState(() {
@@ -764,14 +787,14 @@ class _MenuFormPageState extends ConsumerState<MenuFormPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('Put a subject inside a class, or a chapter inside a subject, by choosing the menu it belongs to.'),
+          const Text('Put a chapter inside a study folder by choosing the menu it belongs to. Course, batch, and subject names cannot be used.'),
           const SizedBox(height: 12),
           AppDropdownField<String?>(
             label: 'Inside menu',
             value: options.any((item) => item['id'] == parentId) ? parentId : null,
             prefixIconData: Icons.account_tree_outlined,
             items: [
-              const DropdownMenuItem(value: null, child: Text('Top level, such as Class 12')),
+              const DropdownMenuItem(value: null, child: Text('Top level')),
               for (final option in options)
                 DropdownMenuItem(value: option['id'].toString(), child: Text(option['pathLabel']?.toString() ?? 'Menu')),
             ],

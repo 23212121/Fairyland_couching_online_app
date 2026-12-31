@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'network_video_view.dart';
+import 'session_activity.dart';
 import 'web_video_url.dart';
+import 'widgets/fairyland_app_bar.dart';
 import 'widgets/fairyland_video_frame.dart';
 
 /// Local file preview — no `dart:io`, safe on Flutter web.
@@ -45,6 +47,7 @@ class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
 
   @override
   void dispose() {
+    VideoPlayback.setPlaying(this, false);
     if (blobUrl != null) revokeWebVideoObjectUrl(blobUrl!);
     super.dispose();
   }
@@ -52,14 +55,17 @@ class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-          onPressed: () => Navigator.of(context).maybePop(),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          title: Text(widget.title),
         ),
-        title: Text(widget.title),
       ),
       body: Center(
         child: error != null
@@ -68,6 +74,7 @@ class _LocalVideoPreviewPageState extends State<LocalVideoPreviewPage> {
                 ? FairylandVideoFrame(
                     builder: (_) => buildNetworkVideoView(
                       url: blobUrl!,
+                      onPlayingChanged: (playing) => VideoPlayback.setPlaying(this, playing),
                       onError: (message) => setState(() => error = message ?? 'Could not play preview'),
                     ),
                   )

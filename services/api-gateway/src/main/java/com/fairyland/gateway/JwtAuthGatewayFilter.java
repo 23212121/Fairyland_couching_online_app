@@ -117,7 +117,7 @@ public class JwtAuthGatewayFilter implements org.springframework.cloud.gateway.f
   }
 
   private boolean allowsQueryToken(String path) {
-    return path.endsWith("/file") || path.endsWith("/image");
+    return path.endsWith("/file") || path.endsWith("/image") || "/ws/chat".equals(path);
   }
 
   private boolean isPublic(String path) {

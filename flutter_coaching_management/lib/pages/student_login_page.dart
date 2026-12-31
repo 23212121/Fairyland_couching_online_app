@@ -99,7 +99,8 @@ class _StudentLoginPageState extends ConsumerState<StudentLoginPage> {
           !next.startsWith('/login') &&
           !next.startsWith('/register') &&
           !next.startsWith('/staff') &&
-          !next.startsWith('/splash')) {
+          !next.startsWith('/splash') &&
+          !next.startsWith('/admin/schedule-class')) {
         context.go(next);
         return;
       }
