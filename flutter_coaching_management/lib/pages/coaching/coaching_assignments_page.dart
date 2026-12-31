@@ -141,21 +141,24 @@ class _CoachingAssignmentsPageState extends ConsumerState<CoachingAssignmentsPag
         : 'My Assignments';
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: Text(title),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0F172A),
-        elevation: 0,
-        actions: [
-          if (staff)
-            TextButton.icon(
-              onPressed: () => _open('/coaching/assignments/new'),
-              icon: const Icon(Icons.add),
-              label: const Text('Create'),
-            ),
-        ],
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: Text(title),
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF0F172A),
+          elevation: 0,
+          actions: [
+            if (staff)
+              TextButton.icon(
+                onPressed: () => _open('/coaching/assignments/new'),
+                icon: const Icon(Icons.add),
+                label: const Text('Create'),
+              ),
+          ],
+        ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())

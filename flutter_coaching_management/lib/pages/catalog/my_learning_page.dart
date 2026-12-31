@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../api.dart';
 import '../../format.dart';
+import '../../live_class_clock.dart';
 import '../../session.dart';
 import '../../theme/student_coach_theme.dart';
 import '../../widgets.dart';
@@ -78,13 +79,16 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
       var liveToday = 0;
       try {
         final hub = await api.liveClassHub();
-        final liveRows = (hub['live'] as List? ?? []).whereType<Map>().toList();
-        final upcomingRows = (hub['upcoming'] as List? ?? []).whereType<Map>().toList();
-        liveNow = liveRows.length;
+        final liveRows = [
+          ...(hub['live'] as List? ?? []),
+          ...(hub['upcoming'] as List? ?? []),
+          ...(hub['completed'] as List? ?? []),
+        ].whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+        liveNow = liveRows.where(liveClassIsLiveNow).length;
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
-        liveToday = [...liveRows, ...upcomingRows].where((item) {
-          final start = DateTime.tryParse(item['startAt']?.toString() ?? '')?.toLocal();
+        liveToday = liveRows.where((item) {
+          final start = parseLiveInstant(item['startAt']);
           if (start == null) return false;
           return DateTime(start.year, start.month, start.day) == today;
         }).length;
@@ -157,6 +161,7 @@ class _MyLearningPageState extends ConsumerState<MyLearningPage> {
                       const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
                       const SizedBox(height: 12),
                       StudentCourseStatusTiles(
+                        liveNow: liveNowCount > 0,
                         liveClassValue: liveNowCount > 0 ? 'Live' : '$liveClassesToday',
                         liveClassLabel: liveNowCount > 0 ? 'Live class now' : 'Live Classes',
                         assignmentValue: '$assignmentsPending',

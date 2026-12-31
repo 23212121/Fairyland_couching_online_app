@@ -14,6 +14,6 @@ bool inSchoolManageShell(BuildContext context) {
 
 bool coachingMenuDrawerEnabled(String path) {
   if (path == '/home' || path == '/portal' || path.startsWith('/login') || path.startsWith('/splash')) return false;
-  if (path.startsWith('/school/manage')) return false;
+  if (path.startsWith('/school/manage') || path.startsWith('/live/')) return false;
   return true;
 }

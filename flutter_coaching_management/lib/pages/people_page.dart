@@ -84,22 +84,38 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
             return snapshot.hasError ? EmptyView(title: errorText(snapshot.error!)) : const Center(child: CircularProgressIndicator());
           }
           final people = snapshot.data!;
-          return ListView.builder(
-            itemCount: people.length,
-            itemBuilder: (context, index) {
-              final person = people[index];
-              final active = person['active'] == true;
-              return ListTile(
-                title: Text(person['fullName']?.toString() ?? ''),
-                subtitle: Text(
-                  [
-                    if (person['publicId'] != null && person['publicId'].toString().isNotEmpty) person['publicId'].toString(),
-                    person['email'],
-                    roleLabel(person['role']?.toString()),
-                  ].join(' · '),
-                ),
-                trailing: Switch(
-                  value: active,
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              CoachRecordTable(
+                rows: people,
+                minWidth: 900,
+                empty: 'No accounts match these filters',
+                valueFor: (person, field) {
+                  switch (field) {
+                    case 'name':
+                      return person['fullName']?.toString() ?? '';
+                    case 'id':
+                      return person['publicId']?.toString() ?? '';
+                    case 'email':
+                      return person['email']?.toString() ?? '';
+                    case 'role':
+                      return roleLabel(person['role']?.toString());
+                    case 'status':
+                      return person['active'] == true ? 'Active' : 'Inactive';
+                    default:
+                      return '';
+                  }
+                },
+                columns: const [
+                  CoachTableColumn(label: 'Name', field: 'name', flex: 3),
+                  CoachTableColumn(label: 'ID', field: 'id', flex: 2),
+                  CoachTableColumn(label: 'Email', field: 'email', flex: 3),
+                  CoachTableColumn(label: 'Role', field: 'role', flex: 2),
+                  CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+                ],
+                actions: (person) => Switch(
+                  value: person['active'] == true,
                   onChanged: (value) async {
                     try {
                       await ref.read(apiProvider).setUserActive(person['id'].toString(), value);
@@ -109,8 +125,8 @@ class _PeoplePageState extends ConsumerState<PeoplePage> {
                     }
                   },
                 ),
-              );
-            },
+              ),
+            ],
           );
         },
       ),

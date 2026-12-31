@@ -47,7 +47,7 @@ public class FairylandProperties {
     private String label = "";
     private String region = "us-east-1";
     private boolean pathStyle = true;
-    /** Object key prefix required by the bucket policy, for example patient-documents. */
+    /** Optional object key prefix for this coaching deployment only. */
     private String prefix = "";
     /**
      * Host browsers use for presigned PUT (e.g. http://localhost:9000). SDK uploads from Docker still use

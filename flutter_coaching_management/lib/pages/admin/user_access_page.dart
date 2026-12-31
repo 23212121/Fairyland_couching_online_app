@@ -15,7 +15,6 @@ class UserAccessPage extends ConsumerStatefulWidget {
 }
 
 class _UserAccessPageState extends ConsumerState<UserAccessPage> {
-  final searchCtrl = TextEditingController();
   List<Map<String, dynamic>> students = [];
   List<Map<String, dynamic>> teachers = [];
   bool loading = true;
@@ -25,14 +24,7 @@ class _UserAccessPageState extends ConsumerState<UserAccessPage> {
   @override
   void initState() {
     super.initState();
-    searchCtrl.addListener(() => setState(() {}));
     load();
-  }
-
-  @override
-  void dispose() {
-    searchCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> load() async {
@@ -67,24 +59,21 @@ class _UserAccessPageState extends ConsumerState<UserAccessPage> {
     return copy;
   }
 
-  List<Map<String, dynamic>> _filtered(List<Map<String, dynamic>> rows) {
-    final q = searchCtrl.text.trim().toLowerCase();
-    if (q.isEmpty) return rows;
-    return [
-      for (final row in rows)
-        if (_matches(row, q)) row,
-    ];
-  }
-
-  bool _matches(Map<String, dynamic> row, String q) {
-    final hay = [
-      row['fullName'],
-      row['email'],
-      row['phone'],
-      row['publicId'],
-      row['studentType'],
-    ].map((v) => v?.toString().toLowerCase() ?? '').join(' ');
-    return hay.contains(q);
+  String _value(Map<String, dynamic> row, String field) {
+    switch (field) {
+      case 'name':
+        return row['fullName']?.toString() ?? '';
+      case 'id':
+        return row['publicId']?.toString() ?? '';
+      case 'email':
+        return row['email']?.toString() ?? '';
+      case 'phone':
+        return row['phone']?.toString() ?? '';
+      case 'status':
+        return row['active'] == true ? 'Active' : 'Deactivated';
+      default:
+        return '';
+    }
   }
 
   Future<void> _toggle(Map<String, dynamic> person, bool active) async {
@@ -131,9 +120,6 @@ class _UserAccessPageState extends ConsumerState<UserAccessPage> {
       );
     }
 
-    final studentRows = _filtered(students);
-    final teacherRows = _filtered(teachers);
-
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FB),
       appBar: fairylandAppBar(
@@ -147,171 +133,58 @@ class _UserAccessPageState extends ConsumerState<UserAccessPage> {
           ? const Center(child: CircularProgressIndicator())
           : error != null
               ? EmptyView(title: 'Could not load accounts', detail: error)
-              : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 980;
-                    final lists = [
-                      _AccountList(
-                        title: 'Students',
-                        icon: Icons.school_outlined,
-                        rows: studentRows,
-                        total: students.length,
-                        savingId: savingId,
-                        currentUserId: ref.read(sessionProvider).userId,
-                        onToggle: _toggle,
-                      ),
-                      _AccountList(
-                        title: 'Teachers',
-                        icon: Icons.groups_outlined,
-                        rows: teacherRows,
-                        total: teachers.length,
-                        savingId: savingId,
-                        currentUserId: ref.read(sessionProvider).userId,
-                        onToggle: _toggle,
-                      ),
-                    ];
-                    return ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                      children: [
-                        Text(
-                          'Turn a student or teacher account on or off. A deactivated account cannot sign in.',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: searchCtrl,
-                          decoration: const InputDecoration(
-                            hintText: 'Search by name, email, phone, or ID',
-                            prefixIcon: Icon(Icons.search),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        if (wide)
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: lists[0]),
-                              const SizedBox(width: 16),
-                              Expanded(child: lists[1]),
-                            ],
-                          )
-                        else ...[
-                          lists[0],
-                          const SizedBox(height: 16),
-                          lists[1],
-                        ],
-                      ],
-                    );
-                  },
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                  children: [
+                    Text(
+                      'Turn a student or teacher account on or off. A deactivated account cannot sign in.',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: const Color(0xFF64748B)),
+                    ),
+                    const SizedBox(height: 16),
+                    _accountTable('Students', students),
+                    const SizedBox(height: 20),
+                    _accountTable('Teachers', teachers),
+                  ],
                 ),
     );
   }
-}
 
-class _AccountList extends StatelessWidget {
-  const _AccountList({
-    required this.title,
-    required this.icon,
-    required this.rows,
-    required this.total,
-    required this.savingId,
-    required this.currentUserId,
-    required this.onToggle,
-  });
-
-  final String title;
-  final IconData icon;
-  final List<Map<String, dynamic>> rows;
-  final int total;
-  final String? savingId;
-  final String? currentUserId;
-  final Future<void> Function(Map<String, dynamic> person, bool active) onToggle;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _accountTable(String title, List<Map<String, dynamic>> rows) {
     final activeCount = rows.where((row) => row['active'] == true).length;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE5E7EB)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Row(
-                children: [
-                  Icon(icon, color: const Color(0xFF0E6B56)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-                  ),
-                  Text(
-                    '$activeCount active · ${rows.length} shown · $total total',
-                    style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            if (rows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('No matching accounts', style: TextStyle(color: Color(0xFF64748B))),
-              )
-            else
-              for (final person in rows) _AccountTile(
-                person: person,
-                saving: savingId == person['id']?.toString(),
-                locked: currentUserId != null && currentUserId == person['id']?.toString(),
-                onToggle: onToggle,
-              ),
+    final currentUserId = ref.read(sessionProvider).userId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('$title · $activeCount active · ${rows.length} total', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+        const SizedBox(height: 8),
+        CoachRecordTable(
+          rows: rows,
+          valueFor: _value,
+          empty: 'No matching accounts',
+          minWidth: 980,
+          columns: const [
+            CoachTableColumn(label: 'Name', field: 'name', flex: 3),
+            CoachTableColumn(label: 'ID', field: 'id', flex: 2),
+            CoachTableColumn(label: 'Email', field: 'email', flex: 3),
+            CoachTableColumn(label: 'Phone', field: 'phone', flex: 2),
+            CoachTableColumn(label: 'Status', field: 'status', flex: 2),
           ],
+          actions: (person) {
+            final id = person['id']?.toString();
+            final locked = currentUserId != null && currentUserId == id;
+            if (savingId == id) {
+              return const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2));
+            }
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: Switch(
+                value: person['active'] == true,
+                onChanged: locked ? null : (value) => _toggle(person, value),
+              ),
+            );
+          },
         ),
-      ),
-    );
-  }
-}
-
-class _AccountTile extends StatelessWidget {
-  const _AccountTile({
-    required this.person,
-    required this.saving,
-    required this.locked,
-    required this.onToggle,
-  });
-
-  final Map<String, dynamic> person;
-  final bool saving;
-  final bool locked;
-  final Future<void> Function(Map<String, dynamic> person, bool active) onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = person['active'] == true;
-    final name = person['fullName']?.toString() ?? 'Account';
-    final email = person['email']?.toString() ?? '';
-    final publicId = person['publicId']?.toString() ?? '';
-    return ListTile(
-      contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
-      subtitle: Text(
-        [
-          if (publicId.isNotEmpty) publicId,
-          if (email.isNotEmpty) email,
-          active ? 'Active' : 'Deactivated',
-        ].join(' · '),
-      ),
-      trailing: saving
-          ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2))
-          : Switch(
-              value: active,
-              onChanged: locked ? null : (value) => onToggle(person, value),
-            ),
+      ],
     );
   }
 }

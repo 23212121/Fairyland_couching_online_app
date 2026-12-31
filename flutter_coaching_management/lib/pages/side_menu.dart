@@ -61,6 +61,7 @@ class SideMenu extends ConsumerStatefulWidget {
     _MenuItem('Ask Doubt', Icons.contact_support_outlined, '/menu/doubt'),
     _MenuItem('Wishlist', Icons.favorite_outline, '/menu/wishlist'),
     _MenuItem('Digital OMR', Icons.grid_on_outlined, '/menu/omr'),
+    _MenuItem('Student chat', Icons.chat_outlined, '/teacher-chat'),
     _MenuItem('Helpdesk', Icons.support_agent_outlined, '/menu/helpdesk'),
     _MenuItem('Scan QR code', Icons.qr_code_scanner_outlined, '/menu/scan'),
     _MenuItem('Settings', Icons.settings_outlined, '/menu/settings'),
@@ -126,6 +127,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         '/menu/doubt' => 'ask_doubt',
         '/menu/wishlist' => 'wishlist',
         '/menu/omr' => 'omr',
+        '/teacher-chat' => 'helpdesk',
         '/menu/helpdesk' => 'helpdesk',
         '/menu/scan' => 'scan',
         '/menu/settings' => 'settings',
@@ -180,8 +182,13 @@ class _SideMenuState extends ConsumerState<SideMenu> {
       '/menu/upload-advanced',
       '/menu/video-library-setup',
       '/menu/upload',
+      '/menu/videos',
       '/menus',
       '/lms/content-library',
+      '/lms/assignments',
+    };
+    const teacherHiddenPaths = {
+      '/menu/videos',
     };
 
     bool menuAllowed(_MenuItem item) {
@@ -189,6 +196,8 @@ class _SideMenuState extends ConsumerState<SideMenu> {
         return isAdmin(session.role) || session.role == 'TEACHER';
       }
       if (isAdmin(session.role) && adminHiddenPaths.contains(item.path)) return false;
+      if (item.path == '/teacher-chat') return session.role == 'TEACHER' || session.role == 'STUDENT';
+      if (session.role == 'TEACHER' && teacherHiddenPaths.contains(item.path)) return false;
       final key = keyFor(item.path);
       if (!forRole(key)) return false;
       // Admins see the full FAIRYLAND menu; rights table is for teachers/students.
@@ -209,6 +218,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
             _MenuItem('Assignments', Icons.assignment_turned_in_outlined, '/coaching/assignments'),
             _MenuItem('Tests', Icons.fact_check_outlined, '/tests'),
             _MenuItem('Live Classes', Icons.videocam_outlined, '/home?tab=classes'),
+            _MenuItem('Teacher chat', Icons.chat_outlined, '/teacher-chat'),
             _MenuItem('Profile', Icons.person_outline, '/profile'),
           ]
         : <_MenuItem>[
@@ -277,18 +287,18 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                 title: Text(session.fullName ?? 'Fairyland', style: drawerTheme),
                 subtitle: Text(roleLabel(session.role), style: drawerSub),
               ),
-            if (isAdmin(session.role) || session.role == 'TEACHER')
+            if (session.role == 'TEACHER')
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                 child: SidebarNavTile(
                   icon: Icons.library_books_outlined,
-                  label: isAdmin(session.role) ? 'All courses' : 'My courses',
+                  label: 'My courses',
                   iconOnly: collapsed,
                   selected: location.startsWith('/coaching/courses'),
                   onTap: () => _go(context, '/coaching/courses'),
                 ),
               ),
-            if (isAdmin(session.role) || session.role == 'TEACHER')
+            if (session.role == 'TEACHER')
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                 child: SidebarNavTile(
@@ -299,7 +309,7 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                   onTap: () => _go(context, '/coaching/manage-subjects'),
                 ),
               ),
-            if (showHrmStaff)
+            if (session.role == 'TEACHER')
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                 child: SidebarNavTile(
@@ -308,17 +318,6 @@ class _SideMenuState extends ConsumerState<SideMenu> {
                   iconOnly: collapsed,
                   selected: location.startsWith('/hrm') && !location.startsWith('/hrm/manage'),
                   onTap: () => _go(context, '/hrm/attendance'),
-                ),
-              ),
-            if (showHrmAdmin)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                child: SidebarNavTile(
-                  icon: Icons.admin_panel_settings_outlined,
-                  label: 'HRM admin',
-                  iconOnly: collapsed,
-                  selected: location.startsWith('/hrm/manage'),
-                  onTap: () => _go(context, '/hrm/manage'),
                 ),
               ),
             if (visible.isNotEmpty && session.role == 'STUDENT')
@@ -757,7 +756,7 @@ class _CoachingMenu extends ConsumerWidget {
               onTap: () => _go(context, '/coaching/courses'),
             ),
           ),
-        if (showBatchManagement && !isAdmin(ref.watch(sessionProvider).role))
+        if (showBatchManagement)
           Padding(
             padding: const EdgeInsets.only(left: 22, right: 6),
             child: SidebarNavTile(
@@ -765,8 +764,8 @@ class _CoachingMenu extends ConsumerWidget {
               label: 'Subjects',
               dense: true,
               nested: true,
-              selected: currentPath.startsWith('/coaching/courses') || currentPath.startsWith('/content'),
-              onTap: () => _go(context, '/coaching/courses'),
+              selected: currentPath.startsWith('/coaching/manage-subjects'),
+              onTap: () => _go(context, '/coaching/manage-subjects'),
             ),
           ),
         if (showBatchManagement) ..._assignmentMenuTiles(context, ref, currentPath),
@@ -818,14 +817,7 @@ class _CoachingMenu extends ConsumerWidget {
 List<Widget> _assignmentMenuTiles(BuildContext context, WidgetRef ref, String currentPath) {
   final role = ref.watch(sessionProvider).role;
   final items = <({String label, IconData icon, String path})>[];
-  if (isAdmin(role)) {
-    items.addAll(const [
-      (label: 'All Assignments', icon: Icons.assignment_outlined, path: '/coaching/assignments'),
-      (label: 'Create Assignment', icon: Icons.note_add_outlined, path: '/coaching/assignments/new'),
-      (label: 'Submissions', icon: Icons.inbox_outlined, path: '/coaching/assignments?view=submissions'),
-      (label: 'Results', icon: Icons.grading_outlined, path: '/coaching/assignments?view=results'),
-    ]);
-  } else if (role == 'TEACHER') {
+  if (role == 'TEACHER') {
     items.add(const (label: 'Create Assignment', icon: Icons.note_add_outlined, path: '/coaching/assignments/new'));
   } else if (role == 'STUDENT') {
     items.addAll(const [

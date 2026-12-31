@@ -91,7 +91,7 @@ public class EventListeners {
       key = "class.scheduled"))
   public void classScheduled(String payload) throws Exception {
     ClassNoticeEvent event = objectMapper.readValue(payload, ClassNoticeEvent.class);
-    notices.notifyMany(event.recipientIds(), "CLASS", event.classId().toString(), "Class scheduled", event.courseTitle() + ": " + event.title() + " starts " + WHEN.format(event.startAt()) + ".");
+    notices.notifyMany(event.recipientIds(), "CLASS", event.classId().toString(), "Live class scheduled", classBody(event, null));
   }
 
   @RabbitListener(bindings = @QueueBinding(
@@ -100,7 +100,7 @@ public class EventListeners {
       key = "class.reminder"))
   public void classReminder(String payload) throws Exception {
     ClassNoticeEvent event = objectMapper.readValue(payload, ClassNoticeEvent.class);
-    notices.notifyMany(event.recipientIds(), "CLASS_REMINDER", event.classId().toString(), "Class starting soon", event.courseTitle() + ": " + event.title() + " starts " + WHEN.format(event.startAt()) + ".");
+    notices.notifyMany(event.recipientIds(), "CLASS_REMINDER", event.classId().toString(), "Live class starting soon", classBody(event, "Your live class starts soon."));
   }
 
   @RabbitListener(bindings = @QueueBinding(
@@ -113,9 +113,8 @@ public class EventListeners {
         event.recipientIds(),
         "CLASS_LIVE",
         event.classId().toString(),
-        "Your live class has started",
-        "Fairyland Education Group · LIVE. " + event.courseTitle() + ": " + event.title()
-            + " is live now. Open Live Classes and tap Join Live Class. Your teacher is waiting.");
+        "Live class started",
+        classBody(event, "Your live class is live now. Open Live Classes and tap Join."));
   }
 
   @RabbitListener(bindings = @QueueBinding(
@@ -129,7 +128,43 @@ public class EventListeners {
         "CLASS",
         event.classId().toString(),
         "Live class cancelled",
-        event.courseTitle() + ": " + event.title() + " was cancelled.");
+        classBody(event, "This live class was cancelled."));
+  }
+
+  private static String classBody(ClassNoticeEvent event, String lead) {
+    boolean detailed = event.endAt() != null
+        || (event.teacherName() != null && !event.teacherName().isBlank())
+        || (event.chapterTitle() != null && !event.chapterTitle().isBlank());
+    if (!detailed) {
+      String course = event.courseTitle() == null ? "Class" : event.courseTitle();
+      String title = event.title() == null ? "Live class" : event.title();
+      String start = event.startAt() == null ? "" : " starts " + WHEN.format(event.startAt());
+      String prefix = lead == null || lead.isBlank() ? "" : lead + " ";
+      return prefix + course + ": " + title + start + ".";
+    }
+    StringBuilder body = new StringBuilder();
+    if (lead != null && !lead.isBlank()) {
+      body.append(lead).append('\n');
+    }
+    appendDetail(body, "Course", event.courseTitle());
+    appendDetail(body, "Subject", event.subjectTitle());
+    String chapter = event.chapterTitle() == null || event.chapterTitle().isBlank() ? event.title() : event.chapterTitle();
+    appendDetail(body, "Chapter", chapter);
+    appendDetail(body, "Teacher", event.teacherName());
+    if (event.startAt() != null) {
+      appendDetail(body, "Starts", WHEN.format(event.startAt()));
+    }
+    if (event.endAt() != null) {
+      appendDetail(body, "Ends", WHEN.format(event.endAt()));
+    }
+    return body.toString().trim();
+  }
+
+  private static void appendDetail(StringBuilder body, String label, String value) {
+    if (value == null || value.isBlank()) {
+      return;
+    }
+    body.append(label).append(": ").append(value.trim()).append('\n');
   }
 
   @RabbitListener(bindings = @QueueBinding(

@@ -15,7 +15,6 @@ class SubjectManagementPage extends ConsumerStatefulWidget {
 }
 
 class _SubjectManagementPageState extends ConsumerState<SubjectManagementPage> {
-  final search = TextEditingController();
   List<Map<String, dynamic>> subjects = [];
   bool loading = true;
   String? error;
@@ -24,12 +23,6 @@ class _SubjectManagementPageState extends ConsumerState<SubjectManagementPage> {
   void initState() {
     super.initState();
     load();
-  }
-
-  @override
-  void dispose() {
-    search.dispose();
-    super.dispose();
   }
 
   Future<void> load() async {
@@ -51,24 +44,6 @@ class _SubjectManagementPageState extends ConsumerState<SubjectManagementPage> {
         loading = false;
       });
     }
-  }
-
-  List<Map<String, dynamic>> get filtered {
-    final q = search.text.trim().toLowerCase();
-    if (q.isEmpty) return subjects;
-    return subjects.where((row) {
-      final hay = [row['title'], row['courseTitle'], row['code']].whereType<String>().join(' ').toLowerCase();
-      return hay.contains(q);
-    }).toList();
-  }
-
-  Map<String, List<Map<String, dynamic>>> get grouped {
-    final groups = <String, List<Map<String, dynamic>>>{};
-    for (final row in filtered) {
-      final course = row['courseTitle']?.toString() ?? 'Course';
-      groups.putIfAbsent(course, () => []).add(row);
-    }
-    return groups;
   }
 
   @override
@@ -123,102 +98,44 @@ class _SubjectManagementPageState extends ConsumerState<SubjectManagementPage> {
                         style: const TextStyle(color: Color(0xFF64748B)),
                       ),
                       const SizedBox(height: 16),
-                      AppTextField(
-                        label: 'Search subject or course',
-                        hintText: 'Search subject or course...',
-                        controller: search,
-                        prefixIconData: Icons.search,
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 16),
-                      if (grouped.isEmpty)
+                      if (subjects.isEmpty)
                         const EmptyView(title: 'No subjects yet', detail: 'Create a subject under a course to get started.')
                       else
-                        for (final entry in grouped.entries) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8, bottom: 8),
-                            child: Text(entry.key, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-                          ),
-                          for (final subject in entry.value) _subjectCard(context, subject, admin),
-                        ],
+                        CoachRecordTable(
+                          rows: subjects,
+                          minWidth: 900,
+                          empty: 'No subjects match these filters',
+                          onRowTap: (subject) async {
+                            await context.push('/coaching/manage-subjects/${subject['id']}');
+                            if (mounted) await load();
+                          },
+                          valueFor: (subject, field) {
+                            switch (field) {
+                              case 'title':
+                                return subject['title']?.toString() ?? '';
+                              case 'course':
+                                return subject['courseTitle']?.toString() ?? '';
+                              case 'code':
+                                return subject['code']?.toString() ?? '';
+                              case 'chapters':
+                                return '${subject['chapterCount'] ?? 0}';
+                              case 'status':
+                                return subject['active'] != false ? 'Active' : 'Inactive';
+                              default:
+                                return '';
+                            }
+                          },
+                          columns: const [
+                            CoachTableColumn(label: 'Subject', field: 'title', flex: 3),
+                            CoachTableColumn(label: 'Course', field: 'course', flex: 3),
+                            CoachTableColumn(label: 'Code', field: 'code', flex: 2),
+                            CoachTableColumn(label: 'Chapters', field: 'chapters', flex: 1),
+                            CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+                          ],
+                        ),
                     ],
                   ),
                 ),
-    );
-  }
-
-  Widget _subjectCard(BuildContext context, Map<String, dynamic> subject, bool admin) {
-    final imageUrl = subject['imageUrl']?.toString();
-    final active = subject['active'] != false;
-    final chapters = subject['chapterCount'] ?? 0;
-    final code = subject['code']?.toString();
-    final subtitle = [
-      if (code != null && code.isNotEmpty) code,
-      '$chapters Chapters',
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () async {
-            await context.push('/coaching/manage-subjects/${subject['id']}');
-            if (mounted) await load();
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    width: 56,
-                    height: 56,
-                    child: imageUrl != null && imageUrl.isNotEmpty
-                        ? Image.network(imageUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _placeholder())
-                        : _placeholder(),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(subject['title']?.toString() ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                      const SizedBox(height: 4),
-                      Text(subtitle, style: const TextStyle(color: Color(0xFF64748B))),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: active ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    active ? 'Active' : 'Inactive',
-                    style: TextStyle(
-                      color: active ? const Color(0xFF15803D) : const Color(0xFF64748B),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (admin) const Icon(Icons.chevron_right, color: Color(0xFF94A3B8)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _placeholder() {
-    return Container(
-      color: const Color(0xFFEFF6FF),
-      child: const Icon(Icons.menu_book_outlined, color: Color(0xFF2563EB)),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,10 +7,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../api.dart';
 import '../../format.dart';
+import '../../live_class_clock.dart';
 import '../../session.dart';
+import '../../widgets/live_now_dot.dart';
 import 'school_dashboard_widgets.dart';
 import 'school_enterprise_charts.dart';
-import 'school_theme.dart';
 
 /// Coaching platform admin home — matches the admin dashboard mockup.
 class CoachingAdminDashboard extends ConsumerStatefulWidget {
@@ -27,11 +29,21 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
   List<Map<String, dynamic>> students = [];
   bool loading = true;
   String? error;
+  Timer? _clock;
 
   @override
   void initState() {
     super.initState();
     load();
+    _clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -68,21 +80,13 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
 
     final classRows = <Map<String, dynamic>>[];
     try {
-      for (final course in courseList.take(8)) {
-        final id = course['id']?.toString();
-        if (id == null) continue;
-        final detail = await api.course(id);
-        final subs = (detail['subjects'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        for (final sub in subs.take(6)) {
-          final subId = sub['id']?.toString();
-          if (subId == null) continue;
-          final classes = await api.classes(subId);
-          for (final c in classes) {
-            classRows.add({
-              ...Map<String, dynamic>.from(c as Map),
-              'courseTitle': detail['title'],
-              'subjectTitle': sub['title'],
-            });
+      final hub = await api.liveClassHub();
+      for (final key in ['live', 'upcoming', 'completed', 'cancelled']) {
+        for (final item in hub[key] as List? ?? []) {
+          if (item is Map) {
+            final row = Map<String, dynamic>.from(item);
+            row['subjectTitle'] ??= row['subjectName'];
+            classRows.add(row);
           }
         }
       }
@@ -116,6 +120,7 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
     final teacherTotal = (counts['teachers'] as num?)?.toInt() ?? 0;
     final courseTotal = courses.length;
     final liveToday = _liveTodayCount(liveClasses);
+    final liveNow = liveClasses.where(liveClassIsLiveNow).length;
 
     return RefreshIndicator(
       onRefresh: load,
@@ -136,7 +141,7 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
             Text(error!, style: const TextStyle(color: Colors.red)),
           ],
           const SizedBox(height: 20),
-          _kpiRow(context, studentTotal, teacherTotal, courseTotal, liveToday),
+          _kpiRow(context, studentTotal, teacherTotal, courseTotal, liveToday, liveNow),
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, c) {
@@ -204,19 +209,26 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     return rows.where((r) {
-      final start = DateTime.tryParse(r['startAt']?.toString() ?? '');
+      final start = parseLiveInstant(r['startAt']);
       if (start == null) return false;
       final d = DateTime(start.year, start.month, start.day);
       return d == today;
     }).length;
   }
 
-  Widget _kpiRow(BuildContext context, int students, int teachers, int courseCount, int liveToday) {
+  Widget _kpiRow(BuildContext context, int students, int teachers, int courseCount, int liveToday, int liveNow) {
     final cards = [
       _KpiCard(icon: Icons.groups_outlined, label: 'Total Students', value: _fmt(students), trend: '+12%', color: const Color(0xFF3B82F6)),
       _KpiCard(icon: Icons.person_outline, label: 'Total Teachers', value: _fmt(teachers), trend: '+8%', color: const Color(0xFF22C55E)),
       _KpiCard(icon: Icons.menu_book_outlined, label: 'Total Courses', value: '$courseCount', trend: '+5%', color: const Color(0xFF8B5CF6)),
-      _KpiCard(icon: Icons.videocam_outlined, label: 'Live Classes Today', value: '$liveToday', trend: '+33%', color: const Color(0xFFF97316)),
+      _KpiCard(
+        icon: Icons.videocam_outlined,
+        label: liveNow > 0 ? 'Live class now' : 'Live Classes Today',
+        value: liveNow > 0 ? 'Live' : '$liveToday',
+        trend: '+33%',
+        color: const Color(0xFFF97316),
+        liveNow: liveNow > 0,
+      ),
     ];
     return ResponsiveTileGrid(
       columnsForWidth: (w) => w > 1000 ? 4 : (w > 600 ? 2 : 1),
@@ -329,7 +341,6 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
   }
 
   Widget _recentActivitiesCard(BuildContext context, List<Map<String, dynamic>> notes, List<Map<String, dynamic>> classes) {
-    final manage = SchoolTheme.managePrefix;
     final items = <_Activity>[];
     for (final n in notes.take(3)) {
       items.add(_Activity(
@@ -337,7 +348,7 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
         n['title']?.toString() ?? 'Announcement',
         'New message',
         const Color(0xFFEC4899),
-        route: '$manage/notifications',
+        route: '/admin/broadcast',
       ));
     }
     for (final c in classes.take(3)) {
@@ -351,10 +362,10 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
     }
     if (items.isEmpty) {
       items.addAll([
-        _Activity(Icons.person_add_alt_1_outlined, 'New student registered', '2 min ago', const Color(0xFF3B82F6), route: '$manage/students'),
-        _Activity(Icons.badge_outlined, 'Teacher joined', '15 min ago', const Color(0xFF22C55E), route: '$manage/teachers'),
+        _Activity(Icons.person_add_alt_1_outlined, 'New student registered', '2 min ago', const Color(0xFF3B82F6), route: '/coaching/students'),
+        _Activity(Icons.badge_outlined, 'Teacher joined', '15 min ago', const Color(0xFF22C55E), route: '/coaching/teachers'),
         _Activity(Icons.assignment_outlined, 'New assignment submitted', '1 hour ago', const Color(0xFF8B5CF6), route: '/tests'),
-        _Activity(Icons.payments_outlined, 'Payment received', '2 hours ago', const Color(0xFF14B8A6), route: '$manage/finance'),
+        _Activity(Icons.payments_outlined, 'Payment received', '2 hours ago', const Color(0xFF14B8A6), route: '/payments'),
       ]);
     }
     return SchoolDashCard(
@@ -402,7 +413,13 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
   }
 
   Widget _recentLiveClassesCard(BuildContext context, List<Map<String, dynamic>> rows) {
-    final today = rows.take(5).toList();
+    final ranked = [...rows]..sort((a, b) {
+        final aLive = liveClassIsLiveNow(a);
+        final bLive = liveClassIsLiveNow(b);
+        if (aLive != bLive) return aLive ? -1 : 1;
+        return (a['startAt'] ?? '').toString().compareTo((b['startAt'] ?? '').toString());
+      });
+    final today = ranked.where((row) => liveClassIsLiveNow(row) || liveClassIsUpcoming(row)).take(5).toList();
     return SchoolDashCard(
       title: 'Recent Live Classes',
       child: Column(
@@ -441,7 +458,7 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
   }
 
   String _timeLabel(dynamic iso) {
-    final d = DateTime.tryParse(iso?.toString() ?? '');
+    final d = parseLiveInstant(iso);
     if (d == null) return '—';
     final h = d.hour > 12 ? d.hour - 12 : (d.hour == 0 ? 12 : d.hour);
     final ap = d.hour >= 12 ? 'PM' : 'AM';
@@ -449,21 +466,13 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
   }
 
   Widget _statusChip(Map<String, dynamic> row) {
-    final start = DateTime.tryParse(row['startAt']?.toString() ?? '');
-    final end = DateTime.tryParse(row['endAt']?.toString() ?? '');
-    final now = DateTime.now();
-    String label = 'Upcoming';
-    Color bg = const Color(0xFFE0E7FF);
-    Color fg = const Color(0xFF4338CA);
-    if (start != null && end != null && now.isAfter(start) && now.isBefore(end)) {
-      label = 'Live';
-      bg = const Color(0xFFFEE2E2);
-      fg = const Color(0xFFDC2626);
+    if (liveClassIsLiveNow(row)) {
+      return const LiveNowBadge(label: 'Live');
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
-      child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+      decoration: BoxDecoration(color: const Color(0xFFE0E7FF), borderRadius: BorderRadius.circular(20)),
+      child: const Text('Upcoming', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF4338CA))),
     );
   }
 
@@ -523,20 +532,20 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
 
   Widget _quickActionsCard(BuildContext context) {
     final actions = [
-      _QuickAction('Add Student', Icons.person_add_alt_1_outlined, const Color(0xFF3B82F6), () => context.push('/school/admission')),
-      _QuickAction('Add Teacher', Icons.person_add_outlined, const Color(0xFF22C55E), () => context.push('${SchoolTheme.managePrefix}/teachers?action=add')),
+      _QuickAction('Add Student', Icons.person_add_alt_1_outlined, const Color(0xFF3B82F6), () => context.push('/coaching/students')),
+      _QuickAction('Add Teacher', Icons.person_add_outlined, const Color(0xFF22C55E), () => context.push('/coaching/teachers?action=add')),
       _QuickAction('Create Course', Icons.add_box_outlined, const Color(0xFF8B5CF6), () => context.push('/course-wizard')),
       _QuickAction('Coaching hub', Icons.admin_panel_settings_outlined, const Color(0xFF2563EB), () => context.push('/coaching/manage')),
       _QuickAction('Create batch', Icons.groups_3_outlined, const Color(0xFF0D9488), () => context.push('/coaching/batches')),
       _QuickAction('Schedule Class', Icons.event_outlined, const Color(0xFFF97316), () => context.push('/admin/schedule-class')),
       _QuickAction('Send Message', Icons.send_outlined, const Color(0xFFEC4899), () => context.push('/admin/broadcast')),
-      _QuickAction('Generate Report', Icons.assessment_outlined, const Color(0xFF14B8A6), () => context.push('${SchoolTheme.managePrefix}/modules')),
+      _QuickAction('Generate Report', Icons.assessment_outlined, const Color(0xFF14B8A6), () => context.push('/payments')),
     ];
     return SchoolDashCard(
       title: 'Quick Actions',
       child: ResponsiveTileGrid(
-        spacing: 10,
-        columnsForWidth: (w) => w > 520 ? 2 : 1,
+        spacing: 8,
+        columnsForWidth: (w) => w >= 240 ? 2 : 1,
         children: [
           for (final a in actions)
             Material(
@@ -546,13 +555,19 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
                 borderRadius: BorderRadius.circular(12),
                 onTap: a.onTap,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                  child: Row(
                     children: [
-                      Icon(a.icon, color: a.color, size: 28),
-                      const SizedBox(height: 8),
-                      Text(a.label, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: a.color.withValues(alpha: 0.95))),
+                      Icon(a.icon, color: a.color, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          a.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: a.color.withValues(alpha: 0.95)),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -662,16 +677,34 @@ class _CoachingAdminDashboardState extends ConsumerState<CoachingAdminDashboard>
 }
 
 class _KpiCard extends StatelessWidget {
-  const _KpiCard({required this.icon, required this.label, required this.value, required this.trend, required this.color});
+  const _KpiCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.trend,
+    required this.color,
+    this.liveNow = false,
+  });
   final IconData icon;
   final String label;
   final String value;
   final String trend;
   final Color color;
+  final bool liveNow;
 
   @override
   Widget build(BuildContext context) {
-    return DashboardStatCard(icon: icon, label: label, value: value, subtitle: '$trend vs last week', color: color);
+    return Stack(
+      children: [
+        DashboardStatCard(icon: icon, label: label, value: value, subtitle: '$trend vs last week', color: color),
+        if (liveNow)
+          const Positioned(
+            top: 10,
+            right: 10,
+            child: LiveNowDot(size: 10),
+          ),
+      ],
+    );
   }
 }
 

@@ -115,12 +115,15 @@ class _SupportInboxState extends ConsumerState<_SupportInbox> {
       );
     }
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        backgroundColor: _green,
-        foregroundColor: Colors.white,
-        title: Text(student ? 'Chats' : 'Student chats'),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          backgroundColor: _green,
+          foregroundColor: Colors.white,
+          title: Text(student ? 'Chats' : 'Student chats'),
+        ),
       ),
       body: body,
     );
@@ -201,17 +204,20 @@ class _SupportChatPageState extends ConsumerState<SupportChatPage> {
     final me = ref.watch(sessionProvider).userId;
     return Scaffold(
       backgroundColor: _paper,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        backgroundColor: _green,
-        foregroundColor: Colors.white,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.title),
-            Text(widget.direct ? 'Direct chat' : 'We usually reply in a few minutes', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal)),
-          ],
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          backgroundColor: _green,
+          foregroundColor: Colors.white,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.title),
+              Text(widget.direct ? 'Direct chat' : 'We usually reply in a few minutes', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal)),
+            ],
+          ),
         ),
       ),
       body: Column(

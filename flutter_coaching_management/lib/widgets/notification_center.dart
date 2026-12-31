@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,7 +20,8 @@ class NoticeItem {
         read = raw['read'] == true,
         type = (raw['type'] ?? raw['audience'] ?? 'NOTICE').toString().toUpperCase(),
         createdAt = raw['createdAt'],
-        author = raw['createdByName']?.toString() ?? '';
+        author = raw['createdByName']?.toString() ?? '',
+        referenceId = raw['referenceId']?.toString() ?? '';
 
   final String id;
   final String title;
@@ -28,10 +31,11 @@ class NoticeItem {
   final dynamic createdAt;
   final String author;
   final String kind;
+  final String referenceId;
 
   bool get isAnnouncement => kind == 'ANNOUNCEMENT' || type == 'ANNOUNCEMENT';
   bool get isTask {
-    const tasks = {'VIDEO', 'CLASS', 'LEAVE', 'REQUEST', 'ACCESS', 'ASSIGNMENT', 'QUIZ', 'PAYMENT'};
+    const tasks = {'VIDEO', 'CLASS', 'CLASS_REMINDER', 'CLASS_LIVE', 'LEAVE', 'REQUEST', 'ACCESS', 'ASSIGNMENT', 'QUIZ', 'PAYMENT'};
     return tasks.contains(type);
   }
 
@@ -58,6 +62,8 @@ class NoticeItem {
       case 'VIDEO':
         return 'Videos';
       case 'CLASS':
+      case 'CLASS_REMINDER':
+      case 'CLASS_LIVE':
         return 'Classes';
       case 'LEAVE':
         return 'Leave';
@@ -95,7 +101,7 @@ class NoticeItem {
 
   bool get showReply => type == 'CHAT' || type == 'COMMENT' || title.toLowerCase().contains('mention');
 
-  bool get showOpen => type == 'VIDEO' || type == 'CLASS' || type == 'QUIZ';
+  bool get showOpen => type == 'VIDEO' || type == 'CLASS' || type == 'CLASS_REMINDER' || type == 'CLASS_LIVE' || type == 'QUIZ';
 
   static const _actionVerbs = [
     'edited',
@@ -115,6 +121,8 @@ class NoticeItem {
       case 'VIDEO':
         return 'Video library';
       case 'CLASS':
+      case 'CLASS_REMINDER':
+      case 'CLASS_LIVE':
         return 'Class';
       case 'PAYMENT':
         return 'Accounts';
@@ -174,11 +182,19 @@ class NotificationBellButton extends ConsumerStatefulWidget {
 
 class _NotificationBellButtonState extends ConsumerState<NotificationBellButton> {
   int unread = 0;
+  Timer? _badgeClock;
 
   @override
   void initState() {
     super.initState();
     _refreshBadge();
+    _badgeClock = Timer.periodic(const Duration(seconds: 5), (_) => _refreshBadge());
+  }
+
+  @override
+  void dispose() {
+    _badgeClock?.cancel();
+    super.dispose();
   }
 
   Future<void> _refreshBadge() async {
@@ -498,6 +514,13 @@ class _DropdownNoticeTile extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (item.body.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      item.body,
+                      style: const TextStyle(color: AppColors.label, fontSize: 13, height: 1.35),
+                    ),
+                  ],
                   const SizedBox(height: 4),
                   Text(
                     '${formatRelative(item.createdAt)} • ${item.sourceLabel}',
@@ -973,6 +996,8 @@ void _routeFor(BuildContext context, NoticeItem item, {VoidCallback? onOpenVideo
       }
       return;
     case 'CLASS':
+    case 'CLASS_REMINDER':
+    case 'CLASS_LIVE':
       context.go('/home?tab=classes');
       return;
     case 'LEAVE':
@@ -983,6 +1008,13 @@ void _routeFor(BuildContext context, NoticeItem item, {VoidCallback? onOpenVideo
       return;
     case 'QUIZ':
       context.go('/tests');
+      return;
+    case 'CHAT':
+      if (item.referenceId.isNotEmpty) {
+        context.push('/teacher-chat/thread', extra: {'userId': item.referenceId, 'name': 'Chat'});
+      } else {
+        context.go('/teacher-chat');
+      }
       return;
     default:
       return;

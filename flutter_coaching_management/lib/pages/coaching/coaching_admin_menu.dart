@@ -48,7 +48,7 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
   ),
   CoachingAdminMenuEntry(
     title: 'Teacher Management',
-    subtitle: 'Teacher profiles and subject assignments',
+    subtitle: 'Onboard teachers and set their portal login',
     route: '/coaching/teachers',
     icon: Icons.groups_outlined,
   ),
@@ -77,31 +77,7 @@ const coachingAdminMenuEntries = <CoachingAdminMenuEntry>[
     icon: Icons.videocam_outlined,
   ),
   CoachingAdminMenuEntry(
-    title: 'All Assignments',
-    subtitle: 'View all assignments',
-    route: '/coaching/assignments',
-    icon: Icons.assignment_outlined,
-  ),
-  CoachingAdminMenuEntry(
-    title: 'Create Assignment',
-    subtitle: 'Create and assign to course, subject and teacher',
-    route: '/coaching/assignments/new',
-    icon: Icons.note_add_outlined,
-  ),
-  CoachingAdminMenuEntry(
-    title: 'Submissions',
-    subtitle: 'Check student submission status',
-    route: '/coaching/assignments?view=submissions',
-    icon: Icons.inbox_outlined,
-  ),
-  CoachingAdminMenuEntry(
-    title: 'Results',
-    subtitle: 'View marks and teacher feedback',
-    route: '/coaching/assignments?view=results',
-    icon: Icons.grading_outlined,
-  ),
-  CoachingAdminMenuEntry(
-    title: 'Tests & Assignments',
+    title: 'Tests',
     subtitle: 'Create tests and assign to courses or subjects',
     route: '/tests',
     icon: Icons.fact_check_outlined,

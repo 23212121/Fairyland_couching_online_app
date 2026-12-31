@@ -19,6 +19,14 @@ public interface LiveClassRepository extends JpaRepository<LiveClass, UUID> {
 
   @Query("""
       SELECT c FROM LiveClass c
+      WHERE (c.status IS NULL OR UPPER(c.status) = 'SCHEDULED')
+        AND c.startAt <= :now
+        AND c.endAt > :now
+      """)
+  List<LiveClass> findDueToAutoStart(@Param("now") Instant now);
+
+  @Query("""
+      SELECT c FROM LiveClass c
       WHERE c.teacherId = :teacherId
         AND (c.status IS NULL OR UPPER(c.status) NOT IN ('CANCELLED', 'ENDED'))
         AND c.startAt < :endAt

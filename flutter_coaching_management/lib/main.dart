@@ -39,7 +39,6 @@ import 'pages/coaching/coaching_content_library_page.dart';
 import 'pages/coaching/coaching_manage_hub_page.dart';
 import 'pages/coaching/subject_form_page.dart';
 import 'pages/coaching/subject_management_page.dart';
-import 'pages/school/classes/class_teachers_roster_page.dart';
 import 'pages/school/classes/classes_students_page.dart';
 import 'pages/school/classes/classes_subjects_page.dart';
 import 'pages/school/classes/coaching_batches_page.dart';
@@ -48,6 +47,7 @@ import 'pages/school/school_events_page.dart';
 import 'pages/school/teacher_attendance_clock_page.dart';
 import 'pages/teacher_onboard_page.dart';
 import 'pages/support_chat_page.dart';
+import 'pages/teacher_student_chat_page.dart';
 import 'pages/subject_page.dart';
 import 'pages/take_test_page.dart';
 import 'pages/test_form_page.dart';
@@ -87,16 +87,30 @@ void main() {
 String _coachingHome(String? role, String? studentType) =>
     signedInHomePath(role, studentType, _coachingPortal);
 
+String _withQuery(String path, Uri uri) => uri.hasQuery ? '$path?${uri.query}' : path;
+
 String? _mapLegacySchoolRoute(String location, Uri uri) {
+  if (location == '/school/admission' || location == '/school/manage/admission' || location == '/school/manage/students' || location == '/school/manage/admissions') {
+    return '/coaching/students';
+  }
+  if (location == '/school/manage/teachers' || location == '/school/manage/onboard' || location.startsWith('/school/manage/teachers')) {
+    return _withQuery('/coaching/teachers', uri);
+  }
+  if (location == '/school/manage/dashboard') return '/home';
+  if (location == '/school/manage/homework') return '/homework';
+  if (location == '/school/manage/events') return '/events';
+  if (location == '/school/manage/finance') return '/payments';
+  if (location == '/school/manage/notifications') return '/admin/broadcast';
+  if (location == '/school/manage/modules' || location == '/school/manage/classes/reports') return '/payments';
   if (!location.startsWith('/school/manage/classes')) return null;
   if (location.contains('/subjects')) {
-    return uri.hasQuery ? '/coaching/subjects?${uri.query}' : '/coaching/subjects';
+    return _withQuery('/coaching/subjects', uri);
   }
   if (location.contains('/students')) {
-    return uri.hasQuery ? '/coaching/students?${uri.query}' : '/coaching/students';
+    return _withQuery('/coaching/students', uri);
   }
   if (location.contains('/teachers')) {
-    return uri.hasQuery ? '/coaching/teachers?${uri.query}' : '/coaching/teachers';
+    return _withQuery('/coaching/teachers', uri);
   }
   if (location.contains('/sections')) {
     final sectionId = uri.queryParameters['sectionId'];
@@ -208,7 +222,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(path: '/coaching/content-library', builder: (_, __) => const CoachingContentLibraryPage()),
           GoRoute(path: '/coaching/students', builder: (_, __) => const ClassesStudentsPage()),
-          GoRoute(path: '/coaching/teachers', builder: (_, __) => const ClassTeachersRosterPage()),
+          GoRoute(path: '/coaching/teachers', builder: (_, __) => const TeacherOnboardPage()),
           GoRoute(
             path: '/coaching/assignments',
             builder: (_, state) => CoachingAssignmentsPage(view: state.uri.queryParameters['view']),
@@ -279,6 +293,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/menu/doubt', builder: (_, __) => const AskDoubtPage()),
           GoRoute(path: '/menu/wishlist', builder: (_, __) => const WishlistPage()),
           GoRoute(path: '/menu/omr', builder: (_, __) => const DigitalOmrPage()),
+          GoRoute(path: '/teacher-chat', builder: (_, __) => const TeacherStudentChatPage()),
+          GoRoute(
+            path: '/teacher-chat/thread',
+            builder: (_, state) {
+              final extra = state.extra is Map ? Map<String, dynamic>.from(state.extra as Map) : <String, dynamic>{};
+              return TeacherStudentChatThreadPage(
+                withUserId: extra['userId']?.toString() ?? state.uri.queryParameters['with'] ?? '',
+                title: extra['name']?.toString() ?? 'Chat',
+              );
+            },
+          ),
           GoRoute(path: '/menu/helpdesk', builder: (_, __) => const HelpdeskPage()),
           GoRoute(
             path: '/menu/helpdesk/chat',

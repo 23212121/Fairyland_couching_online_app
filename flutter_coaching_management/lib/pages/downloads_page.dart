@@ -95,14 +95,17 @@ class _LocalPlayerPageState extends State<LocalPlayerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-          onPressed: () => Navigator.of(context).maybePop(),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          title: Text(widget.title),
         ),
-        title: Text(widget.title),
       ),
       body: error != null
           ? EmptyView(title: error!)

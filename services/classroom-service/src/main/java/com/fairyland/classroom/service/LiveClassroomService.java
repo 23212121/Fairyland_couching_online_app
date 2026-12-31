@@ -192,21 +192,42 @@ public class LiveClassroomService {
     if ("CANCELLED".equals(status) || "ENDED".equals(status)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "This class cannot be started");
     }
-    live.setStatus("LIVE");
-    live.setStartedAt(Instant.now());
-    classes.save(live);
-    List<UUID> recipients = noticeRecipients(live);
-    SubjectInfo subject = academic.subject(live.getSubjectId());
-    events.publish(
-        "class.started",
-        new ClassNoticeEvent(
-            live.getId(),
-            live.getCourseId(),
-            subject.courseTitle(),
-            live.getTitle(),
-            live.getStartAt(),
-            recipients));
+    String stored = blank(live.getStatus(), "").toUpperCase(Locale.ROOT);
+    if ("LIVE".equals(stored) || "PAUSED".equals(stored)) {
+      return card(user, live);
+    }
+    markStarted(live);
     return card(user, live);
+  }
+
+  @Transactional
+  public int autoStartDue() {
+    Instant now = Instant.now();
+    int started = 0;
+    for (LiveClass live : classes.findDueToAutoStart(now)) {
+      String stored = blank(live.getStatus(), "SCHEDULED").toUpperCase(Locale.ROOT);
+      if (!"SCHEDULED".equals(stored)) {
+        continue;
+      }
+      if (live.getStartAt() == null || live.getEndAt() == null) {
+        continue;
+      }
+      if (now.isBefore(live.getStartAt()) || !now.isBefore(live.getEndAt())) {
+        continue;
+      }
+      markStarted(live);
+      started++;
+    }
+    return started;
+  }
+
+  private void markStarted(LiveClass live) {
+    live.setStatus("LIVE");
+    if (live.getStartedAt() == null) {
+      live.setStartedAt(Instant.now());
+    }
+    classes.save(live);
+    events.publish("class.started", noticeEvent(live, noticeRecipients(live)));
   }
 
   @Transactional
@@ -251,16 +272,7 @@ public class LiveClassroomService {
     live.setStatus("CANCELLED");
     classes.save(live);
     List<UUID> recipients = noticeRecipients(live);
-    SubjectInfo subject = academic.subject(live.getSubjectId());
-    events.publish(
-        "class.cancelled",
-        new ClassNoticeEvent(
-            live.getId(),
-            live.getCourseId(),
-            subject.courseTitle(),
-            live.getTitle(),
-            live.getStartAt(),
-            recipients));
+    events.publish("class.cancelled", noticeEvent(live, recipients));
     return card(user, live);
   }
 
@@ -328,7 +340,7 @@ public class LiveClassroomService {
 
   public List<MessageView> myMessages(AuthenticatedUser user, UUID classId) {
     LiveClass live = requireClass(classId);
-    assertCanJoin(user, live);
+    assertCanReadMessages(user, live);
     if (user.role() == Role.STUDENT) {
       return messages.findByLiveClassIdAndStudentUserIdOrderByCreatedAtAsc(classId, user.id()).stream()
           .map(this::messageView)
@@ -336,6 +348,15 @@ public class LiveClassroomService {
     }
     requireHost(user, classId);
     return messages.findByLiveClassIdOrderByCreatedAtAsc(classId).stream().map(this::messageView).toList();
+  }
+
+  private void assertCanReadMessages(AuthenticatedUser user, LiveClass live) {
+    if (user.role().isAdmin() || user.id().equals(live.getTeacherId())) {
+      return;
+    }
+    if (!eligible(user, live)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, denyReason(user, live));
+    }
   }
 
   public List<MessageView> unanswered(AuthenticatedUser user, UUID classId) {
@@ -513,6 +534,38 @@ public class LiveClassroomService {
     return eligibleStudentIds(live);
   }
 
+  public ClassNoticeEvent noticeEvent(LiveClass live, List<UUID> recipients) {
+    String courseTitle = blankToNull(live.getClassName());
+    String subjectTitle = blankToNull(live.getSectionName());
+    try {
+      SubjectInfo subject = academic.subject(live.getSubjectId());
+      if (subject != null) {
+        if (courseTitle == null) {
+          courseTitle = subject.courseTitle();
+        }
+        if (subjectTitle == null) {
+          subjectTitle = subject.title();
+        }
+      }
+    } catch (RuntimeException ignored) {
+    }
+    return new ClassNoticeEvent(
+        live.getId(),
+        live.getCourseId(),
+        courseTitle,
+        live.getTitle(),
+        live.getStartAt(),
+        recipients,
+        live.getEndAt(),
+        teacherName(live.getTeacherId()),
+        blankToNull(live.getTitle()),
+        subjectTitle);
+  }
+
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
+  }
+
   private int recipientCount(LiveClass live) {
     return eligibleStudentIds(live).size();
   }
@@ -552,15 +605,24 @@ public class LiveClassroomService {
   }
 
   String effectiveStatus(LiveClass live) {
-    String stored = blank(live.getStatus(), "");
-    if (!stored.isBlank()) {
-      return stored.toUpperCase(Locale.ROOT);
+    String stored = blank(live.getStatus(), "").toUpperCase(Locale.ROOT);
+    if ("CANCELLED".equals(stored)) {
+      return "CANCELLED";
     }
-    Instant now = Instant.now();
-    if (now.isAfter(live.getEndAt())) {
+    if ("ENDED".equals(stored)) {
       return "ENDED";
     }
-    if (!now.isBefore(live.getStartAt())) {
+    Instant now = Instant.now();
+    if (live.getEndAt() != null && now.isAfter(live.getEndAt())) {
+      return "ENDED";
+    }
+    if ("LIVE".equals(stored) || "PAUSED".equals(stored)) {
+      return stored;
+    }
+    if (live.getStartAt() != null
+        && live.getEndAt() != null
+        && !now.isBefore(live.getStartAt())
+        && !now.isAfter(live.getEndAt())) {
       return "LIVE";
     }
     return "SCHEDULED";

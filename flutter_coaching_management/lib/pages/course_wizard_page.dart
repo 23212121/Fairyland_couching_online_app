@@ -191,13 +191,16 @@ class _CourseWizardPageState extends ConsumerState<CourseWizardPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _pageBg,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        backgroundColor: Colors.white,
-        foregroundColor: _ink,
-        elevation: 0,
-        title: Text(widget.existing == null ? 'Add New Course' : 'Edit Course', style: const TextStyle(fontWeight: FontWeight.w700)),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          backgroundColor: Colors.white,
+          foregroundColor: _ink,
+          elevation: 0,
+          title: Text(widget.existing == null ? 'Add New Course' : 'Edit Course', style: const TextStyle(fontWeight: FontWeight.w700)),
+        ),
       ),
       body: Column(
         children: [

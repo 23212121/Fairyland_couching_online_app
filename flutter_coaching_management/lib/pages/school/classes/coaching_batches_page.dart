@@ -78,7 +78,7 @@ class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with 
   Future<void> _createBatch() async {
     if (catalogClasses.isEmpty) {
       showMessage(context, 'Create a program/class first (e.g. NEET 2026).');
-      context.push('/school/manage/classes/manage');
+      context.push('/coaching/manage');
       return;
     }
     final saved = await showDialog<Map<String, dynamic>>(
@@ -101,7 +101,9 @@ class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with 
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: SchoolTheme.pageBg,
-      appBar: AppBar(
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
         automaticallyImplyLeading: false,
         leading: widget.coachingContext ? coachingAppBarLeading(context) : null,
         title: Text(widget.coachingContext ? 'Batch management' : 'Batch management'),
@@ -118,6 +120,7 @@ class _CoachingBatchesPageState extends ConsumerState<CoachingBatchesPage> with 
               label: const Text('Create batch'),
             ),
         ],
+      ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())

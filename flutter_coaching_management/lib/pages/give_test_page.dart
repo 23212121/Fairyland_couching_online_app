@@ -367,18 +367,60 @@ class _GiveTestPageState extends ConsumerState<GiveTestPage> {
                           ? 'Create a test first, then give it to a class from here.'
                           : 'When a teacher publishes a test for your class, open it here or from Tests.',
                     )
-                  : ListView(
-                      padding: const EdgeInsets.only(bottom: 24),
-                      children: [
-                        for (final entry in _byClass().entries) ...[
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                            child: Text(entry.key, style: Theme.of(context).textTheme.titleMedium),
-                          ),
-                          for (final row in entry.value) _testCard(row),
-                        ],
-                      ],
-                    ),
+                  : staff
+                      ? ListView(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          children: [
+                            for (final entry in _byClass().entries) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                                child: Text(entry.key, style: Theme.of(context).textTheme.titleMedium),
+                              ),
+                              for (final row in entry.value) _testCard(row),
+                            ],
+                          ],
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            CoachRecordTable(
+                              rows: rows,
+                              minWidth: 900,
+                              empty: 'No tests match these filters',
+                              valueFor: (row, field) {
+                                switch (field) {
+                                  case 'name':
+                                    return row['name']?.toString() ?? '';
+                                  case 'course':
+                                    return row['courseTitle']?.toString() ?? row['className']?.toString() ?? '';
+                                  case 'questions':
+                                    return '${row['questionCount'] ?? 0}';
+                                  case 'marks':
+                                    return '${row['totalMarks'] ?? 0}';
+                                  case 'status':
+                                    return row['myStatus']?.toString() ?? row['status']?.toString() ?? '';
+                                  default:
+                                    return '';
+                                }
+                              },
+                              columns: const [
+                                CoachTableColumn(label: 'Test', field: 'name', flex: 3),
+                                CoachTableColumn(label: 'Course', field: 'course', flex: 3),
+                                CoachTableColumn(label: 'Questions', field: 'questions', flex: 1),
+                                CoachTableColumn(label: 'Marks', field: 'marks', flex: 1),
+                                CoachTableColumn(label: 'Status', field: 'status', flex: 2),
+                              ],
+                              actions: (row) {
+                                final answered = row['myStatus'] == 'SUBMITTED' || row['myStatus'] == 'EVALUATED';
+                                final id = row['id'].toString();
+                                return TextButton(
+                                  onPressed: () => context.push(answered ? '/tests/$id/results' : '/tests/$id'),
+                                  child: Text(answered ? 'Result' : (row['myStatus'] == 'IN_PROGRESS' ? 'Resume' : 'Start test')),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
     );
   }
 }

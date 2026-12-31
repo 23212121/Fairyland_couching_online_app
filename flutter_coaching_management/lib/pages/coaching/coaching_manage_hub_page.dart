@@ -11,13 +11,16 @@ class CoachingManageHubPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: const Text('Coaching management'),
-        elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0F172A),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: const Text('Coaching management'),
+          elevation: 0,
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF0F172A),
+        ),
       ),
       body: const CoachingAdminMenuList(),
     );

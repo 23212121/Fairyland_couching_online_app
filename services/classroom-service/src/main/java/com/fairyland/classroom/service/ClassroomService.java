@@ -220,8 +220,7 @@ public class ClassroomService {
     live.setChatEnabled(true);
     classes.save(live);
     liveClassroom.allocate(live, studentIds);
-    events.publish("class.scheduled", new ClassNoticeEvent(
-        live.getId(), subject.courseId(), subject.courseTitle(), live.getTitle(), live.getStartAt(), academic.recipients(subject.courseId())));
+    events.publish("class.scheduled", liveClassroom.noticeEvent(live, academic.recipients(subject.courseId())));
     return toClass(live);
   }
 
@@ -347,8 +346,7 @@ public class ClassroomService {
     classes.save(live);
     if (existing == null) {
       liveClassroom.allocate(live, studentIds);
-      events.publish("class.scheduled", new ClassNoticeEvent(
-          live.getId(), plan.courseId(), plan.courseTitle(), live.getTitle(), live.getStartAt(), liveClassroom.noticeRecipients(live)));
+      events.publish("class.scheduled", liveClassroom.noticeEvent(live, liveClassroom.noticeRecipients(live)));
     }
     return toClass(live);
   }
@@ -460,10 +458,13 @@ public class ClassroomService {
     for (LiveClass live : due) {
       live.setReminderSent(true);
       classes.save(live);
-      SubjectInfo subject = academic.subject(live.getSubjectId());
-      events.publish("class.reminder", new ClassNoticeEvent(
-          live.getId(), live.getCourseId(), subject.courseTitle(), live.getTitle(), live.getStartAt(), academic.recipients(live.getCourseId())));
+      events.publish("class.reminder", liveClassroom.noticeEvent(live, liveClassroom.noticeRecipients(live)));
     }
+  }
+
+  @Scheduled(fixedDelay = 15000)
+  public void autoStartScheduledClasses() {
+    liveClassroom.autoStartDue();
   }
 
   private SubjectInfo visibleSubject(AuthenticatedUser user, UUID subjectId) {

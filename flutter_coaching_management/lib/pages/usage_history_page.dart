@@ -31,19 +31,33 @@ class _UsageHistoryPageState extends State<UsageHistoryPage> {
                 detail: 'Downloaded classes and watched recordings will appear here.',
               );
             }
-            return ListView.separated(
+            return ListView(
               padding: const EdgeInsets.all(16),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                return ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFFE4DDD0))),
-                  leading: const CircleAvatar(child: Icon(Icons.play_circle_outline)),
-                  title: Text(item.title),
-                  subtitle: Text('Downloaded · ${formatWhen(item.savedAt)}'),
-                );
-              },
+              children: [
+                CoachRecordTable(
+                  minWidth: 720,
+                  rows: [
+                    for (final item in items) {'title': item.title, 'savedAt': item.savedAt, 'kind': 'Downloaded'},
+                  ],
+                  valueFor: (row, field) {
+                    switch (field) {
+                      case 'title':
+                        return row['title']?.toString() ?? '';
+                      case 'kind':
+                        return row['kind']?.toString() ?? '';
+                      case 'saved':
+                        return formatWhen(row['savedAt']);
+                      default:
+                        return '';
+                    }
+                  },
+                  columns: const [
+                    CoachTableColumn(label: 'Class', field: 'title', flex: 4),
+                    CoachTableColumn(label: 'Activity', field: 'kind', flex: 2),
+                    CoachTableColumn(label: 'Saved', field: 'saved', flex: 3),
+                  ],
+                ),
+              ],
             );
           },
         ),

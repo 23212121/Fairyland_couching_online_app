@@ -6,6 +6,7 @@ import com.fairyland.common.security.AuthHeaders;
 import com.fairyland.common.security.AuthenticatedUser;
 import com.fairyland.communication.service.ChatHub;
 import com.fairyland.communication.service.ChatService;
+import com.fairyland.communication.service.DirectChatHub;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
@@ -61,12 +62,14 @@ class UserHandshakeInterceptor implements HandshakeInterceptor {
 class ChatSocketHandler extends TextWebSocketHandler {
   private final ChatService chat;
   private final ChatHub hub;
+  private final DirectChatHub directHub;
   private final ObjectMapper objectMapper;
 
   @Autowired
-  ChatSocketHandler(ChatService chat, ChatHub hub, ObjectMapper objectMapper) {
+  ChatSocketHandler(ChatService chat, ChatHub hub, DirectChatHub directHub, ObjectMapper objectMapper) {
     this.chat = chat;
     this.hub = hub;
+    this.directHub = directHub;
     this.objectMapper = objectMapper;
   }
 
@@ -75,6 +78,10 @@ class ChatSocketHandler extends TextWebSocketHandler {
     AuthenticatedUser user = (AuthenticatedUser) session.getAttributes().get(AuthHeaders.USER_ATTR);
     JsonNode node = objectMapper.readTree(message.getPayload());
     String action = node.path("action").asText("");
+    if ("inbox".equals(action) && user != null) {
+      directHub.join(user.id(), session);
+      return;
+    }
     if (!node.hasNonNull("courseId")) {
       return;
     }
@@ -92,5 +99,6 @@ class ChatSocketHandler extends TextWebSocketHandler {
   @Override
   public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
     hub.leave(session);
+    directHub.leave(session);
   }
 }

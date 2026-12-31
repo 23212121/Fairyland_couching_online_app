@@ -44,7 +44,21 @@ public final class DomainEvents {
       String courseTitle,
       String title,
       Instant startAt,
-      List<UUID> recipientIds) {}
+      List<UUID> recipientIds,
+      Instant endAt,
+      String teacherName,
+      String chapterTitle,
+      String subjectTitle) {
+    public ClassNoticeEvent(
+        UUID classId,
+        UUID courseId,
+        String courseTitle,
+        String title,
+        Instant startAt,
+        List<UUID> recipientIds) {
+      this(classId, courseId, courseTitle, title, startAt, recipientIds, null, null, null, null);
+    }
+  }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record QuizPublishedEvent(

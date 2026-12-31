@@ -120,6 +120,25 @@ public final class ServiceClients {
       return get("/internal/batches/{id}", BatchInfo.class, batchId);
     }
 
+    public List<com.fairyland.common.dto.InternalDtos.ChatPerson> teacherChatStudents(UUID teacherId) {
+      var people = get("/internal/chat/teachers/{id}/students", com.fairyland.common.dto.InternalDtos.ChatPeople.class, teacherId).people();
+      return people == null ? List.of() : people;
+    }
+
+    public List<com.fairyland.common.dto.InternalDtos.ChatPerson> studentChatTeachers(UUID studentId) {
+      var people = get("/internal/chat/students/{id}/teachers", com.fairyland.common.dto.InternalDtos.ChatPeople.class, studentId).people();
+      return people == null ? List.of() : people;
+    }
+
+    public boolean teacherChatAllowed(UUID teacherId, UUID studentId) {
+      return get(
+              "/internal/chat/allowed?teacherId={teacherId}&studentId={studentId}",
+              com.fairyland.common.dto.InternalDtos.ChatAllowed.class,
+              teacherId,
+              studentId)
+          .allowed();
+    }
+
     private <T> T get(String uri, Class<T> type, Object... vars) {
       try {
         return rest.get().uri(uri, vars).header(AuthHeaders.INTERNAL, token).retrieve().body(type);

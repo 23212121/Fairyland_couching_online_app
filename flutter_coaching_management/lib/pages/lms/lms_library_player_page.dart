@@ -68,10 +68,13 @@ class _LmsLibraryPlayerPageState extends ConsumerState<LmsLibraryPlayerPage> {
   Widget build(BuildContext context) {
     final c = controller;
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: Text(widget.title ?? 'Lesson'),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: Text(widget.title ?? 'Lesson'),
+        ),
       ),
       body: error != null
           ? Center(child: Text(error!))

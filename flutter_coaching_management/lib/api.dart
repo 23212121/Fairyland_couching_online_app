@@ -1127,6 +1127,18 @@ class Api {
     return asList((await dio.get('/api/notifications', queryParameters: {if (userId != null) 'userId': userId})).data);
   }
 
+  Future<List<Map<String, dynamic>>> teacherChatRoster() async => asList((await dio.get('/api/teacher-chat/roster')).data);
+
+  Future<Map<String, dynamic>> teacherChatUnread() async => asMap((await dio.get('/api/teacher-chat/unread')).data);
+
+  Future<List<Map<String, dynamic>>> teacherChatMessages(String withUserId) async {
+    return asList((await dio.get('/api/teacher-chat/messages', queryParameters: {'withUserId': withUserId})).data);
+  }
+
+  Future<Map<String, dynamic>> sendTeacherChat(String withUserId, String body) async {
+    return asMap((await dio.post('/api/teacher-chat/messages', data: {'withUserId': withUserId, 'body': body})).data);
+  }
+
   Future<List<Map<String, dynamic>>> teacherSubjects(String id) async => asList((await dio.get('/api/school/teachers/$id/subjects')).data);
 
   Future<void> addTeacherSubject(String id, String subjectName, String className) async {

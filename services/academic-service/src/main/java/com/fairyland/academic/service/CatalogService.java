@@ -696,7 +696,20 @@ public class CatalogService {
     } else {
       url = playbackUrl(lesson.getSourceType(), lesson.getExternalUrl());
     }
-    return new PlayView(url, lesson.getSourceType(), lesson.getTitle(), entitled || previewOpen, lesson.getDurationSeconds());
+    LessonProgress mine = user.role() == Role.STUDENT
+        ? progress.findByLessonIdAndStudentId(lessonId, user.id()).orElse(null)
+        : null;
+    return new PlayView(
+        url,
+        lesson.getSourceType(),
+        lesson.getTitle(),
+        entitled || previewOpen,
+        lesson.getDurationSeconds(),
+        lesson.getCourseId(),
+        lesson.getChapterId(),
+        lesson.getDescription(),
+        mine != null && mine.isCompleted(),
+        mine == null ? null : mine.getPositionSeconds());
   }
 
   @Transactional

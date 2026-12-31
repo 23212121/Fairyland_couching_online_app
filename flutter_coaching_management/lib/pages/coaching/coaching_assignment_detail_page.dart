@@ -208,13 +208,16 @@ class _CoachingAssignmentDetailPageState extends ConsumerState<CoachingAssignmen
     final row = assignment;
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: coachingAppBarLeading(context),
-        title: Text(staff ? 'Check Submission' : 'View & Submit Assignment'),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0F172A),
-        elevation: 0,
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: coachingAppBarLeading(context),
+          title: Text(staff ? 'Check Submission' : 'View & Submit Assignment'),
+          backgroundColor: Colors.white,
+          foregroundColor: const Color(0xFF0F172A),
+          elevation: 0,
+        ),
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())

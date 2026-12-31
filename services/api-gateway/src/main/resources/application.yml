@@ -45,7 +45,7 @@ spring:
         - id: communication
           uri: ${COMMUNICATION_URL:http://localhost:8086}
           predicates:
-            - Path=/api/chat/**,/api/notifications/**,/api/support/**,/ws/**
+            - Path=/api/chat/**,/api/notifications/**,/api/support/**,/api/teacher-chat/**,/ws/**
       globalcors:
         cors-configurations:
           '[/**]':

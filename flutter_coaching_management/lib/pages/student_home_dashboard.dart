@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api.dart';
 import '../format.dart';
+import '../live_class_clock.dart';
 import '../session.dart';
 import '../theme/student_coach_theme.dart';
 import '../widgets.dart';
+import '../widgets/live_now_dot.dart';
 import 'catalog/student_course_cards.dart';
 import 'catalog/student_course_status_tiles.dart';
 
@@ -46,11 +50,16 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
   String? error;
   bool routeWasCurrent = true;
   final courseSearch = TextEditingController();
+  List<Map<String, dynamic>> liveClassRows = [];
+  Timer? _liveTimer;
 
   @override
   void initState() {
     super.initState();
     load();
+    _liveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) _applyLiveClock();
+    });
   }
 
   void _reloadWhenVisible() {
@@ -69,8 +78,36 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     courseSearch.dispose();
     super.dispose();
+  }
+
+  void _applyLiveClock() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    var todayCount = 0;
+    final liveNow = <Map<String, dynamic>>[];
+    final upcoming = <Map<String, dynamic>>[];
+    for (final item in liveClassRows) {
+      final start = parseLiveInstant(item['startAt']);
+      final end = parseLiveInstant(item['endAt']);
+      if (start == null || end == null) continue;
+      final day = DateTime(start.year, start.month, start.day);
+      if (day == today && !now.isAfter(end)) todayCount++;
+      if (liveClassIsLiveNow(item, now)) {
+        liveNow.add(item);
+      } else if (liveClassIsUpcoming(item, now)) {
+        upcoming.add(item);
+      }
+    }
+    liveNow.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
+    upcoming.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
+    setState(() {
+      highlightClass = liveNow.isNotEmpty ? liveNow.first : (upcoming.isNotEmpty ? upcoming.first : null);
+      liveClassesToday = todayCount;
+      liveNowCount = liveNow.length;
+    });
   }
 
   String get _searchNeedle => courseSearch.text.trim().toLowerCase();
@@ -149,27 +186,8 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
         if ((coaching['sectionName']?.toString().trim().isNotEmpty ?? false) == true) coaching['sectionName'],
       ].join(' · ');
 
+      liveClassRows = classes;
       final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-
-      var todayCount = 0;
-      final liveNow = <Map<String, dynamic>>[];
-      final upcoming = <Map<String, dynamic>>[];
-
-      for (final item in classes) {
-        final start = _parseLocal(item['startAt']);
-        final end = _parseLocal(item['endAt']);
-        if (start == null || end == null) continue;
-        final day = DateTime(start.year, start.month, start.day);
-        if (day == today && !now.isAfter(end)) todayCount++;
-        if (!now.isBefore(start) && !now.isAfter(end)) {
-          liveNow.add(item);
-        } else if (now.isBefore(start)) {
-          upcoming.add(item);
-        }
-      }
-      liveNow.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
-      upcoming.sort((a, b) => a['startAt'].toString().compareTo(b['startAt'].toString()));
 
       var pending = 0;
       var assignmentPendingLoaded = false;
@@ -186,7 +204,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       for (final test in tests) {
         final status = test['status']?.toString();
         if (status != 'PUBLISHED' && status != 'OPEN') continue;
-        final end = _parseLocal(test['endAt']);
+        final end = parseLiveInstant(test['endAt']);
         final myStatus = test['myStatus']?.toString();
         if (end != null && end.isAfter(now)) upcomingTests++;
         if (!assignmentPendingLoaded && myStatus != 'SUBMITTED' && myStatus != 'EVALUATED') pending++;
@@ -211,13 +229,6 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
       }
       final openQuiz = quizRows.where((row) => row['attemptStatus']?.toString() != 'SUBMITTED').toList();
 
-      Map<String, dynamic>? featured;
-      if (liveNow.isNotEmpty) {
-        featured = liveNow.first;
-      } else if (upcoming.isNotEmpty) {
-        featured = upcoming.first;
-      }
-
       if (!mounted) return;
       setState(() {
         courses = enrolled;
@@ -236,16 +247,14 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
           for (final video in videos)
             if (video['preview'] != true || video['entitled'] == true) video,
         ];
-        highlightClass = featured;
         continueVideo = subjectVideos.isEmpty ? null : subjectVideos.first;
         openQuizzes = openQuiz.take(3).toList();
-        liveClassesToday = todayCount;
-        liveNowCount = liveNow.length;
         assignmentsPending = pending;
         testsUpcoming = upcomingTests;
         testAverageLabel = scored == 0 ? '—' : '${(scoreSum / scored).round()}%';
         loading = false;
       });
+      _applyLiveClock();
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -312,14 +321,9 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
     return found;
   }
 
-  static DateTime? _parseLocal(dynamic value) {
-    final parsed = DateTime.tryParse(value?.toString() ?? '');
-    return parsed?.toLocal();
-  }
-
   static String _timeRange(Map<String, dynamic> item) {
-    final start = _parseLocal(item['startAt']);
-    final end = _parseLocal(item['endAt']);
+    final start = parseLiveInstant(item['startAt']);
+    final end = parseLiveInstant(item['endAt']);
     if (start == null || end == null) return '';
     return '${_clock(start)} – ${_clock(end)}';
   }
@@ -338,13 +342,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
     return 'Good Evening';
   }
 
-  bool _isLiveNow(Map<String, dynamic> item) {
-    final now = DateTime.now();
-    final start = _parseLocal(item['startAt']);
-    final end = _parseLocal(item['endAt']);
-    if (start == null || end == null) return false;
-    return !now.isBefore(start) && !now.isAfter(end);
-  }
+  bool _isLiveNow(Map<String, dynamic> item) => liveClassIsLiveNow(item);
 
   void _joinClass(Map<String, dynamic> item) {
     final title = item['title']?.toString() ?? 'Live class';
@@ -402,6 +400,7 @@ class _StudentHomeDashboardState extends ConsumerState<StudentHomeDashboard> {
           const Text('Courses you have purchased', style: TextStyle(color: Color(0xFF64748B))),
           const SizedBox(height: 12),
           StudentCourseStatusTiles(
+            liveNow: liveNowCount > 0,
             liveClassValue: liveNowCount > 0 ? 'Live' : '$liveClassesToday',
             liveClassLabel: liveNowCount > 0 ? 'Live class now' : 'Live Classes',
             assignmentValue: '$assignmentsPending',
@@ -757,19 +756,7 @@ class _LiveClassCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (isLive)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(20)),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.circle, size: 8, color: Color(0xFFEF4444)),
-                    SizedBox(width: 6),
-                    Text('LIVE', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700, fontSize: 12)),
-                  ],
-                ),
-              ),
+            if (isLive) const LiveNowBadge(),
             if (isLive) const SizedBox(height: 10),
             Text(subject, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
@@ -1043,16 +1030,19 @@ class _StudentCoursesListPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-          onPressed: () => Navigator.of(context).maybePop(),
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
+          automaticallyImplyLeading: false,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          title: const Text('My Courses'),
+          backgroundColor: StudentCoachColors.header,
+          foregroundColor: Colors.white,
         ),
-        title: const Text('My Courses'),
-        backgroundColor: StudentCoachColors.header,
-        foregroundColor: Colors.white,
       ),
       body: ListView.separated(
         padding: const EdgeInsets.all(16),

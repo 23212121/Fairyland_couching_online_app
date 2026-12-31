@@ -41,6 +41,12 @@ class _TeacherOnboardPageState extends ConsumerState<TeacherOnboardPage> {
     load();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _openAddActionIfRequested();
+  }
+
   void _openAddActionIfRequested() {
     if (_addActionHandled || loading || _onboardDialogOpen) return;
     final action = GoRouterState.of(context).uri.queryParameters['action'];
@@ -297,7 +303,9 @@ class _TeacherOnboardPageState extends ConsumerState<TeacherOnboardPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: coachingAlignedAppBar(
+        context,
+        AppBar(
         automaticallyImplyLeading: false,
         leading: coachingAppBarLeading(context),
         title: const Text('Teachers'),
@@ -308,7 +316,7 @@ class _TeacherOnboardPageState extends ConsumerState<TeacherOnboardPage> {
               PopupMenuItem(value: 'profiles', child: Text('Teacher profiles (HRM, subjects)')),
             ],
             onSelected: (value) {
-              if (value == 'profiles') context.push('/school?kind=teacher');
+              if (value == 'profiles') context.push('/hrm');
             },
           ),
           if (admin)
@@ -318,6 +326,7 @@ class _TeacherOnboardPageState extends ConsumerState<TeacherOnboardPage> {
               onPressed: openOnboardDialog,
             ),
         ],
+      ),
       ),
       body: body,
     );
@@ -1030,16 +1039,20 @@ class _OnboardTeacherDialogState extends ConsumerState<_OnboardTeacherDialog> {
                   label: 'Qualification',
                   hintText: 'e.g. B.Ed, M.Sc',
                   controller: qualification,
+                  isRequired: true,
                   textInputAction: TextInputAction.next,
                   prefixIconData: Icons.menu_book_outlined,
+                  validator: (value) => value == null || value.trim().isEmpty ? 'Enter the qualification' : null,
                 ),
                 const AppFormFieldGap(),
                 AppTextField(
                   label: 'Highest qualification',
                   hintText: 'e.g. Ph.D, M.Ed',
                   controller: highest,
+                  isRequired: true,
                   textInputAction: TextInputAction.next,
                   prefixIconData: Icons.school_outlined,
+                  validator: (value) => value == null || value.trim().isEmpty ? 'Enter the highest qualification' : null,
                 ),
                 const AppFormFieldGap(),
                 AppTextField(
